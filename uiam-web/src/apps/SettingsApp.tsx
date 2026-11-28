@@ -251,7 +251,7 @@ export function SettingsApp() {
         </button>
         <span className="hint" style={{ margin: 0 }}>
           偏好存于 {backend.label}
-          {backend.kind === 'local' && '（后端暂无偏好接口，配 VITE_PREFERENCES_URL 可切换）'}。
+          {backend.kind === 'local' && '（偏好暂未接入，配置后可切换）'}。
         </span>
       </div>
 

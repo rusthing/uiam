@@ -256,7 +256,7 @@ export function GatewayApp() {
             ) : (
               <Empty
                 title="还没有网关实例"
-                description="一个实例 = Consul KV 里的一个键。新建之后可以加监听器、路由与负载均衡器，再发布。"
+                description="一个实例对应配置中心里的一个配置项。新建之后可以添加监听器、路由和负载均衡器，再发布。"
                 action={
                   <button className="btn btn-primary btn-sm" onClick={() => setCreateOpen(true)}>
                     <IconPlus size={13} /> 新建实例
@@ -311,7 +311,7 @@ export function GatewayApp() {
                 <button
                   className="btn btn-sm"
                   onClick={() => setImportOpen(true)}
-                  title="把线上正在跑的 TOML 拆成结构化配置落库（接管线上网关的第一步）"
+                  title="把线上正在运行的 TOML 拆成结构化配置保存（接管线上网关的第一步）"
                 >
                   <IconImport size={13} /> 导入
                 </button>

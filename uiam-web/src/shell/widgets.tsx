@@ -940,7 +940,7 @@ function AttentionWidget({ size }: { size: WidgetSize }) {
                 <span className="nm">{it.gateway.name}</span>{' '}
                 <span className="sub">
                   {it.kind === 'never'
-                    ? '从未发布，网关侧读不到配置'
+                    ? '从未发布，网关上读不到这份配置'
                     : `v${it.release?.version} 已生成但没写进 KV`}
                 </span>
               </span>

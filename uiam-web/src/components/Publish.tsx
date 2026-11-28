@@ -159,7 +159,7 @@ export function PublishDialog({
       onClose={onClose}
       width={620}
       title="发布到 Consul KV"
-      description="发布 = 把当前配置渲染成完整 TOML，落一条版本记录，再 PUT 到网关 watch 的那个键。"
+      description="发布就是把当前配置生成完整的 TOML，记一条版本，再写入网关正在监听的那个配置项。"
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>

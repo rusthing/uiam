@@ -334,7 +334,7 @@ export function ListenerForm({
 
       <FormSection title="类型与顺序" description="同一类型内按此顺序渲染。">
         <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field label="类型" name="kind" hint="HTTP 渲染进 listeners，TCP 渲染进 tcp-listeners">
+          <Field label="类型" name="kind" hint="HTTP 监听会写进 listeners，TCP 监听会写进 tcp-listeners">
             <select
               className="select"
               value={form.kind}

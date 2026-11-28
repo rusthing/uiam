@@ -41,7 +41,7 @@ export const APPS: AppMeta[] = [
   {
     id: 'gateway',
     name: '网关配置',
-    desc: 'Consul KV 网关配置的编辑、发布与回滚',
+    desc: '网关配置的编辑、发布与回滚',
     c1: '#6f8cf7',
     c2: '#2f4bc0',
     w: 1120,
@@ -51,7 +51,7 @@ export const APPS: AppMeta[] = [
   {
     id: 'api',
     name: '接口速查',
-    desc: 'uiam-svr 对外提供的全部接口',
+    desc: '系统对外提供的全部接口',
     c1: '#2ad1d6',
     c2: '#0a8a99',
     w: 860,

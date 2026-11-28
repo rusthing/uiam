@@ -114,7 +114,7 @@ export function globalSections(gateway: Gateway): GlobalSection[] {
       sub: ueStatus ? `改写为 ${ueStatus}` : '默认 503',
       rows: ue.rows,
       ignored: ue.ignored,
-      note: '只在「连不上上游」时生效。库里没写的字段由 gatex 补默认：enabled=true / status=503 / expose-detail=true。',
+      note: '只在连不上目标服务时生效。没有填写的项会使用系统默认：启用、状态 503、返回详细信息。',
     },
     {
       key: 'ops',
@@ -132,7 +132,7 @@ export function globalSections(gateway: Gateway): GlobalSection[] {
       sub: threads ? `${threads} 线程` : '未配置',
       rows: pingora ? tomlRows(pingora) : [],
       raw: pingora ? `[pingora-conf]\n${pingora.lines.join('\n')}` : undefined,
-      note: 'ServerConf 只在 Server::bootstrap() 时生效，改这一段会要求重启网关。',
+      note: '这些参数只在网关启动时读取，修改后需要重启网关才生效。',
     },
     {
       key: 'extra',

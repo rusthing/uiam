@@ -92,7 +92,7 @@ export function targetSummary(slot: TargetSlot): { title: string; sub: string } 
       if (target.type === 'LoadBalancer') {
         return { title: `LB · ${target.name || '（未填名称）'}`, sub: '库里没有这个 LB，发布会失败' }
       }
-      return { title: target.type || '未配置目标', sub: 'to_json 解析不出 type，渲染会报错' }
+      return { title: target.type || '未配置目标', sub: '转发目标里看不出类型，图表无法绘制' }
     }
   }
 }

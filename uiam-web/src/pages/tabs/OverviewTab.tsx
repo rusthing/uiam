@@ -38,7 +38,7 @@ export function OverviewTab({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <Section title="实例信息" description="一个实例对应 Consul KV 里的一个键">
+        <Section title="实例信息" description="一个实例对应配置中心里的一个配置项">
           <dl className="grid grid-cols-[96px_1fr] gap-y-2 px-5 py-4 text-[12.5px]">
             <dt className="text-ink-mute">实例标识</dt>
             <dd className="mono text-ink">{gateway.code}</dd>

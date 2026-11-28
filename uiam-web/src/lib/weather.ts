@@ -297,7 +297,7 @@ function parseResponse(raw: OpenMeteoResponse, city: WeatherCity, fetchedAt: num
     typeof cur.weather_code !== 'number' ||
     !daily?.time?.length
   ) {
-    throw new Error('天气接口返回的数据不完整')
+    throw new Error('天气数据不完整，请稍后重试')
   }
 
   // 先固化成局部常量：回调里访问 cur 的属性会丢掉上面的类型收窄

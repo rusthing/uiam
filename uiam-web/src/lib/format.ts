@@ -92,7 +92,7 @@ export function listenerTlsCount(addrsJson?: string | null): number {
 /** 匹配条件摘要：把 5 种变体压成一句中文 */
 export function describeMatcher(matcherJson?: string | null): string {
   const d = asDict(parseJson(matcherJson))
-  if (!d) return matcherJson?.trim() ? '（JSON 无法解析）' : '未配置'
+  if (!d) return matcherJson?.trim() ? '（JSON 格式不正确）' : '未配置'
   const type = str(d.type)
   const urn = asArray(d.urn ?? d.url)
     .map((u) => {
@@ -163,7 +163,7 @@ export function shadowedBy(prevMatcher?: string | null, currentMatcher?: string 
 /** 转发目标摘要 */
 export function describeTo(toJson?: string | null): string {
   const d = asDict(parseJson(toJson))
-  if (!d) return toJson?.trim() ? '（JSON 无法解析）' : '未配置'
+  if (!d) return toJson?.trim() ? '（JSON 格式不正确）' : '未配置'
   const type = str(d.type)
   switch (type) {
     case 'Host':

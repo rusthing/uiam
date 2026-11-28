@@ -183,7 +183,7 @@ export function RouteForm({
       onClose={onClose}
       width={760}
       title={route ? `编辑路由「${route.name}」` : '新建路由'}
-      description="按顺序匹配，命中即停；matcher / to 是 gatex 的原生 JSON。"
+      description="按顺序匹配，命中即停；匹配条件和转发目标都使用网关的原生 JSON 格式。"
       dirty={dirty}
       busy={saving}
       onSubmit={save}
@@ -261,7 +261,7 @@ export function RouteForm({
               className="input"
               value={form.name}
               onChange={(e) => set('name', e.target.value)}
-              placeholder="adm 后台接口"
+              placeholder="管理后台接口"
               autoFocus
             />
           </Field>
@@ -270,7 +270,7 @@ export function RouteForm({
 
       <FormSection
         title="匹配与转发"
-        description="先用类型模板起个头，再按实际路径和后端改字段；两段都是 gatex 的原生 JSON。"
+        description="先用模板起个头，再按实际路径和目标服务修改；两段都使用网关的原生 JSON 格式。"
       >
         <div className="grid gap-3.5 sm:grid-cols-2">
           <div className="grid gap-2">

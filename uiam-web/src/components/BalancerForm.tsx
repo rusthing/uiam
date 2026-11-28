@@ -91,7 +91,7 @@ export function BalancerForm({
   const jsonOk = isValidJson(form.configJson)
   const issues: FormIssue[] = [
     ...(attempted ? missing : []),
-    ...(jsonOk ? [] : [{ text: '配置 JSON 语法有误', target: 'config' } as FormIssue]),
+    ...(jsonOk ? [] : [{ text: '配置 JSON 格式有误', target: 'config' } as FormIssue]),
   ]
   const canSubmit = missing.length === 0 && jsonOk
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline)
@@ -137,7 +137,7 @@ export function BalancerForm({
       onClose={onClose}
       width={680}
       title={balancer ? `编辑「${balancer.name}」` : '新建负载均衡器'}
-      description="实例级全局 map，被路由按名字引用；config_json 是 gatex 的原生配置。"
+      description="实例内的全局配置，路由按名字引用；这里的 JSON 就是网关的原生配置格式。"
       dirty={dirty}
       busy={saving}
       onSubmit={save}

@@ -168,7 +168,7 @@ export function GatewayForm({
       onClose={onClose}
       width={720}
       title={gateway ? `编辑「${gateway.name}」` : '新建网关实例'}
-      description="一个实例对应 Consul KV 里的一个 key，发布时把整棵子树渲染成 TOML 推到该键。"
+      description="一个实例对应配置中心里的一个配置项，发布时把整份配置生成 TOML 写入该项。"
       dirty={dirty}
       busy={saving}
       onSubmit={submit}
@@ -353,7 +353,7 @@ export function GatewayForm({
                 />
               </Field>
             </div>
-            <Field label="上游异常（upstream_error_json）" name="upstream" hint="连不到后端时的响应策略，默认 503 + 错误体">
+            <Field label="上游异常（upstream_error_json）" name="upstream" hint="连不到目标服务时的响应策略，默认返回 503 和错误内容">
               <JsonEditor
                 value={form.upstreamErrorJson}
                 onChange={(v) => set('upstreamErrorJson', v)}
