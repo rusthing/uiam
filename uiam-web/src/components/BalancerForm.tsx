@@ -137,7 +137,7 @@ export function BalancerForm({
       onClose={onClose}
       width={680}
       title={balancer ? `编辑「${balancer.name}」` : '新建负载均衡器'}
-      description="实例内的全局配置，路由按名字引用；这里的 JSON 就是网关的原生配置格式。"
+      description="实例内的全局配置，路由按名字引用；内容为网关的原生配置格式。"
       dirty={dirty}
       busy={saving}
       onSubmit={save}
@@ -204,13 +204,13 @@ export function BalancerForm({
         </div>
       </FormSection>
 
-      <FormSection title="配置" description="gatex 的 BalancerConfig，type 区分大小写。">
+      <FormSection title="配置" description="网关的负载均衡配置，type 区分大小写。">
         <Field label="config_json" name="config">
           <JsonEditor value={form.configJson} onChange={(v) => set('configJson', v)} rows={7} />
         </Field>
       </FormSection>
 
-      <FormSection title="备注" description="选填，只给人看，不进渲染结果。">
+      <FormSection title="备注" description="选填，只用于说明，不写进配置。">
         <Field label="备注" name="remark">
           <input
             className="input"

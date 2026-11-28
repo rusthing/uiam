@@ -74,7 +74,7 @@ export function PreviewDrawer({
       onClose={onClose}
       width={860}
       title="渲染预览"
-      subtitle="只渲染，不落库、不写 KV。这段文本与发布出去的逐字节相同。"
+      subtitle="仅预览，不会保存或发布；这段文本与实际发布的内容完全一致。"
       footer={
         <>
           <button className="btn" onClick={onClose}>
@@ -159,7 +159,7 @@ export function PublishDialog({
       onClose={onClose}
       width={620}
       title="发布到 Consul KV"
-      description="发布就是把当前配置生成完整的 TOML，记一条版本，再写入网关正在监听的那个配置项。"
+      description="发布会把当前配置生成完整配置文本，记一个版本，再写入网关正在读取的配置项。"
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>

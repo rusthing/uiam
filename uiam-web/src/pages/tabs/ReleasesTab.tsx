@@ -47,7 +47,7 @@ export function ReleasesTab({
     <>
       <Section
         title="发布历史"
-        description="每次发布 / 回滚都产生一条新版本；content 是当时推送出去的完整 TOML。"
+        description="每次发布或回滚都会产生一条新版本，内容是当时推送的完整配置。"
       >
         {loading ? (
           <div className="flex items-center gap-2 px-5 py-10 text-[13px] text-ink-mute">
@@ -56,19 +56,19 @@ export function ReleasesTab({
         ) : releases.length === 0 ? (
           <Empty
             title="还没有发布记录"
-            description="点右上角「发布」把当前配置推到 Consul KV，就会产生 v1。"
+            description="点右上角「发布」把当前配置推上去，就会产生 v1。"
           />
         ) : (
           <div className="table-wrap m-4">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th className="w-[100px] whitespace-nowrap">版本</th>
+                  <th className="col-sticky-left w-[100px] whitespace-nowrap">版本</th>
                   <th className="w-[110px]">摘要</th>
                   <th className="w-[90px]">状态</th>
                   <th>发布者</th>
                   <th className="w-[250px] whitespace-nowrap">时间</th>
-                  <th className="w-[130px] text-right">操作</th>
+                  <th className="col-sticky-right w-[130px] text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -76,7 +76,7 @@ export function ReleasesTab({
                   const isLatest = latest?.id === release.id
                   return (
                     <tr key={release.id}>
-                      <td>
+                      <td className="col-sticky-left">
                         <span className="flex items-center gap-1.5 whitespace-nowrap">
                           <Badge tone={isLatest ? 'brand' : 'mute'}>v{release.version}</Badge>
                           {isLatest && <span className="text-[11px] text-brand">线上</span>}
@@ -99,7 +99,7 @@ export function ReleasesTab({
                           {relativeTime(release.pushedMs ?? release.createMs)}
                         </span>
                       </td>
-                      <td>
+                      <td className="col-sticky-right">
                         <div className="flex justify-end gap-1">
                           <button
                             className="btn btn-ghost btn-sm !px-1.5"

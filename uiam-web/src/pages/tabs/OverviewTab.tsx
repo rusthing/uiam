@@ -38,7 +38,7 @@ export function OverviewTab({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <Section title="实例信息" description="一个实例对应配置中心里的一个配置项">
+        <Section title="实例信息" description="一个实例对应配置中心里的一项配置">
           <dl className="grid grid-cols-[96px_1fr] gap-y-2 px-5 py-4 text-[12.5px]">
             <dt className="text-ink-mute">实例标识</dt>
             <dd className="mono text-ink">{gateway.code}</dd>
@@ -74,7 +74,7 @@ export function OverviewTab({
 
         <Section
           title="最近一次发布"
-          description="历史只增，线上恒等于版本号最大的那版"
+          description="历史只增不删，线上始终是版本号最大的那版"
           actions={
             <button className="btn btn-sm" onClick={onPreview}>
               <IconEye size={13} /> 预览当前配置

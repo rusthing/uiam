@@ -91,7 +91,7 @@ export function RoutesTab({
     return (
       <Empty
         title="先建监听器，再建路由"
-        description="路由挂在监听器下：渲染时按 listener_id 分组，写进对应监听器的 routes 数组。"
+        description="路由挂在监听器下，生成配置时按监听器归组。"
       />
     )
   }
@@ -130,11 +130,13 @@ export function RoutesTab({
                   <thead>
                     <tr>
                       <th className="w-[54px]">顺序</th>
-                      <th className="w-[140px]">名称</th>
+                      <th className="col-sticky-left w-[140px]">名称</th>
                       <th>匹配条件</th>
                       <th>转发目标</th>
-                      <th className="w-[70px]">状态</th>
-                      <th className="w-[86px] text-right">操作</th>
+                      <th className="col-sticky-right-2 w-[110px]" style={{ right: 120 }}>
+                        状态
+                      </th>
+                      <th className="col-sticky-right w-[120px] text-right">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -149,7 +151,7 @@ export function RoutesTab({
                       return (
                         <tr key={route.id}>
                           <td className="mono text-ink-mute">{route.sortNo}</td>
-                          <td className="font-medium text-ink">{route.name}</td>
+                          <td className="col-sticky-left font-medium text-ink">{route.name}</td>
                           <td>
                             <div className="flex flex-col gap-0.5">
                               <span className="mono text-[11.5px] text-ink-soft">
@@ -165,14 +167,16 @@ export function RoutesTab({
                           <td className="mono text-[11.5px] text-ink-soft">
                             {describeTo(route.toJson)}
                           </td>
-                          <td>
+                          <td className="col-sticky-right-2" style={{ right: 120 }}>
                             <Switch
                               on={route.enabled}
                               onChange={() => void toggle(route)}
                               label="启用路由"
+                              onText="启用"
+                              offText="停用"
                             />
                           </td>
-                          <td>
+                          <td className="col-sticky-right">
                             <div className="flex justify-end gap-1">
                               <button
                                 className="btn btn-ghost btn-sm !px-1.5"

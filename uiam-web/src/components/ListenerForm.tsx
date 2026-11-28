@@ -272,7 +272,7 @@ export function ListenerForm({
       onClose={onClose}
       width={620}
       title={listener ? '编辑监听器' : '新建监听器'}
-      description="决定网关在哪些地址、用哪种协议收请求。"
+      description="决定网关在哪些地址、用什么协议接收请求。"
       dirty={dirty}
       busy={saving}
       onSubmit={save}
@@ -315,7 +315,7 @@ export function ListenerForm({
 
       <FormSection
         title="监听地址"
-        description="一行一个地址；勾选 TLS 后填的是网关节点上的相对路径，不是证书内容。"
+        description="一行一个地址；勾选 TLS 后填的是网关节点上的文件路径，不是证书内容。"
       >
         <Field
           label="地址列表"
@@ -323,7 +323,7 @@ export function ListenerForm({
           group
           name="addrs"
           error={attempted && problems.length > 0 ? `${problems.length} 处需要处理` : undefined}
-          hint="证书与私钥文件必须真实存在于网关节点上。"
+          hint="证书和私钥文件必须已放在网关节点上。"
         >
           <AddrsEditor
             value={form.addrsJson}
@@ -334,7 +334,7 @@ export function ListenerForm({
 
       <FormSection title="类型与顺序" description="同一类型内按此顺序渲染。">
         <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field label="类型" name="kind" hint="HTTP 监听会写进 listeners，TCP 监听会写进 tcp-listeners">
+          <Field label="类型" name="kind" hint="HTTP 监听写进 listeners，TCP 监听写进 tcp-listeners">
             <select
               className="select"
               value={form.kind}

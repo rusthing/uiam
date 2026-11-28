@@ -256,7 +256,7 @@ export function GatewayApp() {
             ) : (
               <Empty
                 title="还没有网关实例"
-                description="一个实例对应配置中心里的一个配置项。新建之后可以添加监听器、路由和负载均衡器，再发布。"
+                description="一个实例对应配置中心里的一项配置。新建后可添加监听器、路由和负载均衡器，再发布。"
                 action={
                   <button className="btn btn-primary btn-sm" onClick={() => setCreateOpen(true)}>
                     <IconPlus size={13} /> 新建实例

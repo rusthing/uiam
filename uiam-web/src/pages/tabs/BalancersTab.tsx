@@ -65,7 +65,7 @@ export function BalancersTab({
     <>
       <Section
         title="负载均衡器"
-        description="实例级全局 map，被路由的 to.type = LoadBalancer 按名字引用。增删或改配置都需要重启网关。"
+        description="实例内的全局配置，路由按名字引用。增删或修改后需要重启网关。"
         actions={
           <button
             className="btn btn-primary btn-sm"
@@ -85,19 +85,21 @@ export function BalancersTab({
         ) : balancers.length === 0 ? (
           <Empty
             title="还没有负载均衡器"
-            description="路由可以直接指向 Host；需要多后端或服务发现时再来建一个。"
+            description="路由可以直接指向目标地址；需要多个后端或服务发现时再建负载均衡器。"
           />
         ) : (
           <div className="table-wrap m-4">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th className="w-[150px]">名称</th>
+                  <th className="col-sticky-left w-[150px]">名称</th>
                   <th className="w-[110px]">类型</th>
                   <th>后端 / 服务</th>
                   <th className="w-[80px]">引用</th>
-                  <th className="w-[76px]">状态</th>
-                  <th className="w-[86px] text-right">操作</th>
+                  <th className="col-sticky-right-2 w-[110px]" style={{ right: 120 }}>
+                    状态
+                  </th>
+                  <th className="col-sticky-right w-[120px] text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -106,7 +108,7 @@ export function BalancersTab({
                   const used = refCount(balancer.name)
                   return (
                     <tr key={balancer.id}>
-                      <td className="mono font-medium text-ink">{balancer.name}</td>
+                      <td className="col-sticky-left mono font-medium text-ink">{balancer.name}</td>
                       <td>{info.type}</td>
                       <td>
                         <div className="flex flex-wrap gap-1">
@@ -138,14 +140,16 @@ export function BalancersTab({
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td className="col-sticky-right-2" style={{ right: 120 }}>
                         <Switch
                           on={balancer.enabled}
                           onChange={() => void toggle(balancer)}
                           label={`启用 ${balancer.name}`}
+                          onText="启用"
+                          offText="停用"
                         />
                       </td>
-                      <td>
+                      <td className="col-sticky-right">
                         <div className="flex justify-end gap-1">
                           <button
                             className="btn btn-ghost btn-sm !px-1.5"

@@ -73,7 +73,7 @@ export function ListenersTab({
     <>
       <Section
         title="监听器"
-        description="HTTP 与 TCP 同构，kind 决定渲染进 listeners 还是 tcp-listeners。顺序即语义。"
+        description="HTTP 和 TCP 监听配置方式相同，类型决定写进 listeners 还是 tcp-listeners，顺序会影响匹配结果。"
         actions={
           <button className="btn btn-primary btn-sm" onClick={openCreate}>
             <IconPlus size={13} /> 新建监听器
@@ -87,7 +87,7 @@ export function ListenersTab({
         ) : listeners.length === 0 ? (
           <Empty
             title="还没有监听器"
-            description="没有监听器时渲染出的配置里 listeners 为空数组，网关不会监听任何端口。"
+            description="没有监听器时，网关不会监听任何端口。"
             action={
               <button className="btn btn-primary btn-sm" onClick={openCreate}>
                 新建第一个监听器
@@ -100,12 +100,14 @@ export function ListenersTab({
               <thead>
                 <tr>
                   <th className="w-[60px]">顺序</th>
+                  <th className="col-sticky-left">监听地址</th>
                   <th className="w-[86px]">类型</th>
-                  <th>监听地址</th>
                   <th className="w-[76px]">路由</th>
                   <th>备注</th>
-                  <th className="w-[76px]">状态</th>
-                  <th className="w-[96px] text-right">操作</th>
+                  <th className="col-sticky-right-2 w-[110px]" style={{ right: 120 }}>
+                    状态
+                  </th>
+                  <th className="col-sticky-right w-[120px] text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -114,12 +116,7 @@ export function ListenersTab({
                   return (
                     <tr key={listener.id}>
                       <td className="mono text-ink-mute">{listener.sortNo}</td>
-                      <td>
-                        <Badge tone={listener.kind === 1 ? 'brand' : 'warn'}>
-                          {listener.kind === 1 ? 'HTTP' : 'TCP'}
-                        </Badge>
-                      </td>
-                      <td>
+                      <td className="col-sticky-left">
                         <div className="flex flex-wrap gap-1">
                           {addrs.map((addr, i) => (
                             <span
@@ -139,18 +136,25 @@ export function ListenersTab({
                           )}
                         </div>
                       </td>
+                      <td>
+                        <Badge tone={listener.kind === 1 ? 'brand' : 'warn'}>
+                          {listener.kind === 1 ? 'HTTP' : 'TCP'}
+                        </Badge>
+                      </td>
                       <td className="text-ink-soft">{routeCount(listener.id)}</td>
                       <td className="max-w-[220px] truncate text-ink-soft">
                         {listener.remark || '—'}
                       </td>
-                      <td>
+                      <td className="col-sticky-right-2" style={{ right: 120 }}>
                         <Switch
                           on={listener.enabled}
                           onChange={() => void toggle(listener)}
                           label="启用监听器"
+                          onText="启用"
+                          offText="停用"
                         />
                       </td>
-                      <td>
+                      <td className="col-sticky-right">
                         <div className="flex justify-end gap-1">
                           <button
                             className="btn btn-ghost btn-sm !px-1.5"

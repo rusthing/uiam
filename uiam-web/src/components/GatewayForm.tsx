@@ -168,7 +168,7 @@ export function GatewayForm({
       onClose={onClose}
       width={720}
       title={gateway ? `编辑「${gateway.name}」` : '新建网关实例'}
-      description="一个实例对应配置中心里的一个配置项，发布时把整份配置生成 TOML 写入该项。"
+      description="一个实例对应配置中心里的一项配置，发布时把整份配置写入该项。"
       dirty={dirty}
       busy={saving}
       onSubmit={submit}
@@ -228,10 +228,10 @@ export function GatewayForm({
       <FormSection
         id={`${sec}-basic`}
         title="基本信息"
-        description="标识与写入位置。这三项决定这份配置能被哪个网关读到。"
+        description="标识与写入位置，决定这份配置能被哪个网关读到。"
       >
         <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field label="实例标识" required name="code" hint="如 svr01、svr00；与 Consul 注册名保持一致">
+          <Field label="实例标识" required name="code" hint="如 svr01、svr00；与注册中心里的服务名一致">
             <input
               className="input"
               value={form.code}
@@ -270,7 +270,7 @@ export function GatewayForm({
         </div>
       </FormSection>
 
-      <FormSection title="状态与备注" description="状态决定这个实例是否参与发布；备注只给人看。">
+      <FormSection title="状态与备注" description="状态决定这个实例是否参与发布；备注只做说明。">
         <div className="grid gap-3.5">
           <div className="df-switch-row">
             <div>
@@ -293,7 +293,7 @@ export function GatewayForm({
       <FormSection
         id={`${sec}-advanced`}
         title="高级配置"
-        description="pingora-conf / ops / static / upstream-error。留空就用 gatex 默认值，不必一次填全。"
+        description="pingora-conf / ops / static / upstream-error。留空即使用网关默认值，不必一次填全。"
         actions={
           <button type="button" className="df-sec-toggle" onClick={() => setAdvanced((v) => !v)}>
             {advanced ? '收起' : '展开'}
@@ -305,7 +305,7 @@ export function GatewayForm({
             <Field
               label="额外 TOML（extra_toml）"
               name="extraToml"
-              hint="无法结构化的部分，如 [pingora-conf]。渲染时只补缺失的顶层键，已存在的段不覆盖（冲突进告警）。"
+              hint="无法结构化的部分，如 [pingora-conf]。渲染时只补缺失的顶层段，已存在的段不覆盖。"
             >
               <textarea
                 className="textarea"
@@ -334,7 +334,7 @@ export function GatewayForm({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="运维端点（ops_json）" name="ops" hint="配了 addrs 会单开一个只跑 /health、/metrics 的监听器">
+              <Field label="运维端点（ops_json）" name="ops" hint="配置后会单独开一个只提供 /health、/metrics 的监听端口">
                 <JsonEditor
                   value={form.opsJson}
                   onChange={(v) => set('opsJson', v)}
@@ -343,7 +343,7 @@ export function GatewayForm({
                   templates={[{ label: '标准三件套', json: OPS_TEMPLATE }]}
                 />
               </Field>
-              <Field label="静态资源（static_json）" name="static" hint="root-dir 在网关节点上必须存在">
+              <Field label="静态资源（static_json）" name="static" hint="root-dir 必须已存在于网关节点">
                 <JsonEditor
                   value={form.staticJson}
                   onChange={(v) => set('staticJson', v)}
@@ -353,7 +353,7 @@ export function GatewayForm({
                 />
               </Field>
             </div>
-            <Field label="上游异常（upstream_error_json）" name="upstream" hint="连不到目标服务时的响应策略，默认返回 503 和错误内容">
+            <Field label="上游异常（upstream_error_json）" name="upstream" hint="连不到目标服务时的响应，默认返回 503 和错误内容">
               <JsonEditor
                 value={form.upstreamErrorJson}
                 onChange={(v) => set('upstreamErrorJson', v)}

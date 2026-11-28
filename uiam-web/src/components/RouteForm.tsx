@@ -183,7 +183,7 @@ export function RouteForm({
       onClose={onClose}
       width={760}
       title={route ? `编辑路由「${route.name}」` : '新建路由'}
-      description="按顺序匹配，命中即停；匹配条件和转发目标都使用网关的原生 JSON 格式。"
+      description="按顺序匹配，命中即停；匹配条件和转发目标都用网关的原生配置格式。"
       dirty={dirty}
       busy={saving}
       onSubmit={save}
@@ -270,7 +270,7 @@ export function RouteForm({
 
       <FormSection
         title="匹配与转发"
-        description="先用模板起个头，再按实际路径和目标服务修改；两段都使用网关的原生 JSON 格式。"
+        description="先选模板起个头，再按实际路径和目标服务修改；都使用网关的原生配置格式。"
       >
         <div className="grid gap-3.5 sm:grid-cols-2">
           <div className="grid gap-2">

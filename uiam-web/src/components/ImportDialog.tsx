@@ -203,7 +203,7 @@ export function ImportDialog({
         {/* ---- TOML 编辑框 ---- */}
         <Field
           label="TOML 原文"
-          hint="必须是 gatex 能直接吃下的完整配置（含 [[listeners]] / [balancers] 等），不是片段。解析失败会带出错的行列号。"
+          hint="必须是网关能直接使用的完整配置，不是片段；解析失败会提示出错的行列号。"
         >
           <textarea
             className="textarea mono text-[11.5px] leading-[1.55]"
