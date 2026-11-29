@@ -99,8 +99,8 @@ export function ListenersTab({
             <table className="tbl">
               <thead>
                 <tr>
-                  <th className="w-[60px]">顺序</th>
-                  <th className="col-sticky-left">监听地址</th>
+                  <th className="col-sticky-left col-sticky-seq w-[60px]">顺序</th>
+                  <th className="col-sticky-left-offset" style={{ left: 60 }}>监听地址</th>
                   <th className="w-[86px]">类型</th>
                   <th className="w-[76px]">路由</th>
                   <th>备注</th>
@@ -115,8 +115,8 @@ export function ListenersTab({
                   const addrs = describeAddrs(listener.addrsJson)
                   return (
                     <tr key={listener.id}>
-                      <td className="mono text-ink-mute">{listener.sortNo}</td>
-                      <td className="col-sticky-left">
+                      <td className="col-sticky-left col-sticky-seq mono text-ink-mute">{listener.sortNo}</td>
+                      <td className="col-sticky-left-offset" style={{ left: 60 }}>
                         <div className="flex flex-wrap gap-1">
                           {addrs.map((addr, i) => (
                             <span

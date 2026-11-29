@@ -129,8 +129,8 @@ export function RoutesTab({
                 <table className="tbl">
                   <thead>
                     <tr>
-                      <th className="w-[54px]">顺序</th>
-                      <th className="col-sticky-left w-[140px]">名称</th>
+                      <th className="col-sticky-left col-sticky-seq w-[54px]">顺序</th>
+                      <th className="col-sticky-left-offset w-[140px]" style={{ left: 54 }}>名称</th>
                       <th>匹配条件</th>
                       <th>转发目标</th>
                       <th className="col-sticky-right-2 w-[110px]" style={{ right: 120 }}>
@@ -150,8 +150,8 @@ export function RoutesTab({
                       )
                       return (
                         <tr key={route.id}>
-                          <td className="mono text-ink-mute">{route.sortNo}</td>
-                          <td className="col-sticky-left font-medium text-ink">{route.name}</td>
+                          <td className="col-sticky-left col-sticky-seq mono text-ink-mute">{route.sortNo}</td>
+                          <td className="col-sticky-left-offset font-medium text-ink" style={{ left: 54 }}>{route.name}</td>
                           <td>
                             <div className="flex flex-col gap-0.5">
                               <span className="mono text-[11.5px] text-ink-soft">

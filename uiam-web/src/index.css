@@ -2522,7 +2522,7 @@ body.editing .wg-add {
 }
 table.tbl {
   width: 100%;
-  min-width: 640px;
+  min-width: 760px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 12.5px;
@@ -2530,7 +2530,7 @@ table.tbl {
 table.tbl th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   text-align: left;
   font-weight: 600;
   font-size: 11px;
@@ -2561,6 +2561,54 @@ table.tbl tbody tr:hover td {
 }
 [data-theme='dark'] table.tbl tbody tr:hover td {
   background: rgba(10, 132, 255, 0.12);
+}
+
+/* 固定列：身份列左固定，状态 / 操作列右固定。
+   背景必须不透明，否则横向滚动时下层内容会从固定列透出来；
+   th 的 z-index 高于 td，保证表头吸顶时仍盖住固定列。 */
+table.tbl .col-sticky-left,
+table.tbl .col-sticky-left-offset,
+table.tbl .col-sticky-right,
+table.tbl .col-sticky-right-2 {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface-strong);
+}
+table.tbl .col-sticky-left {
+  left: 0;
+  box-shadow: 1px 0 0 var(--line);
+}
+/* 名称列前面还有「顺序」列时，名称列固定在该列右侧，避免两列叠在一起 */
+table.tbl .col-sticky-left-offset {
+  box-shadow: 1px 0 0 var(--line);
+}
+/* 序号列固定时底色略深，与右侧名称列区分 */
+table.tbl th.col-sticky-seq,
+table.tbl td.col-sticky-seq {
+  background: color-mix(in srgb, var(--hover), var(--surface-strong));
+}
+table.tbl tbody tr:hover > td.col-sticky-seq {
+  background: color-mix(in srgb, var(--hover), var(--surface-strong) 80%);
+}
+table.tbl .col-sticky-right {
+  right: 0;
+  box-shadow: -1px 0 0 var(--line);
+}
+table.tbl .col-sticky-right-2 {
+  box-shadow: -1px 0 0 var(--line);
+}
+table.tbl th.col-sticky-left,
+table.tbl th.col-sticky-left-offset,
+table.tbl th.col-sticky-right,
+table.tbl th.col-sticky-right-2 {
+  z-index: 3;
+}
+table.tbl tbody tr:hover > .col-sticky-left,
+table.tbl tbody tr:hover > .col-sticky-left-offset,
+table.tbl tbody tr:hover > .col-sticky-right,
+table.tbl tbody tr:hover > .col-sticky-right-2 {
+  /* color-mix 把半透明的 --hover 混入实色底色，hover 时也保持不透明 */
+  background: color-mix(in srgb, var(--hover), var(--surface-strong));
 }
 
 .code {
@@ -3964,6 +4012,50 @@ table.tbl tbody tr:hover td {
 }
 .ui-sw.md.on > i {
   transform: translateX(14px);
+}
+/* 表格状态列：文字写在轨道内（卡片头部的开关不传文字，保持原样） */
+.ui-sw.with-text {
+  width: 60px;
+  height: 18px;
+}
+.ui-sw.with-text > i {
+  top: 2.5px;
+  left: 2.5px;
+  width: 13px;
+  height: 13px;
+}
+.ui-sw.with-text.on > i {
+  transform: translateX(40px);
+}
+.ui-sw-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ui-sw.md.with-text {
+  width: 68px;
+  height: 20px;
+}
+.ui-sw.md.with-text > i {
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+}
+.ui-sw.md.with-text.on > i {
+  transform: translateX(46px);
+}
+.ui-sw.md.with-text .ui-sw-text {
+  font-size: 11px;
 }
 [data-theme='dark'] .ui-sw {
   background: rgba(255, 255, 255, 0.22);
