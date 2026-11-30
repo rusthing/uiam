@@ -115,7 +115,7 @@ export const APPS: AppMeta[] = [
   },
   {
     id: 'dbz',
-    name: '连接器',
+    name: '数据改变捕获器',
     desc: 'Debezium 连接器与同步位点',
     c1: '#69c0ff',
     c2: '#0958d9',
