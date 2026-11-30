@@ -5,8 +5,8 @@
  * React 组件，在 `apps/index.tsx` 里按 id 分发——外壳（Dock / 启动台 / 窗口）
  * 只依赖这份元数据，不会因为某个业务页面改结构而跟着动。
  *
- * 这里登记的是**真实存在**的应用：内置应用直接渲染组件，七个外部控制台
- * （msg / alarm / dbz / syn / adm / dtw / jobx）全部走 federation，在桌面窗口里
+ * 这里登记的是**真实存在**的应用：内置应用直接渲染组件，八个外部控制台
+ * （msg / alarm / dbz / syn / adm / dtw / jobx / dcc）全部走 federation，在桌面窗口里
  * 以 React 单例方式加载。iframe / external 适配器保留作为降级与兜底手段，但当前
  * 没有应用使用；sandbox / webcomponent 尚未接入，不在这里伪装成可用应用。
  */
@@ -161,6 +161,18 @@ export const APPS: AppMeta[] = [
     mode: 'federation',
     url: webUrl('VITE_DTW_WEB_URL', '/dtw-rs-web/'),
     route: '/regions',
+  },
+  {
+    id: 'dcc',
+    name: '数据检查中心',
+    desc: '检查项、树形分组、数据源与运行记录',
+    c1: '#5cdbd3',
+    c2: '#006d75',
+    w: 1680,
+    h: 920,
+    mode: 'federation',
+    url: webUrl('VITE_DCC_WEB_URL', '/dcc-web/'),
+    route: '/check-items',
   },
   {
     id: 'jobx',

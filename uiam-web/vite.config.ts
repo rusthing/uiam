@@ -76,6 +76,12 @@ export default defineConfig(({ command, mode }) => {
             entry: remoteEntry('/jobx-web/remoteEntry.js', 'VITE_JOBX_REMOTE_ENTRY', 'http://localhost:5180/remoteEntry.js'),
             shareScope: 'default',
           },
+          'dcc-web': {
+            type: 'module',
+            name: 'dcc-web',
+            entry: remoteEntry('/dcc-web/remoteEntry.js', 'VITE_DCC_REMOTE_ENTRY', 'http://localhost:5177/remoteEntry.js'),
+            shareScope: 'default',
+          },
         },
         shared: {
           react: sharedReact,
@@ -94,6 +100,12 @@ export default defineConfig(({ command, mode }) => {
       proxy: {
         '/uiam': {
           target: env.VITE_PROXY_TARGET?.trim() || 'http://127.0.0.1:9009',
+          changeOrigin: true,
+        },
+        // 联邦窗口里 dcc-web 的请求落在宿主源（uiam），开发态没有网关，
+        // 这里把它反代给 dcc-svr；生产由网关的 /dcc-svr 前缀接管。
+        '/dcc': {
+          target: env.VITE_DCC_PROXY_TARGET?.trim() || 'http://127.0.0.1:9013',
           changeOrigin: true,
         },
       },

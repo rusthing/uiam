@@ -93,3 +93,9 @@ declare module 'jobx-web/jobx-app' {
   const App: ComponentType<FederatedAppProps>
   export default App
 }
+
+declare module 'dcc-web/dcc-app' {
+  import type { ComponentType } from 'react'
+  const App: ComponentType<FederatedAppProps>
+  export default App
+}
