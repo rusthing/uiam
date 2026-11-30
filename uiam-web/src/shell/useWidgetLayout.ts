@@ -21,6 +21,7 @@ export type WidgetId =
   | 'count'
   | 'enabled'
   | 'apps'
+  | 'user'
   | 'nodes'
   | 'releases'
   | 'unpushed'
@@ -72,14 +73,15 @@ interface LayoutState {
 
 /**
  * 布局版本。v4 补新组件；v5/v6/v7 调过生活卡尺寸；v8 定为时钟/日历 1×1；
- * v9 加回数字时钟；v10 按反馈把数字时钟定为一格、天气定为两格（2×1），
- * 完整的 2×2 天气仍可在编辑态一键切换、生活窗口里常驻。
+ * v9 加回数字时钟；v10 按反馈把数字时钟定为一格、天气定为两格（2×1）；
+ * v11 补上「当前用户」卡片。
  * 用版本号而不是「每次缺了就补」，是为了让用户手动移除的卡片不会被反复加回来。
  */
-const VERSION = 10
+const VERSION = 11
 /** 从旧版本升级时一次性补进桌面的新组件 */
 const INTRODUCED_IN_V4: WidgetId[] = ['weather', 'calendar']
 const INTRODUCED_IN_V9: WidgetId[] = ['clock-digital']
+const INTRODUCED_IN_V11: WidgetId[] = ['user']
 /** v8 里调整尺寸的组件 */
 const RESIZED_IN_V8: WidgetId[] = ['weather', 'clock', 'calendar']
 /** v10 里调整尺寸的组件 */
@@ -114,6 +116,10 @@ export const WIDGET_DEFS: Record<WidgetId, WidgetDef> = {
     id: 'apps', name: '快捷应用', desc: '一键打开常用管理应用', category: '快捷',
     size: 'large', sizes: ['medium', 'large'],
   },
+  user: {
+    id: 'user', name: '当前用户', desc: '查看登录账号与会话状态', category: '快捷',
+    size: 'medium', sizes: ['small', 'medium', 'large'],
+  },
   nodes: {
     id: 'nodes', name: '实例状态', desc: '扫一眼各实例的运行状态', category: '概览',
     size: 'large', sizes: ['medium', 'large', 'xl'],
@@ -138,6 +144,7 @@ const DEFAULT_ORDER: Array<Pick<LayoutItem, 'id' | 'size'>> = [
   { id: 'clock', size: 'small' },
   { id: 'clock-digital', size: 'small' },
   { id: 'calendar', size: 'small' },
+  { id: 'user', size: 'medium' },
   { id: 'count', size: 'small' },
   { id: 'enabled', size: 'small' },
   { id: 'releases', size: 'medium' },
@@ -411,17 +418,28 @@ function normalizeState(raw: unknown): LayoutState {
       if (state.version === 8) {
         return {
           version: VERSION,
-          items: upgradeToV10(appendNewItems(items, INTRODUCED_IN_V9)),
+          items: upgradeToV10(
+            appendNewItems(items, [...INTRODUCED_IN_V9, ...INTRODUCED_IN_V11]),
+          ),
         }
       }
       // v9 桌面已经有数字时钟，只改尺寸，不挪位置
       if (state.version === 9) {
-        return { version: VERSION, items: upgradeToV10(items) }
+        return {
+          version: VERSION,
+          items: upgradeToV10(appendNewItems(items, INTRODUCED_IN_V11)),
+        }
+      }
+      // v10 只补当前用户卡片，其它卡片的位置一个都不动
+      if (state.version === 10) {
+        return { version: VERSION, items: appendNewItems(items, INTRODUCED_IN_V11) }
       }
       return {
         version: VERSION,
         items: upgradeToV10(
-          upgradeToV8(appendNewItems(items, [...INTRODUCED_IN_V4, ...INTRODUCED_IN_V9])),
+          upgradeToV8(
+            appendNewItems(items, [...INTRODUCED_IN_V4, ...INTRODUCED_IN_V9, ...INTRODUCED_IN_V11]),
+          ),
         ),
       }
     }
@@ -439,7 +457,9 @@ function normalizeState(raw: unknown): LayoutState {
       return {
         version: VERSION,
         items: upgradeToV10(
-          upgradeToV8(appendNewItems(items, [...INTRODUCED_IN_V4, ...INTRODUCED_IN_V9])),
+          upgradeToV8(
+            appendNewItems(items, [...INTRODUCED_IN_V4, ...INTRODUCED_IN_V9, ...INTRODUCED_IN_V11]),
+          ),
         ),
       }
     }

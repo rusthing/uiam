@@ -61,10 +61,16 @@ const WIDGET_APP: Record<WidgetId, string> = {
   count: 'gateway',
   enabled: 'gateway',
   apps: 'settings',
+  user: 'adm',
   nodes: 'gateway',
   releases: 'gateway',
   unpushed: 'gateway',
   attention: 'gateway',
+}
+
+/** 点卡片时带入的窗口初始路由；只有用户卡需要直达个人中心 */
+const WIDGET_ROUTE: Partial<Record<WidgetId, string>> = {
+  user: '/profile',
 }
 
 interface Metrics {
@@ -576,7 +582,10 @@ export function Desktop() {
     [refreshMetrics, cycleSize],
   )
 
-  const openWidget = useCallback((id: WidgetId) => shell.openApp(WIDGET_APP[id]), [shell.openApp])
+  const openWidget = useCallback(
+    (id: WidgetId) => shell.openApp(WIDGET_APP[id], WIDGET_ROUTE[id]),
+    [shell.openApp],
+  )
 
   const onActivate = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>, id: WidgetId) => {

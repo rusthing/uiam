@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from 'react'
 import { APP_MAP, DEFAULT_PINNED } from '../apps/meta'
+import { recordAppOpen } from '../lib/app-usage'
 
 export interface WinState {
   id: string
@@ -301,6 +302,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const openApp = useCallback((id: string, route?: string) => {
     const app = APP_MAP[id]
     if (!app) return
+    // 所有入口都从这里进，使用次数只在这里记一次；排序因此跟 Dock/启动台/卡片无关
+    recordAppOpen(id)
     // 新页面模式不占桌面窗口：直接给浏览器，Dock 上也不留运行点
     if (app.mode === 'external' && app.url) {
       window.open(app.url, '_blank', 'noopener,noreferrer')

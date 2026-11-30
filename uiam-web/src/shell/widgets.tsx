@@ -12,11 +12,12 @@
  * 展开列表/表盘/整月。不是把小卡内容等比放大去填满大卡。
  */
 import { memo, useEffect, useState, type FormEvent as ReactFormEvent } from 'react'
-import { APPS } from '../apps/meta'
 import { AppTile } from '../apps/AppTile'
 import { selectGateway } from '../apps/selection'
 import { cx } from '../components/ui'
-import { relativeTime } from '../lib/format'
+import { QUICK_APP_MAX, useAppsByUsage } from '../lib/app-usage'
+import { useAuth } from '../lib/auth-context'
+import { formatTime, relativeTime } from '../lib/format'
 import { solarToLunar } from '../lib/lunar'
 import type { Gateway, Release } from '../lib/types'
 import {
@@ -766,14 +767,16 @@ function EnabledWidget({ size }: { size: WidgetSize }) {
   )
 }
 
-/* ---------- 快捷应用 ---------- */
-function AppsWidget() {
+/* ---------- 快捷应用：用得最多的在前，最多 12 个；矮卡只放得下 6 个 ---------- */
+function AppsWidget({ size }: { size: WidgetSize }) {
   const { openApp } = useShellActions()
+  const apps = useAppsByUsage()
+  const max = size === 'medium' ? Math.min(QUICK_APP_MAX, 6) : QUICK_APP_MAX
   return (
     <>
       <div className="wg-k">快捷应用</div>
       <div className="wg-apps">
-        {APPS.map((a) => (
+        {apps.slice(0, max).map((a) => (
           <button key={a.id} className="wg-app" onClick={() => openApp(a.id)} title={a.desc}>
             <AppTile id={a.id} />
             <span>{a.name}</span>
@@ -781,6 +784,72 @@ function AppsWidget() {
         ))}
       </div>
     </>
+  )
+}
+
+/* ---------- 当前用户：只读登录会话，不编造任何资料 ---------- */
+function UserWidget({ size }: { size: WidgetSize }) {
+  const { session } = useAuth()
+  const { openApp } = useShellActions()
+  const name = session?.nickName || session?.name || ''
+  const displayName = name || '未登录'
+  const expire = Number(session?.expireMs ?? 0)
+  // 开发免登录会话的到期时间是远未来，写成年份没有意义；其余按真实到期时间显示
+  const expireText =
+    Number.isFinite(expire) && expire > Date.now() + 365 * 86400000
+      ? '长期有效'
+      : formatTime(expire || null)
+
+  return (
+    <div className={cx('wg-user', `size-${size}`)}>
+      <div className="wu-head">
+        <div className="wu-avatar" aria-hidden="true">
+          {(name || 'U').slice(0, 1).toUpperCase()}
+        </div>
+        <div className="wu-who">
+          <b title={displayName}>{displayName}</b>
+          <span>{session ? '已登录' : '未登录'}</span>
+        </div>
+        <span className={cx('wu-state', session && 'on')} title={session ? '会话有效' : '会话已失效'} />
+      </div>
+      {size !== 'small' && (
+        <div className="wu-rows">
+          <div>
+            <span>账号</span>
+            <b title={session?.name}>{session?.name ?? '—'}</b>
+          </div>
+          <div>
+            <span>用户 ID</span>
+            <b>{session?.userId ?? '—'}</b>
+          </div>
+        </div>
+      )}
+      {(size === 'large' || size === 'xl') && (
+        <>
+          <div className="wu-rows">
+            <div>
+              <span>会话到期</span>
+              <b>{expireText}</b>
+            </div>
+            <div>
+              <span>初始密码</span>
+              <b className={session?.loginPswdDefault ? 'warn' : undefined}>
+                {session ? (session.loginPswdDefault ? '需修改' : '正常') : '—'}
+              </b>
+            </div>
+            {size === 'xl' && (
+              <div>
+                <span>登录记录</span>
+                <b>{session?.loginLogId ?? '—'}</b>
+              </div>
+            )}
+          </div>
+          <button className="wu-btn" data-wg-no-drag onClick={() => openApp('adm', '/profile')}>
+            个人中心
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -994,7 +1063,9 @@ export const WidgetBody = memo(function WidgetBody({
     case 'enabled':
       return <EnabledWidget size={size} />
     case 'apps':
-      return <AppsWidget />
+      return <AppsWidget size={size} />
+    case 'user':
+      return <UserWidget size={size} />
     case 'nodes':
       return <NodesWidget size={size} />
     case 'releases':

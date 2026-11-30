@@ -17,6 +17,7 @@ export const PREF_KEYS = [
   'uiam-widget-appearance',
   'uiam-site',
   'uiam-gallery',
+  'uiam-app-usage',
 ] as const
 
 export type PrefKey = (typeof PREF_KEYS)[number]

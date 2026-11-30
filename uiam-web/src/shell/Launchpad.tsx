@@ -1,17 +1,19 @@
 /**
- * 启动台：全屏毛玻璃 + 搜索 + 6 列网格。
+ * 启动台：全屏毛玻璃 + 搜索 + 自适应网格。
  *
+ * 应用按打开次数降序（同次数保持注册顺序），用得多的排前面。
  * 搜索匹配名字和描述两处——「发布」这个词不在应用名里，但在「网关配置」的描述里，
  * 按描述匹配能让「我想发布配置」这种意图也能搜到。
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { APPS } from '../apps/meta'
 import { AppTile } from '../apps/AppTile'
 import { cx } from '../components/ui'
+import { useAppsByUsage } from '../lib/app-usage'
 import { useShell } from './state'
 
 export function Launchpad() {
   const shell = useShell()
+  const apps = useAppsByUsage()
   const [q, setQ] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -24,7 +26,8 @@ export function Launchpad() {
   }, [shell.launchpad])
 
   const kw = q.trim().toLowerCase()
-  const list = APPS.filter(
+  // apps 已经按打开次数降序，搜索只是在这个顺序上做过滤
+  const list = apps.filter(
     (a) =>
       !kw ||
       a.name.toLowerCase().includes(kw) ||
