@@ -17,8 +17,9 @@
 
 use crate::render::RenderError;
 use gatex_svr::config::{
-    BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig, RouteConfig,
-    StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig, UpstreamErrorConfig,
+    BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig, ResponseFilterConfig,
+    RouteConfig, StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig,
+    UpstreamErrorConfig,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -173,6 +174,12 @@ impl RenderInput {
                                 "log_json",
                             )?
                             .unwrap_or_default(),
+                            filters: parse_opt_json::<ResponseFilterConfig>(
+                                &route.filters_json,
+                                "route",
+                                route.id.0,
+                                "filters_json",
+                            )?,
                         });
                     }
                     http_listeners.push(ListenerConfig {

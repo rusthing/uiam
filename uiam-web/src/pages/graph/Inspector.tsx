@@ -184,7 +184,7 @@ export function Inspector({
     const lb = lbName ? balancers.find((b) => b.name === lbName) : undefined
     const to = toShape(route.toJson)
     const ignoredUri = unknownUriKeys(route.toJson)
-    const flags = routeFlags(route.toJson, route.logJson)
+    const flags = routeFlags(route.toJson, route.logJson, route.filtersJson)
     return (
       <aside className="inspector">
         <header className="ins-head">
@@ -252,14 +252,16 @@ export function Inspector({
           </Row>
           <Row label="sort_no">{route.sortNo}</Row>
           <Row label="日志">{route.logJson ? '单独配置' : '默认'}</Row>
+          <Row label="过滤器">{route.filtersJson ? '已配置' : '无'}</Row>
           <Row label="更新">{relativeTime(route.updateMs)}</Row>
         </section>
 
         <details className="ins-raw">
-          <summary>原始 JSON（matcher / to / log）</summary>
+          <summary>原始 JSON（matcher / to / log / filters）</summary>
           <div className="ins-code">matcher = {prettyJson(route.matcherJson)}</div>
           <div className="ins-code">to = {prettyJson(route.toJson)}</div>
           <div className="ins-code">log = {prettyJson(route.logJson) || '（未配置）'}</div>
+          <div className="ins-code">filters = {prettyJson(route.filtersJson) || '（未配置）'}</div>
         </details>
       </aside>
     )

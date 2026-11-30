@@ -223,7 +223,11 @@ export function toShape(toJson?: string | null): {
  * 只标**偏离 gatex 默认值**的东西：默认 `uri = Keep`、`preserve-host = true`、
  * 无 CORS / 无缓存头 / 无上游 TLS / 默认日志。全都标出来等于什么都没标。
  */
-export function routeFlags(toJson?: string | null, logJson?: string | null): string[] {
+export function routeFlags(
+  toJson?: string | null,
+  logJson?: string | null,
+  filtersJson?: string | null,
+): string[] {
   const t = toShape(toJson)
   if (!t.type) return []
   const flags: string[] = []
@@ -248,6 +252,14 @@ export function routeFlags(toJson?: string | null, logJson?: string | null): str
   if (t.cacheControl) flags.push('缓存头')
   if (t.upstreamTls) flags.push('上游 TLS')
   if (logJson && logJson.trim() && logJson.trim() !== '{}') flags.push('独立日志')
+  if (filtersJson && filtersJson.trim() && filtersJson.trim() !== '{}') {
+    try {
+      const filters = JSON.parse(filtersJson)
+      flags.push(filters['login-sign'] ? '登录签名' : '响应过滤器')
+    } catch {
+      flags.push('响应过滤器')
+    }
+  }
   return flags
 }
 

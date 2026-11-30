@@ -42,6 +42,21 @@ const TO_TEMPLATES: Record<string, string> = {
   Static: '{"type":"Static","spa":true}',
 }
 
+/** 响应过滤器模板。login-sign 的私钥推荐用容器内的 PEM 路径，不要把私钥贴进库。 */
+const FILTER_TEMPLATES = [
+  { label: '重定向', json: '{"redirect":{"location-prefix":"/kibana"}}' },
+  { label: 'HTML base', json: '{"html-base":"/spa-svr/"}' },
+  { label: 'HTML 替换', json: '{"html-replace":["/v1/:/consul/v1/"]}' },
+  {
+    label: '登录签名（写 body）',
+    json: '{"login-sign":{"path":"POST:^/api/login$","destinations":["body-extra"],"private-key-path":"/usr/local/myapp/jwt-es512.pem","issuer":"zbz"}}',
+  },
+  {
+    label: '登录签名（header+cookie+body）',
+    json: '{"login-sign":{"path":"POST:^/api/login$","destinations":["header","cookie","body-extra"],"private-key-path":"/usr/local/myapp/jwt-es512.pem","issuer":"zbz"}}',
+  },
+]
+
 interface FormState {
   listenerId: string
   sortNo: number
@@ -49,6 +64,7 @@ interface FormState {
   matcherJson: string
   toJson: string
   logJson: string
+  filtersJson: string
 }
 
 function defaultForm(listenerId: string, sortNo: number): FormState {
@@ -59,6 +75,7 @@ function defaultForm(listenerId: string, sortNo: number): FormState {
     matcherJson: MATCHER_TEMPLATES.Prefix,
     toJson: TO_TEMPLATES.LoadBalancer,
     logJson: '',
+    filtersJson: '',
   }
 }
 
@@ -98,6 +115,7 @@ export function RouteForm({
           matcherJson: route.matcherJson,
           toJson: route.toJson,
           logJson: route.logJson ?? '',
+          filtersJson: route.filtersJson ?? '',
         }
       : (() => {
           const listenerId = presetListenerId ?? listeners[0]?.id ?? ''
@@ -120,6 +138,7 @@ export function RouteForm({
     { key: 'matcher', label: '匹配条件', value: form.matcherJson },
     { key: 'to', label: '转发目标', value: form.toJson },
     { key: 'log', label: '日志配置', value: form.logJson },
+    { key: 'filters', label: '响应过滤器', value: form.filtersJson },
   ] as const
   const jsonIssues: FormIssue[] = jsonFields
     .filter((f) => !isValidJson(f.value))
@@ -154,6 +173,7 @@ export function RouteForm({
           matcherJson: form.matcherJson,
           toJson: form.toJson,
           logJson: form.logJson.trim() || null,
+          filtersJson: form.filtersJson.trim() || null,
         }
       : {
           listenerId: form.listenerId,
@@ -162,6 +182,7 @@ export function RouteForm({
           matcherJson: form.matcherJson,
           toJson: form.toJson,
           logJson: form.logJson.trim() || null,
+          filtersJson: form.filtersJson.trim() || null,
           enabled: true,
         }
     setSaving(true)
@@ -311,6 +332,25 @@ export function RouteForm({
               { label: '记录请求+响应', json: '{"request":{},"response":{}}' },
               { label: '只记请求', json: '{"request":{}}' },
             ]}
+          />
+        </Field>
+      </FormSection>
+
+      <FormSection
+        title="响应过滤器（可选）"
+        description="留空不过滤。登录签名若写 header/cookie，命中该路径的请求会由网关自己转发一次。"
+      >
+        <Field
+          label="过滤器配置（filters_json）"
+          name="filters"
+          hint="私钥推荐写容器内 PEM 路径，不要贴进数据库"
+        >
+          <JsonEditor
+            value={form.filtersJson}
+            onChange={(v) => set('filtersJson', v)}
+            rows={4}
+            placeholder='{"redirect":{"location-prefix":"/kibana"}}'
+            templates={FILTER_TEMPLATES}
           />
         </Field>
       </FormSection>

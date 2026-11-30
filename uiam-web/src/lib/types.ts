@@ -54,6 +54,8 @@ export interface Route extends Audit {
   matcherJson: string
   toJson: string
   logJson?: string | null
+  /** 响应过滤器（JSON 文本）：redirect / html-base / html-replace / login-sign */
+  filtersJson?: string | null
   enabled: boolean
 }
 
@@ -142,6 +144,7 @@ export interface RoutePayload {
   matcherJson: string
   toJson: string
   logJson?: string | null
+  filtersJson?: string | null
   enabled: boolean
 }
 

@@ -5,11 +5,13 @@ use robotech::macros::crud_dto;
 /// 一条路由 = 一个匹配条件 + 一个转发目标。`sort_no` **顺序即语义**：
 /// 同一个 listener 下前面的先匹配，改顺序就是改行为。
 ///
-/// ## 三个 JSON 列
+/// ## 四个 JSON 列
 ///
-/// `matcher_json` / `to_json` / `log_json` 分别对应 gatex 的 `RouteMatcherConfig`
-/// （5 种变体）/ `ToConfig`（N 种变体）/ `LogConfig`。变体太多，拆成列既写不完
-/// 也跟不上上游，所以统一存 JSON 文本，由 svc 层做合法性校验。
+/// `matcher_json` / `to_json` / `log_json` / `filters_json` 分别对应 gatex 的
+/// `RouteMatcherConfig`（5 种变体）/ `ToConfig`（N 种变体）/ `LogConfig` /
+/// `ResponseFilterConfig`（含 redirect、htmlBase、htmlReplace、loginSign）。
+/// 变体太多，拆成列既写不完也跟不上上游，所以统一存 JSON 文本，
+/// 由 svc 层做合法性校验。
 #[crud_dto]
 pub struct UiamGatewayRouteDto {
     /// 所属监听器ID
@@ -30,6 +32,9 @@ pub struct UiamGatewayRouteDto {
     /// 日志配置（JSON 文本）
     /// 对应 LogConfig，为空时用默认
     pub log_json: Option<String>,
+    /// 响应过滤器（JSON 文本）
+    /// 对应 ResponseFilterConfig，为空时不过滤
+    pub filters_json: Option<String>,
     /// 启用
     #[db_default]
     pub enabled: bool,

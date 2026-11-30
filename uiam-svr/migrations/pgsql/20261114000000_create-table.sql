@@ -167,6 +167,7 @@ create table uiam_gateway_route (
                                     matcher_json         TEXT                 not null,
                                     to_json              TEXT                 not null,
                                     log_json             TEXT                 null,
+                                    filters_json         TEXT                 null,
                                     enabled              BOOL                 not null default true,
                                     creater_id           INT8                 not null,
                                     create_ms            INT8                 not null,
@@ -205,6 +206,10 @@ comment on column uiam_gateway_route.to_json is
 comment on column uiam_gateway_route.log_json is
 '日志配置（JSON）
 对应 LogConfig，为空时用默认';
+
+comment on column uiam_gateway_route.filters_json is
+'响应过滤器（JSON）
+对应 ResponseFilterConfig，含 redirect/htmlBase/htmlReplace/loginSign，为空时用默认';
 
 comment on column uiam_gateway_route.enabled is
 '启用';

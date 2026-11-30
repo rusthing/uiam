@@ -386,6 +386,7 @@ where
                     matcher_json: Set(route.matcher_json.clone()),
                     to_json: Set(route.to_json.clone()),
                     log_json: Set(route.log_json.clone()),
+                    filters_json: Set(route.filters_json.clone()),
                     enabled: Set(true),
                     creater_id: Set(operator_id_i64),
                     ..Default::default()

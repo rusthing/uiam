@@ -17,6 +17,8 @@ pub struct UiamGatewayRouteVo {
     pub to_json: String,
     /// 日志配置（JSON 文本）
     pub log_json: Option<String>,
+    /// 响应过滤器（JSON 文本）
+    pub filters_json: Option<String>,
     /// 启用
     pub enabled: bool,
     /// 创建者ID

@@ -245,6 +245,7 @@ mod tests {
                 matcher_json: r#"{"type":"Prefix","urn":["/adm"]}"#.to_string(),
                 to_json: r#"{"type":"LoadBalancer","name":"adm-lb"}"#.to_string(),
                 log_json: None,
+                filters_json: None,
                 enabled: true,
                 creater_id: 1u64.into(),
                 create_ms: 0u64.into(),
@@ -277,6 +278,22 @@ mod tests {
         assert_eq!(rendered.report.balancers, 1);
         assert_eq!(rendered.checksum.len(), 64);
         assert!(rendered.structural_change.is_none(), "首版不做结构比对");
+    }
+
+    #[test]
+    fn 响应过滤器能渲染并自检() {
+        let mut input = sample_input();
+        input.routes[0].filters_json = Some(
+            r#"{"login-sign":{"path":"POST:^/adm/login$","destinations":["body-extra"],"private-key":"/ignored"}}"#
+                .to_string(),
+        );
+        let rendered = render(&input, None).expect("过滤器配置必须能被 gatex 自检接受");
+        assert!(
+            rendered.toml.contains("[listeners.routes.filters]"),
+            "{}",
+            rendered.toml
+        );
+        assert!(rendered.toml.contains("login-sign"), "{}", rendered.toml);
     }
 
     #[test]

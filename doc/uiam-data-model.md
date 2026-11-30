@@ -94,6 +94,7 @@ HTTP 与 TCP 的 listener 结构同构（都是 `addrs` + `routes`），用 `kin
 | matcher_json | text | `RouteMatcherConfig` |
 | to_json | text | `ToConfig` |
 | log_json | text NULL | `LogConfig`，为空时用默认 |
+| filters_json | text NULL | `ResponseFilterConfig`（redirect / html-base / html-replace / login-sign），为空时不过滤 |
 | enabled | bool | |
 | 审计字段 | | |
 

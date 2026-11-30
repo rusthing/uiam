@@ -35,6 +35,7 @@ export function asRoutePayload(r: Route): RoutePayload {
     matcherJson: r.matcherJson,
     toJson: r.toJson,
     logJson: r.logJson ?? null,
+    filtersJson: r.filtersJson ?? null,
     enabled: r.enabled,
   }
 }

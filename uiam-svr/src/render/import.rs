@@ -108,6 +108,8 @@ pub struct PlannedRoute {
     pub to_json: String,
     /// 日志配置（JSON）；TOML 里 `log` 有默认值，这里总是写出显式值
     pub log_json: Option<String>,
+    /// 响应过滤器（JSON）；没配就留空
+    pub filters_json: Option<String>,
 }
 
 /// 计划中的一个负载均衡器
@@ -163,6 +165,7 @@ impl ImportPlan {
                     matcher_json: route.matcher_json.clone(),
                     to_json: route.to_json.clone(),
                     log_json: route.log_json.clone(),
+                    filters_json: route.filters_json.clone(),
                     enabled: true,
                     creater_id: 0u64.into(),
                     create_ms: 0u64.into(),
@@ -579,6 +582,7 @@ fn plan_http_routes(routes: &[RouteConfig]) -> Result<Vec<PlannedRoute>, RenderE
             matcher_json: to_json(&route.matcher)?,
             to_json: to_json(&route.to)?,
             log_json: Some(to_json(&route.log)?),
+            filters_json: route.filters.as_ref().map(to_json).transpose()?,
         });
     }
     Ok(planned)
@@ -598,6 +602,7 @@ fn plan_tcp_routes(routes: &[TcpRouteConfig]) -> Result<Vec<PlannedRoute>, Rende
             matcher_json: to_json(&route.matcher)?,
             to_json: to_json(&route.to)?,
             log_json: None,
+            filters_json: None,
         });
     }
     Ok(planned)
