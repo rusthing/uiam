@@ -30,7 +30,6 @@ export function asRoutePayload(r: Route): RoutePayload {
   return {
     id: r.id,
     listenerId: r.listenerId,
-    sortNo: r.sortNo,
     name: r.name,
     matcherJson: r.matcherJson,
     toJson: r.toJson,

@@ -195,43 +195,22 @@ export function ConfigTab({
   /**
    * 重排一个监听器下的路由顺序。
    *
-   * 顺序就是匹配优先级（先命中先生效），所以这里落的是 `sort_no`。做法是
-   * **尽量少改**：把这组现有的 sort_no 收集起来排序，按新顺序位置对位重新分配，
-   * 只 PUT 值真的变了的那些。挪一格 → 2 个 PUT；sort_no 有重复或为 0（历史脏数据）
-   * 就退回 1..n 全量重编号，否则「改了等于没改」。
-   *
-   * 服务端没有批量排序接口（`#[ctrl]` 只生成了标准 CRUD），所以是串行 PUT；
-   * 中途失败会留下半套顺序，但 sort_no 只是排序键、不是唯一约束，下一次拖动
-   * 会重新对齐，不会把数据搞坏。
+   * 顺序就是匹配优先级（先命中先生效），由服务端按监听器分组维护 sort_no。
+   * 这里只提交「同组完整 id 顺序」，一次 reorder 请求写回 1..n：
+   * 既不用前端算排序值，也不会像串行 PUT 那样中途失败留下半套顺序。
    */
   const reorderRoutes = useCallback(
-    async (listenerId: string, orderedIds: string[]) => {
-      const rows = routes
-        .filter((r) => r.listenerId === listenerId)
-        .sort((a, b) => a.sortNo - b.sortNo || a.id.localeCompare(b.id))
-      if (rows.length !== orderedIds.length) return
-      const pool = rows.map((r) => r.sortNo)
-      const clean = new Set(pool).size === pool.length
-      const sortedPool = [...pool].sort((a, b) => a - b)
-      const plan = orderedIds
-        .map((id, i) => {
-          const row = rows.find((r) => r.id === id)
-          return row ? { row, next: clean ? sortedPool[i] : i + 1 } : null
-        })
-        .filter((x): x is { row: Route; next: number } => Boolean(x))
-        .filter(({ row, next }) => row.sortNo !== next)
-      if (plan.length === 0) return
+    async (_listenerId: string, orderedIds: string[]) => {
+      if (orderedIds.length === 0) return
       try {
-        for (const { row, next } of plan) {
-          await api.route.update({ ...asRoutePayload(row), sortNo: next })
-        }
+        await api.route.reorder(orderedIds)
         onChanged()
       } catch (e) {
         toast.error((e as ApiError).message)
         onChanged()
       }
     },
-    [routes, onChanged, toast],
+    [onChanged, toast],
   )
 
   /** 上移 / 下移一位：只换相邻两条的 sort_no */
@@ -491,9 +470,9 @@ export function ConfigTab({
       <RouteForm
         open={routeForm.open}
         listeners={listeners}
-        routes={routes}
         route={routeForm.editing}
         presetListenerId={routeForm.preset}
+        balancers={balancers}
         onClose={() => setRouteForm({ open: false, editing: null })}
         onSaved={onChanged}
       />

@@ -139,7 +139,8 @@ export interface ListenerPayload {
 export interface RoutePayload {
   id?: string
   listenerId: string
-  sortNo: number
+  /** 排序值由后端按监听器分组自动维护，写入时不提交；仅在 reorder 接口按整组 id 提交 */
+  sortNo?: number
   name: string
   matcherJson: string
   toJson: string

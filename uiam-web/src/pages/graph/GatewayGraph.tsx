@@ -67,7 +67,6 @@ import {
   targetSummary,
   type Lane,
   type TargetSlot,
-  type Tone,
 } from './model'
 
 export type Selection =
@@ -927,7 +926,7 @@ export function GatewayGraph({
           key: `${link.from}->${link.to}`,
           tone: link.tone,
           d: `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`,
-          // 每条线的光点错开相位（负延迟 = 从周期中间开始），否则整屏一起亮
+          // 每条线的虚线滚动错开相位（负延迟 = 从周期中间开始），否则整屏一起动
           delay: `${(-((i * 0.47) % 2.6)).toFixed(2)}s`,
         },
       ]
@@ -983,37 +982,17 @@ export function GatewayGraph({
           </div>
 
           <div className={cx('gg-wrap', drag && 'dragging')} ref={wrapRef}>
+            {/* 每条边只有一条动画虚线：不画实线、不画箭头，方向感由虚线滚动给出。
+                原来「实线+marker 箭头 + 光点」是两层 path，动画光点曾把窗口从 60fps
+                拖到 4fps；现在一条 path + 只动 stroke-dashoffset，重绘对象减半。 */}
             <svg className="gg-edges" width={size.w} height={size.h} aria-hidden="true">
-              <defs>
-                {(['neutral', 'lb', 'host', 'static', 'bad'] as Tone[]).map((tone) => (
-                  <marker
-                    key={tone}
-                    id={`gg-arrow-${tone}`}
-                    viewBox="0 0 10 10"
-                    refX="9"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M1.5 1.5 8.5 5 1.5 8.5Z" className={cx('gg-arrow', tone)} />
-                  </marker>
-                ))}
-              </defs>
               {edges.map((edge) => (
-                <g key={edge.key}>
-                  <path
-                    d={edge.d}
-                    className={cx('gg-edge', edge.tone)}
-                    markerEnd={`url(#gg-arrow-${edge.tone})`}
-                  />
-                  {/* 第二层是跑动的光点：方向感靠它，箭头只负责「到哪」 */}
-                  <path
-                    d={edge.d}
-                    className={cx('gg-flow', edge.tone)}
-                    style={{ animationDelay: edge.delay }}
-                  />
-                </g>
+                <path
+                  key={edge.key}
+                  d={edge.d}
+                  className={cx('gg-flow', edge.tone)}
+                  style={{ animationDelay: edge.delay }}
+                />
               ))}
             </svg>
 

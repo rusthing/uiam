@@ -151,6 +151,8 @@ export const api = {
     add: (p: RoutePayload) => request<Route>('POST', '/uiam/gateway-route', p),
     update: (p: RoutePayload) => request<Route>('PUT', '/uiam/gateway-route', p),
     remove: (id: string) => request<unknown>('DELETE', `/uiam/gateway-route/${id}`),
+    /** 重排：提交同一监听器下全部路由的 id 顺序，后端按序写回 sort_no=1..n */
+    reorder: (ids: string[]) => request<number>('POST', '/uiam/gateway-route/reorder', { ids }),
   },
   balancer: {
     listByGateway: (gatewayId: string) =>

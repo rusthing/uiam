@@ -1,48 +1,36 @@
 /**
  * 路由表单（新建 / 编辑），从 RoutesTab 里抽出来给拓扑图复用。
  *
- * `matcher_json` / `to_json` 是 gatex 的配置类型，这里不把它们拆成「可视化条件构造器」——
- * 一期类型有 5 种 matcher、3 种 to，做表单化会把 gatex 的 schema 复制一份到前端，
- * 那边加字段这边就漏。保留 JSON 编辑 + 模板下拉，是刻意的取舍。
+ * `matcher_json` / `to_json` 是 gatex 的配置类型：schema 会加字段，前端的图形面板
+ * 永远追不上。所以「图形化」做成快捷方式而非替代品——常用字段点选即填，
+ * 每一项都保留折叠的原生 JSON 逃生口，图形面板只覆盖自己管理的键、不动未知字段。
  *
- * 所以「人性化」做在别处：先看清改的是哪条路由、类型模板换错了能撤销、
- * JSON 写坏当场说清哪一处、保存按钮永远在视野里。
+ * 弹框里的内容按四个 tab 分组：基础 / 匹配 / 转发 / 高级（日志+过滤器），
+ * 避免一屏堆满四个 JSON 编辑区。校验摘要点哪条就跳到对应 tab，
+ * 保存按钮固定在弹框底部，不随内容滚动。
  */
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { describeAddrs, isValidJson } from '../lib/format'
 import { asRoutePayload } from '../lib/payload'
 import type { Listener, Route, RoutePayload } from '../lib/types'
-import { JsonEditor } from './JsonEditor'
 import { useToast } from './Toast'
 import {
   Field,
   FormIdentity,
   FormNotice,
-  FormSection,
   Modal,
   Spinner,
-  TypeSelect,
   cx,
   type FormIssue,
 } from './ui'
+import {
+  FiltersEditor,
+  LogEditor,
+  MatcherEditor,
+  ToEditor,
+} from './RouteConfigEditors'
 
-const MATCHER_TEMPLATES: Record<string, string> = {
-  Prefix: '{"type":"Prefix","urn":["/api"]}',
-  Exact: '{"type":"Exact","urn":["/health"]}',
-  Host: '{"type":"Host","addr":"example.com"}',
-  Regex: '{"type":"Regex","regex":"^/v[0-9]+/"}',
-  Service: '{"type":"Service","svc-name":["adm-svr"]}',
-  Default: '{"type":"Default"}',
-}
-
-const TO_TEMPLATES: Record<string, string> = {
-  LoadBalancer: '{"type":"LoadBalancer","name":"","preserve-host":true}',
-  Host: '{"type":"Host","addr":"127.0.0.1:8080","preserve-host":true}',
-  Static: '{"type":"Static","spa":true}',
-}
-
-/** 响应过滤器模板。login-sign 的私钥推荐用容器内的 PEM 路径，不要把私钥贴进库。 */
 const FILTER_TEMPLATES = [
   { label: '重定向', json: '{"redirect":{"location-prefix":"/kibana"}}' },
   { label: 'HTML base', json: '{"html-base":"/spa-svr/"}' },
@@ -57,9 +45,25 @@ const FILTER_TEMPLATES = [
   },
 ]
 
+type TabKey = 'basic' | 'matcher' | 'to' | 'advanced'
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'basic', label: '基础' },
+  { key: 'matcher', label: '匹配' },
+  { key: 'to', label: '转发' },
+  { key: 'advanced', label: '高级' },
+]
+/** 校验摘要里的 target → 所属 tab，点错误时自动切过去 */
+const FIELD_TAB: Record<string, TabKey> = {
+  name: 'basic',
+  listenerId: 'basic',
+  matcher: 'matcher',
+  to: 'to',
+  log: 'advanced',
+  filters: 'advanced',
+}
+
 interface FormState {
   listenerId: string
-  sortNo: number
   name: string
   matcherJson: string
   toJson: string
@@ -67,13 +71,12 @@ interface FormState {
   filtersJson: string
 }
 
-function defaultForm(listenerId: string, sortNo: number): FormState {
+function defaultForm(listenerId: string): FormState {
   return {
     listenerId,
-    sortNo,
     name: '',
-    matcherJson: MATCHER_TEMPLATES.Prefix,
-    toJson: TO_TEMPLATES.LoadBalancer,
+    matcherJson: '{"type":"Prefix","urn":["/api"]}',
+    toJson: '{"type":"LoadBalancer","name":"","preserve-host":true}',
     logJson: '',
     filtersJson: '',
   }
@@ -82,50 +85,48 @@ function defaultForm(listenerId: string, sortNo: number): FormState {
 export function RouteForm({
   open,
   listeners,
-  routes,
   route,
   presetListenerId,
+  balancers = [],
   onClose,
   onSaved,
 }: {
   open: boolean
   listeners: Listener[]
-  routes: Route[]
   /** 为空表示新建 */
   route?: Route | null
   /** 新建时默认挂到哪个监听器（从拓扑图的泳道里点「+ 路由」进来） */
   presetListenerId?: string
+  /** 已配置的负载均衡器名称，供转发目标下拉选择 */
+  balancers?: { name: string }[]
   onClose: () => void
   onSaved: (saved: Route) => void
 }) {
   const toast = useToast()
-  const [form, setForm] = useState<FormState>(() => defaultForm('', 1))
-  const [baseline, setBaseline] = useState<FormState>(() => defaultForm('', 1))
+  const [form, setForm] = useState<FormState>(() => defaultForm(''))
+  const [baseline, setBaseline] = useState<FormState>(() => defaultForm(''))
   const [saving, setSaving] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [reveal, setReveal] = useState(0)
+  const [tab, setTab] = useState<TabKey>('basic')
 
   useEffect(() => {
     if (!open) return
     const next = route
       ? {
           listenerId: route.listenerId,
-          sortNo: route.sortNo,
           name: route.name,
           matcherJson: route.matcherJson,
           toJson: route.toJson,
           logJson: route.logJson ?? '',
           filtersJson: route.filtersJson ?? '',
         }
-      : (() => {
-          const listenerId = presetListenerId ?? listeners[0]?.id ?? ''
-          const siblings = routes.filter((r) => r.listenerId === listenerId)
-          return defaultForm(listenerId, siblings.length + 1)
-        })()
+      : defaultForm(presetListenerId ?? listeners[0]?.id ?? '')
     setForm(next)
     setBaseline(next)
     setAttempted(false)
-  }, [open, route, presetListenerId, listeners, routes])
+    setTab('basic')
+  }, [open, route, presetListenerId, listeners])
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }))
@@ -141,7 +142,7 @@ export function RouteForm({
     { key: 'filters', label: '响应过滤器', value: form.filtersJson },
   ] as const
   const jsonIssues: FormIssue[] = jsonFields
-    .filter((f) => !isValidJson(f.value))
+    .filter((f) => f.value.trim() && !isValidJson(f.value))
     .map((f) => ({ text: `${f.label}的 JSON 语法有误`, target: f.key }))
 
   const issues: FormIssue[] = [
@@ -161,14 +162,17 @@ export function RouteForm({
     if (!canSubmit) {
       setAttempted(true)
       setReveal((n) => n + 1)
+      const first = issues[0]
+      const target = typeof first === 'string' ? undefined : first?.target
+      if (target) setTab(FIELD_TAB[target] ?? 'basic')
       return
     }
-    // 编辑走 asRoutePayload 铺底：enabled 这类表单里没有的字段原样带回去
+    // 编辑走 asRoutePayload 铺底：enabled 这类表单里没有的字段原样带回去。
+    // sortNo 不在这里提交——服务端按监听器分组自动维护。
     const payload: RoutePayload = route
       ? {
           ...asRoutePayload(route),
           listenerId: form.listenerId,
-          sortNo: form.sortNo,
           name: form.name.trim(),
           matcherJson: form.matcherJson,
           toJson: form.toJson,
@@ -177,7 +181,6 @@ export function RouteForm({
         }
       : {
           listenerId: form.listenerId,
-          sortNo: form.sortNo,
           name: form.name.trim(),
           matcherJson: form.matcherJson,
           toJson: form.toJson,
@@ -202,9 +205,9 @@ export function RouteForm({
     <Modal
       open={open}
       onClose={onClose}
-      width={760}
+      width={820}
       title={route ? `编辑路由「${route.name}」` : '新建路由'}
-      description="按顺序匹配，命中即停；匹配条件和转发目标都用网关的原生配置格式。"
+      description="按顺序匹配，命中即停；顺序由服务端自动维护，拖动卡片可调整。"
       dirty={dirty}
       busy={saving}
       onSubmit={save}
@@ -233,45 +236,24 @@ export function RouteForm({
         </>
       )}
     >
-      <FormIdentity
-        kind="路由"
-        name={(route?.name ?? form.name) || '尚未命名'}
-        meta={`${listenerLabel} · 顺序 ${form.sortNo}`}
-      />
+      <FormIdentity kind="路由" name={(route?.name ?? form.name) || '尚未命名'} meta={listenerLabel} />
 
-      <FormNotice>
-        type 区分大小写；选类型会换成对应模板、可以撤销。启停不在这里，在图上的卡片右上角。
-      </FormNotice>
-      {noListener && (
-        <FormNotice tone="warn">
-          这个实例还没有监听器。路由必须挂在监听器下，先关掉这个弹框建一个监听器。
-        </FormNotice>
-      )}
+      <div className="seg route-form-tabs" role="tablist" aria-label="路由配置分组">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            role="tab"
+            aria-selected={tab === t.key}
+            className={cx('seg-item', tab === t.key && 'on')}
+            onClick={() => setTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      <FormSection title="归属与顺序" description="同一监听器下，顺序小的先匹配。">
-        <div className="grid gap-3.5 sm:grid-cols-3">
-          <Field label="所属监听器" name="listenerId">
-            <select
-              className="select"
-              value={form.listenerId}
-              onChange={(e) => set('listenerId', e.target.value)}
-            >
-              {listeners.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.kind === 1 ? 'HTTP' : 'TCP'} · {describeAddrs(l.addrsJson).join(',') || l.id}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="顺序" name="sortNo" hint="小的先匹配，命中即停">
-            <input
-              className="input"
-              type="number"
-              min={1}
-              value={form.sortNo}
-              onChange={(e) => set('sortNo', Number(e.target.value))}
-            />
-          </Field>
+      {tab === 'basic' && (
+        <div className="grid gap-3.5">
           <Field
             label="名称"
             required
@@ -286,74 +268,63 @@ export function RouteForm({
               autoFocus
             />
           </Field>
+          <Field label="所属监听器" name="listenerId">
+            <select
+              className="select"
+              value={form.listenerId}
+              onChange={(e) => set('listenerId', e.target.value)}
+            >
+              {listeners.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.kind === 1 ? 'HTTP' : 'TCP'} · {describeAddrs(l.addrsJson).join(',') || l.id}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <FormNotice>
+            同一监听器内按顺序匹配，命中即停；调整顺序用卡片上的上移/下移或拖拽，不用填数字。
+            启停也在卡片的右上角。
+          </FormNotice>
+          {noListener && (
+            <FormNotice tone="warn">
+              这个实例还没有监听器。路由必须挂在监听器下，先关掉这个弹框建一个监听器。
+            </FormNotice>
+          )}
         </div>
-      </FormSection>
+      )}
 
-      <FormSection
-        title="匹配与转发"
-        description="先选模板起个头，再按实际路径和目标服务修改；都使用网关的原生配置格式。"
-      >
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <div className="grid gap-2">
-            <Field label="匹配类型" name="matcherType" hint="换模板会替换当前 JSON，可撤销">
-              <TypeSelect
-                templates={MATCHER_TEMPLATES}
-                value={form.matcherJson}
-                onChange={(v) => set('matcherJson', v)}
-              />
-            </Field>
-            <Field label="匹配条件（matcher_json）" name="matcher">
-              <JsonEditor value={form.matcherJson} onChange={(v) => set('matcherJson', v)} rows={5} />
-            </Field>
-          </div>
-          <div className="grid gap-2">
-            <Field label="目标类型" name="toType" hint="换模板会替换当前 JSON，可撤销">
-              <TypeSelect
-                templates={TO_TEMPLATES}
-                value={form.toJson}
-                onChange={(v) => set('toJson', v)}
-              />
-            </Field>
-            <Field label="转发目标（to_json）" name="to">
-              <JsonEditor value={form.toJson} onChange={(v) => set('toJson', v)} rows={5} />
-            </Field>
-          </div>
+      {tab === 'matcher' && (
+        <MatcherEditor value={form.matcherJson} onChange={(v) => set('matcherJson', v)} />
+      )}
+
+      {tab === 'to' && (
+        <ToEditor
+          value={form.toJson}
+          onChange={(v) => set('toJson', v)}
+          balancerNames={balancers.map((b) => b.name)}
+        />
+      )}
+
+      {tab === 'advanced' && (
+        <div className="grid gap-4">
+          <section className="df-sec">
+            <h3 className="df-sec-title">日志（可选）</h3>
+            <p className="df-sec-desc">留空表示用默认（不额外记录）。</p>
+            <LogEditor value={form.logJson} onChange={(v) => set('logJson', v)} />
+          </section>
+          <section className="df-sec">
+            <h3 className="df-sec-title">响应过滤器（可选）</h3>
+            <p className="df-sec-desc">
+              留空不过滤。登录签名写 header/cookie 时，命中路径由网关自己转发一次；私钥推荐写容器内 PEM 路径。
+            </p>
+            <FiltersEditor
+              value={form.filtersJson}
+              onChange={(v) => set('filtersJson', v)}
+              templates={FILTER_TEMPLATES}
+            />
+          </section>
         </div>
-      </FormSection>
-
-      <FormSection title="日志（可选）" description="留空表示用默认（不额外记录）。">
-        <Field label="日志配置（log_json）" name="log">
-          <JsonEditor
-            value={form.logJson}
-            onChange={(v) => set('logJson', v)}
-            rows={3}
-            placeholder='{"request":{},"response":{}}'
-            templates={[
-              { label: '记录请求+响应', json: '{"request":{},"response":{}}' },
-              { label: '只记请求', json: '{"request":{}}' },
-            ]}
-          />
-        </Field>
-      </FormSection>
-
-      <FormSection
-        title="响应过滤器（可选）"
-        description="留空不过滤。登录签名若写 header/cookie，命中该路径的请求会由网关自己转发一次。"
-      >
-        <Field
-          label="过滤器配置（filters_json）"
-          name="filters"
-          hint="私钥推荐写容器内 PEM 路径，不要贴进数据库"
-        >
-          <JsonEditor
-            value={form.filtersJson}
-            onChange={(v) => set('filtersJson', v)}
-            rows={4}
-            placeholder='{"redirect":{"location-prefix":"/kibana"}}'
-            templates={FILTER_TEMPLATES}
-          />
-        </Field>
-      </FormSection>
+      )}
     </Modal>
   )
 }

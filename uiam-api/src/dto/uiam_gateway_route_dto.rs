@@ -17,7 +17,10 @@ pub struct UiamGatewayRouteDto {
     /// 所属监听器ID
     pub listener_id: u64,
     /// 匹配顺序
-    /// 顺序即语义，前面的先匹配
+    /// 顺序即语义，前面的先匹配；由服务端按监听器分组自动分配（新增取 max+1，修改忽略客户端值），
+    /// 客户端只需在重排接口提交整组 id 顺序
+    /// @range 0..=9999
+    #[fill_by_svc]
     pub sort_no: i32,
     /// 名称
     /// 便于人看的名字，如「adm 后台接口」

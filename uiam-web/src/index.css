@@ -3131,72 +3131,35 @@ table.tbl tbody tr:hover > .col-sticky-right-2 {
   color: var(--t3);
 }
 
-/* ---- 连线 ---- */
-.gg-edge {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.3;
-  opacity: 0.72;
-}
-.gg-arrow {
-  fill: currentColor;
-  stroke: none;
-  opacity: 0.9;
-}
-/* 第二层：一个光点在线上跑（不是「蚂蚁行军」）。
-   周期 96px 里只有 10px 亮段，慢速 2.6s，圆头，比线更粗更亮 —— 一眼是「流向」，
-   而不是一排虚线在挪。每条线的起始相位在 JS 里错开（animationDelay 为负），
-   否则所有线会同时亮，看着像机器在闪。
-   ⚠️ 这层是**每帧重绘**的：它曾经把窗口从 60fps 拖到 4fps（窗口那时有 backdrop-filter，
-   见 .window 上的注释）。现在窗口没有背板模糊了，重绘只影响这块 SVG，代价可忽略。 */
+/* ---- 连线：只有一条动画虚线，没有实线、没有箭头 ----
+   每条边从「实线+marker + 光点」两层 path 收敛成一条：stroke-dasharray 做虚线，
+   只动 stroke-dashoffset 表达方向。动画层每帧重绘，曾把窗口从 60fps 拖到 4fps
+   （那时窗口还有 backdrop-filter）；现在每条边只有一条 path，重绘对象减半，
+   且不要给这些 path 加 will-change/滤镜——每条一个合成层反而更糟。
+   每条线的起始相位在 JS 里错开（animationDelay 为负），否则整屏一起动像机器在闪。 */
 .gg-flow {
   fill: none;
   stroke: currentColor;
-  stroke-width: 3.4;
+  stroke-width: 1.6;
   stroke-linecap: round;
-  stroke-dasharray: 10 86;
-  animation: gg-flow 2.6s linear infinite;
+  stroke-dasharray: 6 6;
+  opacity: 0.85;
+  animation: gg-flow 1.6s linear infinite;
 }
 @keyframes gg-flow {
   from {
-    stroke-dashoffset: 0;
+    stroke-dashoffset: 12;
   }
   to {
-    stroke-dashoffset: -96;
+    stroke-dashoffset: 0;
   }
 }
-/* 尊重系统设置：关掉动效时只留静态连线 */
+/* 尊重系统设置：关掉动效时显示静态虚线，但不让连线消失 */
 @media (prefers-reduced-motion: reduce) {
   .gg-flow {
-    display: none;
+    animation: none;
   }
 }
-.gg-edge.neutral,
-.gg-arrow.neutral,
-.gg-flow.neutral {
-  color: color-mix(in srgb, var(--t3) 74%, transparent);
-}
-.gg-edge.lb,
-.gg-arrow.lb,
-.gg-flow.lb {
-  color: color-mix(in srgb, var(--ok) 78%, transparent);
-}
-.gg-edge.host,
-.gg-arrow.host,
-.gg-flow.host {
-  color: color-mix(in srgb, var(--warn) 78%, transparent);
-}
-.gg-edge.static,
-.gg-arrow.static,
-.gg-flow.static {
-  color: color-mix(in srgb, var(--accent) 72%, transparent);
-}
-.gg-edge.bad,
-.gg-arrow.bad,
-.gg-flow.bad {
-  color: var(--danger);
-}
-/* 光点用「纯色」，线用淡一档的同色：亮段才跳得出来，又不会像荧光笔 */
 .gg-flow.neutral {
   color: var(--t3);
 }
@@ -3208,6 +3171,9 @@ table.tbl tbody tr:hover > .col-sticky-right-2 {
 }
 .gg-flow.static {
   color: var(--accent);
+}
+.gg-flow.bad {
+  color: var(--danger);
 }
 
 /* ---- 悬浮操作栏：操作在卡片上，不在属性栏里 ----
@@ -6520,3 +6486,68 @@ button.wg-add:focus-visible {
   .wg-cal-mini .cm-day { transition: none; }
 }
 
+
+/* ---- 路由配置的图形化编辑器 ----
+   图形面板只管常用字段，原生 JSON 永远可展开；样式沿用弹框的 df-* 令牌。 */
+.route-form-tabs {
+  margin-bottom: 16px;
+}
+.df-graph-editor {
+  display: grid;
+  gap: 14px;
+  padding: 2px 0 4px;
+}
+.df-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.df-inline-check input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.df-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 4px;
+}
+.df-filter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.df-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-mute);
+}
+.df-raw-json {
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+}
+.df-raw-json > summary {
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.df-raw-json > summary::before {
+  content: '▸ ';
+  color: var(--brand);
+}
+.df-raw-json[open] > summary::before {
+  content: '▾ ';
+}
+.df-raw-json-body {
+  margin-top: 8px;
+}

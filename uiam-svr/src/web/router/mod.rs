@@ -3,6 +3,7 @@ mod uiam_gateway_import_router;
 mod uiam_gateway_listener_router;
 mod uiam_gateway_publish_router;
 mod uiam_gateway_release_router;
+mod uiam_gateway_route_reorder_router;
 mod uiam_gateway_route_router;
 mod uiam_gateway_router;
 mod uiam_pref_router;

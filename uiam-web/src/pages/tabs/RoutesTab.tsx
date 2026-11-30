@@ -2,8 +2,8 @@
  * 路由表：按监听器分组，组内按 sort_no 排序。
  *
  * 这里最容易被忽略的事实是**顺序即语义**——同一监听器下前面的先匹配，
- * 一条 `Prefix /` 放在前面会把后面所有规则吃掉。所以列表里把 sort_no 摆在
- * 第一列，并用 `shadowedBy` 判断「上一条是否真的覆盖了这条的路径」。
+ * 一条 `Prefix /` 放在前面会把后面所有规则吃掉。sort_no 由服务端维护、
+ * 不再展示，但排序仍按它走；`shadowedBy` 判断「上一条是否真的覆盖了这条的路径」。
  *
  * 想更直观地改顺序请用拓扑图（同一个 tab 的「图形」视图），它把顺序画成纵向位置；
  * 这个表格保留下来，是因为十几条路由横着扫比看图快。
@@ -129,8 +129,7 @@ export function RoutesTab({
                 <table className="tbl">
                   <thead>
                     <tr>
-                      <th className="col-sticky-left col-sticky-seq w-[54px]">顺序</th>
-                      <th className="col-sticky-left-offset w-[140px]" style={{ left: 54 }}>名称</th>
+                      <th className="col-sticky-left w-[140px]">名称</th>
                       <th>匹配条件</th>
                       <th>转发目标</th>
                       <th className="col-sticky-right-2 w-[110px]" style={{ right: 120 }}>
@@ -150,8 +149,7 @@ export function RoutesTab({
                       )
                       return (
                         <tr key={route.id}>
-                          <td className="col-sticky-left col-sticky-seq mono text-ink-mute">{route.sortNo}</td>
-                          <td className="col-sticky-left-offset font-medium text-ink" style={{ left: 54 }}>{route.name}</td>
+                          <td className="col-sticky-left font-medium text-ink">{route.name}</td>
                           <td>
                             <div className="flex flex-col gap-0.5">
                               <span className="mono text-[11.5px] text-ink-soft">
@@ -208,7 +206,6 @@ export function RoutesTab({
       <RouteForm
         open={open}
         listeners={listeners}
-        routes={routes}
         route={editing}
         presetListenerId={presetListenerId}
         onClose={() => setOpen(false)}

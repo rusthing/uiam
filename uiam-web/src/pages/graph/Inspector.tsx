@@ -250,7 +250,6 @@ export function Inspector({
               '—'
             )}
           </Row>
-          <Row label="sort_no">{route.sortNo}</Row>
           <Row label="日志">{route.logJson ? '单独配置' : '默认'}</Row>
           <Row label="过滤器">{route.filtersJson ? '已配置' : '无'}</Row>
           <Row label="更新">{relativeTime(route.updateMs)}</Row>
