@@ -147,9 +147,30 @@ where
     let items = kv.list_prefix(&prefix).await.map_err(kv_err)?;
     let full_prefix = kv.full_key(&prefix);
 
+    // 配置中心里**现在**是哪一份：网关只可能加载它，所以「网关 vs 发布记录」
+    // 对不上时，先看配置中心站在哪一边，才知道该等还是该重发。
+    // 读不到不影响结论，只是少一种更具体的话术。
+    let mut warnings = warnings_for_checksum;
+    let kv_checksum = match kv.get(&gateway.consul_key).await {
+        Ok(Some(read)) => semantic_checksum(&read.content),
+        Ok(None) => {
+            warnings.push(format!(
+                "配置中心里没有 {}：网关要么没发布过，要么 key 被删了",
+                gateway.consul_key
+            ));
+            None
+        }
+        Err(err) => {
+            warnings.push(format!(
+                "读 {} 失败，无法判断配置中心里是哪一版：{err}",
+                gateway.consul_key
+            ));
+            None
+        }
+    };
+
     let now = now_ms();
     let mut instances = Vec::with_capacity(items.len());
-    let mut warnings = warnings_for_checksum;
     for item in &items {
         if !item.key.starts_with(&full_prefix) {
             // Consul 的前缀查询是字典序前缀，理论上可能带出 `xxx.applied2/...`
@@ -158,7 +179,12 @@ where
             continue;
         }
         match serde_json::from_str::<ReceiptPayload>(&item.content) {
-            Ok(payload) => instances.push(classify(payload, release_checksum.as_deref(), now)),
+            Ok(payload) => instances.push(classify(
+                payload,
+                release_checksum.as_deref(),
+                kv_checksum.as_deref(),
+                now,
+            )),
             Err(err) => {
                 // 老版本网关的字段名可能不同，或者有人手改了 KV。不当作错误，
                 // 但要能在界面上看见「这条回执读不懂」，而不是凭空少一个副本。
@@ -230,7 +256,8 @@ fn semantic_checksum(content: &str) -> Option<String> {
 ///
 /// ## 参数
 /// - `payload`：网关写回来的原文
-/// - `release_checksum`：线上版本的摘要（没发布过时为 `None`）
+/// - `release_checksum`：最新那一版发布的摘要（没发布过时为 `None`）
+/// - `kv_checksum`：配置中心里**现在**那一份的摘要（读不到时为 `None`）
 /// - `now`：当前时间（Unix 毫秒）
 ///
 /// ## 返回值
@@ -238,6 +265,7 @@ fn semantic_checksum(content: &str) -> Option<String> {
 fn classify(
     payload: ReceiptPayload,
     release_checksum: Option<&str>,
+    kv_checksum: Option<&str>,
     now: u64,
 ) -> UiamGatewayReceiptVo {
     // 上报时间比现在还晚说明两边时钟差得离谱，先按 0 年龄处理而不是回绕成天文数字
@@ -277,11 +305,27 @@ fn classify(
         () => (
             "mismatched",
             match payload.checksum.as_deref() {
-                Some(actual) => format!(
-                    "还在跑旧的配置（当前 {}，期望 {}），网关可能还没轮询到",
-                    short(actual),
-                    short(release_checksum.unwrap_or_default())
-                ),
+                Some(actual) => {
+                    let base = format!(
+                        "还在跑旧的配置（当前 {}，期望 {}）",
+                        short(actual),
+                        short(release_checksum.unwrap_or_default())
+                    );
+                    // 对不上的时候「等」和「重发」是两种完全不同的处置：
+                    // 配置中心里就是旧的那版，等再久也不会自己变好。
+                    match kv_checksum {
+                        Some(kv) if kv == actual => {
+                            format!("{base}：配置中心里也是这一版，重新发布一次就能推上去")
+                        }
+                        Some(kv) if Some(kv) == release_checksum => {
+                            format!("{base}：配置中心已经是新版，网关还没轮询到")
+                        }
+                        Some(_) => {
+                            format!("{base}：配置中心里又是另一版，可能刚被改过，等网关下一拍轮询")
+                        }
+                        None => format!("{base}，网关可能还没轮询到"),
+                    }
+                }
                 None => "网关还没记录生效配置（可能刚启动）".to_string(),
             },
         ),
@@ -391,7 +435,12 @@ mod tests {
     #[test]
     fn 摘要一致就是已生效() {
         let now = 1_700_000_010_000;
-        let item = classify(payload(Some("abcdef1234"), now), Some("abcdef1234"), now);
+        let item = classify(
+            payload(Some("abcdef1234"), now),
+            Some("abcdef1234"),
+            None,
+            now,
+        );
         assert_eq!(item.status, "applied", "{}", item.detail);
         assert_eq!(item.age_ms, 0);
     }
@@ -399,7 +448,7 @@ mod tests {
     #[test]
     fn 摘要不一致说明还跑着旧的() {
         let now = 1_700_000_010_000;
-        let item = classify(payload(Some("old11111"), now), Some("new22222"), now);
+        let item = classify(payload(Some("old11111"), now), Some("new22222"), None, now);
         assert_eq!(item.status, "mismatched");
         // 提示里要能看出「当前 / 期望」两个摘要，否则没法判断是哪一份
         assert!(
@@ -422,7 +471,7 @@ mod tests {
         item.pending = true;
         item.config_state = "needs-restart".to_string();
         item.config_state_reason = Some("监听地址变化".to_string());
-        let classified = classify(item, Some("new22222"), 1_700_000_010_000);
+        let classified = classify(item, Some("new22222"), None, 1_700_000_010_000);
         assert_eq!(classified.status, "pending");
         assert!(
             classified.detail.contains("监听地址变化"),
@@ -438,7 +487,7 @@ mod tests {
         item.pending = true;
         item.config_state = "load-failed".to_string();
         item.config_state_reason = Some("正则非法".to_string());
-        let classified = classify(item, Some("new22222"), 1_700_000_010_000);
+        let classified = classify(item, Some("new22222"), None, 1_700_000_010_000);
         assert_eq!(classified.status, "load-failed");
         assert!(
             classified.detail.contains("正则非法"),
@@ -454,6 +503,7 @@ mod tests {
         let item = classify(
             payload(Some("abcdef1234"), now - STALE_AFTER_MS - 1),
             Some("abcdef1234"),
+            None,
             now,
         );
         assert_eq!(item.status, "stale");
@@ -465,6 +515,7 @@ mod tests {
         let item = classify(
             payload(Some("abcdef1234"), now - STALE_AFTER_MS),
             Some("abcdef1234"),
+            None,
             now,
         );
         assert_eq!(item.status, "applied");
@@ -477,6 +528,7 @@ mod tests {
         let item = classify(
             payload(Some("abcdef1234"), now + 5_000),
             Some("abcdef1234"),
+            None,
             now,
         );
         assert_eq!(item.age_ms, 0);
@@ -486,18 +538,68 @@ mod tests {
     #[test]
     fn 还没生效配置的副本单独说明() {
         let now = 1_700_000_010_000;
-        let item = classify(payload(None, now), Some("new22222"), now);
+        let item = classify(payload(None, now), Some("new22222"), None, now);
         assert_eq!(item.status, "mismatched");
         assert!(item.detail.contains("刚启动"), "{}", item.detail);
     }
 
     #[test]
+    fn 配置中心里是旧版时说重新发布而不是再等等() {
+        // 生产实测：KV 里留着一条早就从库里删掉的路由，网关忠实加载了它。
+        // 这种情况下等多久都不会自己变好，必须告诉用户「重新发布一次」，
+        // 否则他会一直以为是轮询延迟（这台其实一直在正常服务）
+        let now = 1_700_000_010_000;
+        let item = classify(
+            payload(Some("old11111"), now),
+            Some("new22222"),
+            Some("old11111"),
+            now,
+        );
+        assert_eq!(item.status, "mismatched");
+        assert!(item.detail.contains("重新发布"), "{}", item.detail);
+        assert!(!item.detail.contains("还没轮询到"), "{}", item.detail);
+    }
+
+    #[test]
+    fn 配置中心已是新版时才说还没轮询到() {
+        let now = 1_700_000_010_000;
+        let item = classify(
+            payload(Some("old11111"), now),
+            Some("new22222"),
+            Some("new22222"),
+            now,
+        );
+        assert_eq!(item.status, "mismatched");
+        assert!(item.detail.contains("还没轮询到"), "{}", item.detail);
+    }
+
+    #[test]
+    fn 配置中心又是第三版时说可能刚被改过() {
+        // 网关刚读完 KV 就有人又发布了一次：两边都不是「期望的那一份」，
+        // 这时既不能说「网关没轮询」（KV 里已经是新的），也不能说「重发」
+        let now = 1_700_000_010_000;
+        let item = classify(
+            payload(Some("old11111"), now),
+            Some("new22222"),
+            Some("mid33333"),
+            now,
+        );
+        assert_eq!(item.status, "mismatched");
+        assert!(item.detail.contains("刚被改过"), "{}", item.detail);
+    }
+
+    #[test]
     fn 全部生效才算_all() {
         let now = 1_700_000_010_000;
-        let applied = classify(payload(Some("abcdef1234"), now), Some("abcdef1234"), now);
+        let applied = classify(
+            payload(Some("abcdef1234"), now),
+            Some("abcdef1234"),
+            None,
+            now,
+        );
         let mut pending_item = payload(Some("old11111"), now);
         pending_item.pending = true;
-        let pending = classify(pending_item, Some("abcdef1234"), now);
+        let pending = classify(pending_item, Some("abcdef1234"), None, now);
 
         assert_eq!(summarize(&[]), "none");
         assert_eq!(summarize(std::slice::from_ref(&applied)), "all");
@@ -533,10 +635,11 @@ mod stale_tests {
         // 每轮发布都会留下上一代副本的回执。把它们算进 partial，
         // 结论就永久是「有副本没生效」，功能等于废掉
         let now = 10_000_000;
-        let live = classify(receipt("a-1", now - 1_000), Some("aaaa"), now);
+        let live = classify(receipt("a-1", now - 1_000), Some("aaaa"), None, now);
         let dead = classify(
             receipt("a-0", now - STALE_AFTER_MS - 1_000),
             Some("aaaa"),
+            None,
             now,
         );
         assert_eq!(live.status, "applied");
