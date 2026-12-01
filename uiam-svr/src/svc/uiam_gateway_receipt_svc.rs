@@ -29,6 +29,7 @@
 use crate::kv::{KvError, get_consul_kv};
 use crate::mo::uiam_gateway::Entity as GatewayEntity;
 use crate::svc::load_latest_release;
+use gatex_svr::config::{AppConfig, config_checksum};
 use robotech::dao::DaoError;
 use robotech::db::get_db_conn;
 use robotech::svc::SvcError;
@@ -99,6 +100,13 @@ pub async fn receipts(gateway_id: u64) -> Result<UiamGatewayReceiptsVo, SvcError
 ///
 /// 与 [`receipts`] 相同，连接由调用方给。
 ///
+/// ## 过期回执直接丢掉
+///
+/// 回执 key 里带的是**容器 ID**（compose 的 `hostname` 是服务级的，三副本同名，
+/// 只用它会有三个副本抢同一个 key）。容器 ID 每次重建都会变，所以每轮发布都会
+/// 留下几条上一代副本的回执，它们再也不会更新。把它们算进结论，`summary` 就永久
+/// 是 `partial`——功能在第二次发布之后等于失效。所以过期的一律丢弃，只报条数。
+///
 /// ## 参数
 /// - `db`：数据库连接
 /// - `gateway_id`：网关实例 id
@@ -115,7 +123,24 @@ where
 
     let latest = load_latest_release(db, gateway_id).await?;
     let release_version = latest.as_ref().map(|release| release.version);
-    let release_checksum = latest.as_ref().map(|release| release.checksum.clone());
+    // 比对的必须是**语义摘要**，不是 `release.checksum`。后者是渲染文本的
+    // SHA-256，网关上报的是「解析后配置结构」的摘要——两套算法，直接比永远
+    // 不相等，界面上会永远显示「还在跑旧的配置」。
+    let mut warnings_for_checksum = Vec::new();
+    let release_checksum = latest.as_ref().map(|release| {
+        match semantic_checksum(&release.content) {
+            Some(checksum) => checksum,
+            None => {
+                // 历史内容解析不了时退回文本摘要：比不出来也总比 500 好，
+                // 但要说出来，否则用户会以为「摘要对不上 = 网关没生效」
+                warnings_for_checksum.push(format!(
+                    "发布记录 v{} 的内容解析不了，摘要比对退化为文本摘要，可能误报不一致",
+                    release.version
+                ));
+                release.checksum.clone()
+            }
+        }
+    });
 
     let kv = get_consul_kv().map_err(kv_err)?;
     let prefix = format!("{}{RECEIPT_KEY_SUFFIX}", gateway.consul_key);
@@ -124,7 +149,7 @@ where
 
     let now = now_ms();
     let mut instances = Vec::with_capacity(items.len());
-    let mut warnings = Vec::new();
+    let mut warnings = warnings_for_checksum;
     for item in &items {
         if !item.key.starts_with(&full_prefix) {
             // Consul 的前缀查询是字典序前缀，理论上可能带出 `xxx.applied2/...`
@@ -144,15 +169,29 @@ where
             }
         }
     }
+    // 过期回执不进结论。副本的容器 ID 每次都变，所以每轮发布都会留下几条
+    // 「上一代副本」的回执，它们再也不会更新。把死掉的一起算进 `partial`，
+    // 结论就永久是「有副本没生效」——那等于让这个功能在第二次发布之后失效。
+    let (mut instances, dead): (Vec<_>, Vec<_>) = instances
+        .into_iter()
+        .partition(|item| item.status != "stale");
+    if !dead.is_empty() {
+        warnings.push(format!(
+            "{} 条回执已过期（上一代副本留下的），未计入结论",
+            dead.len()
+        ));
+    }
     instances.sort_by(|left, right| left.instance.cmp(&right.instance));
 
     let summary = summarize(&instances);
     if instances.is_empty() {
-        warnings.push(
+        warnings.push(if dead.is_empty() {
             "还没收到任何回执：网关可能还没发布过、是 2.0.16 之前的版本（不写回执）、\
              或者连不上配置中心"
-                .to_string(),
-        );
+                .to_string()
+        } else {
+            "只有过期回执：网关进程可能刚重建、或者连不上配置中心".to_string()
+        });
     }
 
     Ok(UiamGatewayReceiptsVo {
@@ -164,6 +203,27 @@ where
         instances,
         warnings,
     })
+}
+
+/// # 语义摘要：与网关上报的那一份同源
+///
+/// `release.checksum` 是**渲染文本**的 SHA-256；网关上报的是它把配置解析成
+/// `AppConfig` 之后再序列化算出的 SHA-256（见 gatex 的 `config_checksum`）。
+/// 两者算法不同，直接比永远不会相等。
+///
+/// 这里把发布时存下来的 TOML 原文重新解析成 gatex 的 `AppConfig` 再算一次摘要，
+/// 于是「管理面期望的那一份」与「网关正在服务的那一份」用的是同一个函数。
+/// 语义摘要的好处正在于此：同一份语义在任何进程、任何格式下都得到同一个值。
+///
+/// ## 参数
+/// - `content`：发布记录里的 TOML 原文
+///
+/// ## 返回值
+/// 解析成功时返回语义摘要；内容解析不了时返回 `None`（由调用方决定怎么退让）
+fn semantic_checksum(content: &str) -> Option<String> {
+    toml::from_str::<AppConfig>(content)
+        .ok()
+        .map(|config| config_checksum(&config))
 }
 
 /// # 把一条回执归类
@@ -445,6 +505,90 @@ mod tests {
         assert_eq!(
             summarize(&[applied.clone(), applied.clone(), pending]),
             "partial"
+        );
+    }
+}
+
+#[cfg(test)]
+mod stale_tests {
+    use super::*;
+
+    /// 造一条最简回执（只关心上报时间与状态）
+    fn receipt(instance: &str, reported_at_ms: u64) -> ReceiptPayload {
+        ReceiptPayload {
+            instance: instance.to_string(),
+            version: "2.0.17".to_string(),
+            checksum: Some("aaaa".to_string()),
+            loaded_checksum: Some("aaaa".to_string()),
+            applied_at_ms: reported_at_ms,
+            reported_at_ms,
+            pending: false,
+            config_state: "ok".to_string(),
+            config_state_reason: None,
+        }
+    }
+
+    #[test]
+    fn 过期回执不算进结论() {
+        // 每轮发布都会留下上一代副本的回执。把它们算进 partial，
+        // 结论就永久是「有副本没生效」，功能等于废掉
+        let now = 10_000_000;
+        let live = classify(receipt("a-1", now - 1_000), Some("aaaa"), now);
+        let dead = classify(
+            receipt("a-0", now - STALE_AFTER_MS - 1_000),
+            Some("aaaa"),
+            now,
+        );
+        assert_eq!(live.status, "applied");
+        assert_eq!(dead.status, "stale");
+
+        let (instances, dropped): (Vec<_>, Vec<_>) = [live, dead]
+            .into_iter()
+            .partition(|item| item.status != "stale");
+        assert_eq!(instances.len(), 1);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(summarize(&instances), "all");
+    }
+}
+
+#[cfg(test)]
+mod checksum_tests {
+    use super::*;
+
+    #[test]
+    fn 语义摘要不受注释和空格影响() {
+        // 这就是它必须独立存在的原因：`release.checksum` 是渲染文本的
+        // SHA-256，改一行注释就变；而网关上报的是结构摘要。两者直接比
+        // 永远对不上，界面上会永远显示「还在跑旧的配置」
+        let plain = "auto-options = true\n";
+        let noisy = "# 渲染器加的注释\nauto-options   =   true\n";
+
+        assert_ne!(
+            crate::render::checksum(plain),
+            crate::render::checksum(noisy),
+            "文本摘要本来就该跟着文本变"
+        );
+        assert_eq!(
+            semantic_checksum(plain),
+            semantic_checksum(noisy),
+            "语义一样就必须得到同一个摘要"
+        );
+        assert!(semantic_checksum(plain).is_some());
+    }
+
+    #[test]
+    fn 解析不了的内容返回_none_交给调用方退让() {
+        // 不在这里 panic 也不返回空串：摘要为空会让每条回执都「不一致」，
+        // 于是所有实例都被误报成没生效
+        assert_eq!(semantic_checksum("this is = = not toml"), None);
+    }
+
+    #[test]
+    fn 省略默认值和写全默认值是同一个摘要() {
+        assert_eq!(
+            semantic_checksum(""),
+            semantic_checksum("auto-options = true\n"),
+            "管理面渲染时省略了默认值，网关读回来是补全后的结构，语义相同"
         );
     }
 }
