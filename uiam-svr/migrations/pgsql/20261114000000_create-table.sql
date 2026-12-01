@@ -24,7 +24,6 @@ create table uiam_gateway (
                                ops_json             TEXT                 null,
                                static_json          TEXT                 null,
                                upstream_error_json  TEXT                 null,
-                               auth_json            TEXT                 null,
                                remark               VARCHAR(200)         null,
                                enabled              BOOL                 not null default true,
                                creater_id           INT8                 not null,
@@ -72,12 +71,6 @@ comment on column uiam_gateway.static_json is
 comment on column uiam_gateway.upstream_error_json is
 '上游异常配置（JSON）
 对应 UpstreamErrorConfig';
-
-comment on column uiam_gateway.auth_json is
-'实例级认证配置（JSON）
-对应 gatex [auth]：require_by_default / public_key / aud / redis_url /
-session_idle_secs / session_key_prefix / redis_failure / skip_auth_exacts /
-skip_auth_prefixes / token_cookie_name / allow_query_token；null = 不写 [auth] 段，沿用 extra_toml';
 
 comment on column uiam_gateway.remark is
 '备注
@@ -174,7 +167,6 @@ create table uiam_gateway_route (
                                     matcher_json         TEXT                 not null,
                                     to_json              TEXT                 not null,
                                     log_json             TEXT                 null,
-                                    filters_json         TEXT                 null,
                                     enabled              BOOL                 not null default true,
                                     creater_id           INT8                 not null,
                                     create_ms            INT8                 not null,
@@ -213,10 +205,6 @@ comment on column uiam_gateway_route.to_json is
 comment on column uiam_gateway_route.log_json is
 '日志配置（JSON）
 对应 LogConfig，为空时用默认';
-
-comment on column uiam_gateway_route.filters_json is
-'响应过滤器（JSON）
-对应 ResponseFilterConfig，含 redirect/htmlBase/htmlReplace/loginSign，为空时用默认';
 
 comment on column uiam_gateway_route.enabled is
 '启用';

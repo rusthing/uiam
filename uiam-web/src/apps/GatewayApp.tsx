@@ -498,6 +498,8 @@ export function GatewayApp() {
       <PublishDialog
         open={publishOpen}
         onClose={() => setPublishOpen(false)}
+        gatewayId={gateway?.id}
+        consulKey={gateway?.consulKey}
         preview={preview}
         loading={previewLoading}
         previewError={previewError}

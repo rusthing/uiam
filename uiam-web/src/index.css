@@ -3177,7 +3177,7 @@ table.tbl tbody tr:hover > .col-sticky-right-2 {
 }
 .gg-global-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
 }
 .gg-gcard {
@@ -4679,6 +4679,12 @@ html.theme-fading * {
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
+}
+.df-sec-a {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .df-sec-t {
   margin: 0;

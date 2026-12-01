@@ -44,7 +44,7 @@ export const APPS: AppMeta[] = [
     desc: '网关配置的编辑、发布与回滚',
     c1: '#6f8cf7',
     c2: '#2f4bc0',
-    w: 1120,
+    w: 1200,
     h: 680,
     mode: 'internal',
   },

@@ -6,10 +6,19 @@
  * 「环境前缀由服务端 `[consul] key-prefix` 补」这件事写清楚，避免有人手写成
  * `dev/xxx.toml` 之后又被打一遍前缀。
  *
- * 表单按「先认对象 → 再填必填 → 最后才是高级配置」排，不把四段可选 JSON
- * 一上来摊在脸上。高级区展开后内容很长，保存栏由 Modal 固定在底部。
+ * ## 为什么分成「基本信息 / 认证 / 高级」三个标签
+ *
+ * 认证和高级配置原来都塞在一条长滚动里：字段一多，人要先滚到看不见的地方才知道
+ * 该填什么；而「从 adm 拉取公钥」这种关键动作被压在 1600px 以下。标签把三件事
+ * 拆开，每个标签只呈现当前这一组字段，保存栏仍然固定。
+ *
+ * ## 图形化的边界
+ *
+ * ops / static / upstream-error / auth 都用结构化字段编辑，只覆盖各自认识的键；
+ * 每块都保留折叠的原生 JSON——gatex 的 schema 会加字段，前端追不上，必须留逃生口。
+ * `extra_toml` 无法结构化（pingora 自己的胖配置），仍是 TOML 文本。
  */
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { AUTH_BASE } from '../lib/auth-core'
 import { isValidJson } from '../lib/format'
@@ -28,6 +37,7 @@ import {
   type FormIssue,
 } from './ui'
 import { JsonEditor } from './JsonEditor'
+import { IconRefresh } from './icons'
 
 const OPS_TEMPLATE = `{
   "health-path": "/health",
@@ -60,39 +70,162 @@ const AUTH_TEMPLATE = `{
   "session-idle-secs": 1800,
   "session-key-prefix": "adm:sess:active:",
   "redis-failure": "allow",
-  "skip-auth-exacts": ["/adm/auth/login"],
+  "skip-auth-exacts": [
+    "/adm/auth/login",
+    "/adm/auth/public-key",
+    "/adm/auth/logout"
+  ],
   "skip-auth-prefixes": [],
   "token-cookie-name": "adm_auth_token",
-  "allow-query-token": false
+  "allow-query-token": false,
+  "csrf-trusted-origins": []
 }`
 
-type AuthJson = Record<string, unknown>
+type Dict = Record<string, unknown>
 
-function parseAuth(json: string): AuthJson {
+function parseDict(json: string): Dict {
   try {
     const value = JSON.parse(json || '{}')
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as AuthJson) : {}
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Dict) : {}
   } catch {
     return {}
   }
 }
 
-function authText(json: string, key: string): string {
-  const value = parseAuth(json)[key]
+/** 取字符串键；缺省/非字符串都按空处理 */
+function objText(json: string, key: string): string {
+  const value = parseDict(json)[key]
   return value == null ? '' : String(value)
 }
 
-function authBool(json: string, key: string): boolean {
-  return parseAuth(json)[key] === true
+function objBool(json: string, key: string, fallback = false): boolean {
+  const value = parseDict(json)[key]
+  return typeof value === 'boolean' ? value : fallback
 }
 
-function patchAuth(json: string, key: string, value: unknown): string {
-  return JSON.stringify({ ...parseAuth(json), [key]: value }, null, 2)
+/** 数组键：一行一个，方便编辑路径列表 */
+function objLines(json: string, key: string): string {
+  const value = parseDict(json)[key]
+  return Array.isArray(value) ? value.map(String).join('\n') : ''
 }
 
-function authList(json: string, key: string): string {
-  const value = parseAuth(json)[key]
-  return Array.isArray(value) ? value.map(String).join(', ') : ''
+function parseLines(raw: string): string[] {
+  return raw
+    .split(/\n|,|，/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+/**
+ * 写回一个键：空字符串 / 空数组 = 删掉这个键，回到网关默认值。
+ *
+ * 不认识的键原样保留——图形面板只改自己管的字段，手工塞进来的高级字段不能被
+ * 打开一次表单就擦掉。
+ */
+function patchObj(json: string, key: string, value: unknown): string {
+  const obj = parseDict(json)
+  if (value === '' || value === null || value === undefined || (Array.isArray(value) && value.length === 0)) {
+    delete obj[key]
+  } else {
+    obj[key] = value
+  }
+  return Object.keys(obj).length > 0 ? JSON.stringify(obj, null, 2) : ''
+}
+
+/** 数组键允许显式写空数组：[skip-auth-exacts] 清空「默认免认证」要靠它 */
+function patchList(json: string, key: string, values: string[]): string {
+  const obj = parseDict(json)
+  obj[key] = values
+  return JSON.stringify(obj, null, 2)
+}
+
+function patchNumber(json: string, key: string, raw: string): string {
+  const trimmed = raw.trim()
+  return patchObj(json, key, trimmed ? Number(trimmed) : '')
+}
+
+/**
+ * 列表输入：焦点在输入框里时按用户原样显示（不把逗号/换行吃掉）。
+ *
+ * 受控输入如果用「数组 join 出来的值」当 value，用户敲下的分隔符会在下一次渲染
+ * 被规范化掉，第二个路径根本敲不进去。这里在聚焦期间保留原始文本，失焦再归一化。
+ */
+function ListField({
+  id,
+  value,
+  onChange,
+  placeholder,
+  rows = 3,
+  ariaLabel,
+}: {
+  id?: string
+  value: string
+  onChange: (raw: string) => void
+  placeholder?: string
+  rows?: number
+  ariaLabel?: string
+}) {
+  const [text, setText] = useState(value)
+  const editing = useRef(false)
+
+  useEffect(() => {
+    if (!editing.current) setText(value)
+  }, [value])
+
+  return (
+    <textarea
+      id={id}
+      className="textarea mono !min-h-[64px]"
+      rows={rows}
+      spellCheck={false}
+      value={text}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onFocus={() => {
+        editing.current = true
+      }}
+      onChange={(e) => {
+        setText(e.target.value)
+        onChange(e.target.value)
+      }}
+      onBlur={() => {
+        editing.current = false
+        setText(value)
+      }}
+    />
+  )
+}
+
+/** 原生 JSON 折叠区：默认收起，用不到就不占地方 */
+function RawJson({
+  label,
+  value,
+  onChange,
+  rows = 4,
+  placeholder,
+  templates,
+}: {
+  label: string
+  value: string
+  onChange: (v: string) => void
+  rows?: number
+  placeholder?: string
+  templates?: Array<{ label: string; json: string }>
+}) {
+  return (
+    <details className="df-raw-json">
+      <summary>{label} · 原生 JSON（高级）</summary>
+      <div className="df-raw-json-body">
+        <JsonEditor
+          value={value}
+          onChange={onChange}
+          rows={rows}
+          placeholder={placeholder}
+          templates={templates}
+        />
+      </div>
+    </details>
+  )
 }
 
 interface FormState {
@@ -123,6 +256,37 @@ function toForm(gateway?: Gateway | null): FormState {
   }
 }
 
+type TabKey = 'basic' | 'auth' | 'advanced'
+
+const TABS: Array<{ key: TabKey; label: string }> = [
+  { key: 'basic', label: '基本信息' },
+  { key: 'auth', label: '认证' },
+  { key: 'advanced', label: '高级配置' },
+]
+
+/** 校验摘要里的 target → 所属标签，点错误时自动切过去 */
+const FIELD_TAB: Record<string, TabKey> = {
+  code: 'basic',
+  name: 'basic',
+  consulKey: 'basic',
+  auth: 'auth',
+  'auth-key': 'auth',
+  'auth-aud': 'auth',
+  'auth-redis': 'auth',
+  'auth-idle': 'auth',
+  'auth-prefix': 'auth',
+  'auth-cookie': 'auth',
+  'auth-failure': 'auth',
+  'auth-exacts': 'auth',
+  'auth-prefixes': 'auth',
+  'auth-csrf': 'auth',
+  'auth-query': 'auth',
+  extraToml: 'advanced',
+  ops: 'advanced',
+  static: 'advanced',
+  upstream: 'advanced',
+}
+
 export function GatewayForm({
   open,
   gateway,
@@ -139,7 +303,7 @@ export function GatewayForm({
   const [pullingKey, setPullingKey] = useState(false)
   const [form, setForm] = useState<FormState>(() => toForm(gateway))
   const [saving, setSaving] = useState(false)
-  const [advanced, setAdvanced] = useState(false)
+  const [tab, setTab] = useState<TabKey>('basic')
   const [attempted, setAttempted] = useState(false)
   const [reveal, setReveal] = useState(0)
   const sec = useId()
@@ -148,8 +312,7 @@ export function GatewayForm({
   useEffect(() => {
     if (!open) return
     setForm(toForm(gateway))
-    // 编辑已有实例时默认展开高级区——用户点编辑往往就是要改这些
-    setAdvanced(Boolean(gateway))
+    setTab('basic')
     setAttempted(false)
   }, [open, gateway])
 
@@ -171,18 +334,17 @@ export function GatewayForm({
     .filter((f) => !isValidJson(f.value))
     .map((f) => ({ text: `${f.label}的 JSON 语法有误`, target: f.key }))
 
-  const issues: FormIssue[] = [...jsonIssues, ...(attempted ? missing : [])]
+  const allIssues: FormIssue[] = [...jsonIssues, ...missing]
+  const issues: FormIssue[] = attempted ? allIssues : jsonIssues
   const canSubmit = missing.length === 0 && jsonIssues.length === 0
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(gateway))
-  const advancedFilled = [
-    form.extraToml,
-    form.opsJson,
-    form.staticJson,
-    form.upstreamErrorJson,
-    form.authJson,
-  ].filter((v) => v.trim()).length
+  const advancedFilled = [form.extraToml, form.opsJson, form.staticJson, form.upstreamErrorJson].filter(
+    (v) => v.trim(),
+  ).length
 
-  const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' })
+  const publicKey = objText(form.authJson, 'public-key')
+  const authConfigured = Boolean(form.authJson.trim())
+  const authNeedsKey = objBool(form.authJson, 'require-by-default') && !publicKey
 
   async function pullPublicKey() {
     if (pullingKey) return
@@ -197,7 +359,7 @@ export function GatewayForm({
       }
       const key = body?.extra?.publicKey?.trim()
       if (!key) throw new Error(body?.msg || `HTTP ${response.status}，adm 没有返回公钥`)
-      set('authJson', patchAuth(form.authJson, 'public-key', key))
+      set('authJson', patchObj(form.authJson, 'public-key', key))
       toast.success(`已填入 adm 当前公钥${body.extra?.source ? `（${body.extra.source}）` : ''}`)
     } catch (error) {
       toast.error(`拉取公钥失败：${(error as Error).message}`)
@@ -211,6 +373,9 @@ export function GatewayForm({
     if (!canSubmit) {
       setAttempted(true)
       setReveal((n) => n + 1)
+      const first = allIssues[0]
+      const target = first && typeof first !== 'string' ? first.target : undefined
+      if (target) setTab(FIELD_TAB[target] ?? 'basic')
       return
     }
     const payload: GatewayPayload = {
@@ -243,7 +408,7 @@ export function GatewayForm({
     <Modal
       open={open}
       onClose={onClose}
-      width={720}
+      width={760}
       title={gateway ? `编辑「${gateway.name}」` : '新建网关实例'}
       description="一个实例对应配置中心里的一项配置，发布时把整份配置写入该项。"
       dirty={dirty}
@@ -282,108 +447,297 @@ export function GatewayForm({
         meta={gateway ? `${gateway.code} · ${gateway.consulKey}` : '新建后会自动选中这个实例'}
       />
 
-      <FormNotice tone="warn">
-        KV key 只填 data_id（如 gatex-rs-svr01.toml）。写成 dev/… 会被服务端再补一次前缀，
-        结果是「发布成功、网关读不到」。
-      </FormNotice>
-
-      <div className="df-jump" aria-label="表单分区">
-        <button type="button" onClick={() => jumpTo(`${sec}-basic`)}>
-          基本信息
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setAdvanced(true)
-            requestAnimationFrame(() => jumpTo(`${sec}-advanced`))
-          }}
-        >
-          高级配置 <span>{advancedFilled ? `${advancedFilled} 项有值` : '未配置'}</span>
-        </button>
+      <div className="seg route-form-tabs" role="tablist" aria-label="网关配置分组">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            role="tab"
+            aria-selected={tab === t.key}
+            className={cx('seg-item', tab === t.key && 'on')}
+            onClick={() => setTab(t.key)}
+          >
+            {t.label}
+            {t.key === 'auth' && authConfigured && <span className="n">已配置</span>}
+            {t.key === 'advanced' && advancedFilled > 0 && <span className="n">{advancedFilled}</span>}
+          </button>
+        ))}
       </div>
 
-      <FormSection
-        id={`${sec}-basic`}
-        title="基本信息"
-        description="标识与写入位置，决定这份配置能被哪个网关读到。"
-      >
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field label="实例标识" required name="code" hint="如 svr01、svr00；与注册中心里的服务名一致">
-            <input
-              className="input"
-              value={form.code}
-              onChange={(e) => set('code', e.target.value)}
-              placeholder="svr01"
-              autoFocus
-            />
-          </Field>
-          <Field label="展示名" required name="name" hint="只影响界面显示">
-            <input
-              className="input"
-              value={form.name}
-              onChange={(e) => set('name', e.target.value)}
-              placeholder="主网关"
-            />
-          </Field>
-          <Field
-            className="sm:col-span-2"
-            label="Consul KV key"
-            required
-            name="consulKey"
-            hint={
-              <>
-                环境前缀由服务端 <span className="mono">[consul] key-prefix</span> 自动补上，不要手写{' '}
-                <span className="mono">dev/</span>。
-              </>
-            }
+      {tab === 'basic' && (
+        <>
+          <FormNotice tone="warn">
+            KV key 只填 data_id（如 gatex-rs-svr01.toml）。写成 dev/… 会被服务端再补一次前缀，
+            结果是「发布成功、网关读不到」。
+          </FormNotice>
+
+          <FormSection
+            id={`${sec}-basic`}
+            title="基本信息"
+            description="标识与写入位置，决定这份配置能被哪个网关读到。"
           >
-            <input
-              className="input mono"
-              value={form.consulKey}
-              onChange={(e) => set('consulKey', e.target.value)}
-              placeholder="gatex-rs-svr01.toml"
-            />
-          </Field>
-        </div>
-      </FormSection>
-
-      <FormSection title="状态与备注" description="状态决定这个实例是否参与发布；备注只做说明。">
-        <div className="grid gap-3.5">
-          <div className="df-switch-row">
-            <div>
-              <p className="text-[13px] font-medium text-ink">启用</p>
-              <p className="hint">停用的实例不参与发布；已有发布记录不受影响</p>
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <Field label="实例标识" required name="code" hint="如 svr01、svr00；与注册中心里的服务名一致">
+                <input
+                  className="input"
+                  value={form.code}
+                  onChange={(e) => set('code', e.target.value)}
+                  placeholder="svr01"
+                  autoFocus
+                />
+              </Field>
+              <Field label="展示名" required name="name" hint="只影响界面显示">
+                <input
+                  className="input"
+                  value={form.name}
+                  onChange={(e) => set('name', e.target.value)}
+                  placeholder="主网关"
+                />
+              </Field>
+              <Field
+                className="sm:col-span-2"
+                label="Consul KV key"
+                required
+                name="consulKey"
+                hint={
+                  <>
+                    环境前缀由服务端 <span className="mono">[consul] key-prefix</span> 自动补上，不要手写{' '}
+                    <span className="mono">dev/</span>。
+                  </>
+                }
+              >
+                <input
+                  className="input mono"
+                  value={form.consulKey}
+                  onChange={(e) => set('consulKey', e.target.value)}
+                  placeholder="gatex-rs-svr01.toml"
+                />
+              </Field>
             </div>
-            <Toggle checked={form.enabled} onChange={(v) => set('enabled', v)} />
+          </FormSection>
+
+          <FormSection title="状态与备注" description="状态决定这个实例是否参与发布；备注只做说明。">
+            <div className="grid gap-3.5">
+              <div className="df-switch-row">
+                <div>
+                  <p className="text-[13px] font-medium text-ink">启用</p>
+                  <p className="hint">停用的实例不参与发布；已有发布记录不受影响</p>
+                </div>
+                <Toggle checked={form.enabled} onChange={(v) => set('enabled', v)} />
+              </div>
+              <Field label="备注" name="remark">
+                <input
+                  className="input"
+                  value={form.remark}
+                  onChange={(e) => set('remark', e.target.value)}
+                  placeholder="可选，比如这组实例由谁维护"
+                />
+              </Field>
+            </div>
+          </FormSection>
+        </>
+      )}
+
+      {tab === 'auth' && (
+        <div className="grid gap-4">
+          {authNeedsKey ? (
+            <FormNotice tone="danger">
+              实例默认要求认证，但「验签公钥」还是空的。这样发布会被直接拒绝：
+              网关没有公钥就只能对要求认证的请求返回 503。
+            </FormNotice>
+          ) : (
+            <FormNotice>
+              认证是可选段：<span className="mono">auth_json</span> 留空表示不写{' '}
+              <span className="mono">[auth]</span>，实例默认不鉴权。路由可以逐条选择
+              「需要认证 / 不认证 / 随实例默认」；只要有路由要求认证，就必须配公钥。
+            </FormNotice>
+          )}
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field
+              group
+              label="默认要求认证"
+              name="auth-require"
+              hint="路由没写 auth 时的默认值；生产建议逐条选，别靠这个兜底"
+            >
+              <Toggle
+                checked={objBool(form.authJson, 'require-by-default')}
+                onChange={(v) => set('authJson', patchObj(form.authJson, 'require-by-default', v))}
+              />
+            </Field>
+            <Field
+              label="Redis 故障时"
+              name="auth-failure"
+              hint="allow=降级放行；deny=连不上 Redis 就全站 401"
+            >
+              <select
+                className="select"
+                value={objText(form.authJson, 'redis-failure') || 'allow'}
+                onChange={(e) => set('authJson', patchObj(form.authJson, 'redis-failure', e.target.value))}
+              >
+                <option value="allow">allow（放行）</option>
+                <option value="deny">deny（拒绝）</option>
+              </select>
+            </Field>
           </div>
-          <Field label="备注" name="remark">
-            <input
-              className="input"
-              value={form.remark}
-              onChange={(e) => set('remark', e.target.value)}
-              placeholder="可选，比如这组实例由谁维护"
+
+          <Field
+            htmlFor="auth-key"
+            label="验签公钥（SPKI PEM）"
+            name="auth-key"
+            hint="从 adm 直接拉取最稳妥；留空则要求认证的路由上线后 503 auth_not_configured"
+          >
+            <textarea
+              id="auth-key"
+              className="textarea mono"
+              rows={5}
+              spellCheck={false}
+              value={publicKey}
+              placeholder="-----BEGIN PUBLIC KEY-----"
+              onChange={(e) => set('authJson', patchObj(form.authJson, 'public-key', e.target.value))}
+            />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-busy={pullingKey}
+                disabled={pullingKey}
+                onClick={() => void pullPublicKey()}
+              >
+                <IconRefresh size={12} className={pullingKey ? 'animate-spin' : ''} />
+                {pullingKey ? '拉取中…' : '从 adm 拉取公钥'}
+              </button>
+              {publicKey && (
+                <span className="text-[11px] text-ink-mute">
+                  已配置 · {publicKey.length} 字符
+                </span>
+              )}
+            </div>
+          </Field>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field label="audience" name="auth-aud" hint="必须与 adm_option.jwt_aud 一致">
+              <input
+                className="input"
+                value={objText(form.authJson, 'aud')}
+                placeholder="admAuth"
+                onChange={(e) => set('authJson', patchObj(form.authJson, 'aud', e.target.value))}
+              />
+            </Field>
+            <Field label="Redis 地址" name="auth-redis" hint="与 adm 的 [redis] url 指向同一个库">
+              <input
+                className="input mono"
+                value={objText(form.authJson, 'redis-url')}
+                placeholder="redis://redis:6379"
+                onChange={(e) => set('authJson', patchObj(form.authJson, 'redis-url', e.target.value))}
+              />
+            </Field>
+            <Field label="会话空闲秒数" name="auth-idle" hint="每请求 EXPIRE 续期；adm 侧不再配置这个值">
+              <input
+                className="input"
+                type="number"
+                min={1}
+                value={objText(form.authJson, 'session-idle-secs')}
+                placeholder="1800"
+                onChange={(e) =>
+                  set('authJson', patchNumber(form.authJson, 'session-idle-secs', e.target.value))
+                }
+              />
+            </Field>
+            <Field label="会话键前缀" name="auth-prefix" hint="与 adm 代码常量一致">
+              <input
+                className="input mono"
+                value={objText(form.authJson, 'session-key-prefix')}
+                placeholder="adm:sess:active:"
+                onChange={(e) =>
+                  set('authJson', patchObj(form.authJson, 'session-key-prefix', e.target.value))
+                }
+              />
+            </Field>
+            <Field label="Cookie 名" name="auth-cookie" hint="Web 端会话 Cookie；留空关闭 Cookie 通道">
+              <input
+                className="input mono"
+                value={objText(form.authJson, 'token-cookie-name')}
+                placeholder="adm_auth_token"
+                onChange={(e) =>
+                  set('authJson', patchObj(form.authJson, 'token-cookie-name', e.target.value))
+                }
+              />
+            </Field>
+            <Field
+              group
+              label="允许 query 令牌"
+              name="auth-query"
+              hint="给 img / 下载 / WebSocket 兜底；令牌会留在历史与代理日志里"
+            >
+              <Toggle
+                checked={objBool(form.authJson, 'allow-query-token')}
+                onChange={(v) => set('authJson', patchObj(form.authJson, 'allow-query-token', v))}
+              />
+            </Field>
+          </div>
+
+          <Field
+            label="免认证路径（精确）"
+            name="auth-exacts"
+            hint="一行一个。默认含登录、取公钥、登出三条；清空列表会写成空数组，等于关掉默认"
+          >
+            <ListField
+              value={objLines(form.authJson, 'skip-auth-exacts')}
+              onChange={(raw) => set('authJson', patchList(form.authJson, 'skip-auth-exacts', parseLines(raw)))}
+              placeholder={'/adm/auth/login\n/adm/auth/public-key\n/adm/auth/logout'}
+              ariaLabel="免认证路径（精确）"
             />
           </Field>
-        </div>
-      </FormSection>
 
-      <FormSection
-        id={`${sec}-advanced`}
-        title="高级配置"
-        description="pingora-conf / ops / static / upstream-error。留空即使用网关默认值，不必一次填全。"
-        actions={
-          <button type="button" className="df-sec-toggle" onClick={() => setAdvanced((v) => !v)}>
-            {advanced ? '收起' : '展开'}
-          </button>
-        }
-      >
-        {advanced ? (
-          <div className="grid gap-4">
-            <Field
-              label="额外 TOML（extra_toml）"
-              name="extraToml"
-              hint="无法结构化的部分，如 [pingora-conf]。渲染时只补缺失的顶层段，已存在的段不覆盖。"
-            >
+          <Field
+            label="免认证路径前缀"
+            name="auth-prefixes"
+            hint="一行一个，按路径段边界匹配；静态站一般不用写"
+          >
+            <ListField
+              value={objLines(form.authJson, 'skip-auth-prefixes')}
+              onChange={(raw) => set('authJson', patchList(form.authJson, 'skip-auth-prefixes', parseLines(raw)))}
+              placeholder="/health"
+              ariaLabel="免认证路径前缀"
+            />
+          </Field>
+
+          <Field
+            label="Cookie 通道信任源"
+            name="auth-csrf"
+            hint="一行一个 Origin，如 https://cdn.example.com；页面与接口跨 host 时才需要"
+          >
+            <ListField
+              value={objLines(form.authJson, 'csrf-trusted-origins')}
+              onChange={(raw) => set('authJson', patchList(form.authJson, 'csrf-trusted-origins', parseLines(raw)))}
+              placeholder="https://cdn.example.com"
+              ariaLabel="Cookie 通道信任源"
+            />
+          </Field>
+
+          <RawJson
+            label="完整认证 JSON"
+            value={form.authJson}
+            onChange={(v) => set('authJson', v)}
+            rows={8}
+            placeholder={AUTH_TEMPLATE}
+            templates={[{ label: '认证默认模板', json: AUTH_TEMPLATE }]}
+          />
+        </div>
+      )}
+
+      {tab === 'advanced' && (
+        <div className="grid gap-4">
+          <FormNotice>
+            下面都是可选段：留空即使用网关默认值。结构化字段只管自己认识的键，
+            不认识的键会原样保留在原生 JSON 里。
+          </FormNotice>
+
+          <FormSection
+            title="额外 TOML（extra_toml）"
+            description="pingora-conf 等无法结构化的部分；渲染时只补缺失的顶层段，已存在的段不覆盖。"
+          >
+            <Field label="TOML 文本" name="extraToml">
               <textarea
                 className="textarea"
                 rows={6}
@@ -409,137 +763,146 @@ export function GatewayForm({
                 </div>
               )}
             </div>
+          </FormSection>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="运维端点（ops_json）" name="ops" hint="配置后会单独开一个只提供 /health、/metrics 的监听端口">
-                <JsonEditor
-                  value={form.opsJson}
-                  onChange={(v) => set('opsJson', v)}
-                  rows={6}
-                  placeholder={OPS_TEMPLATE}
-                  templates={[{ label: '标准三件套', json: OPS_TEMPLATE }]}
+          <FormSection
+            title="运维端点（ops_json）"
+            description="配置后在路由匹配之前短路；配了独立地址时只在这些地址上响应。"
+          >
+            <div className="grid gap-3.5">
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <Field label="健康检查路径" name="ops-health" hint="留空不启用；如 /health">
+                  <input
+                    className="input mono"
+                    value={objText(form.opsJson, 'health-path')}
+                    placeholder="/health"
+                    onChange={(e) => set('opsJson', patchObj(form.opsJson, 'health-path', e.target.value))}
+                  />
+                </Field>
+                <Field label="指标路径" name="ops-metrics" hint="Prometheus 指标，建议只在内网暴露">
+                  <input
+                    className="input mono"
+                    value={objText(form.opsJson, 'metrics-path')}
+                    placeholder="/metrics"
+                    onChange={(e) => set('opsJson', patchObj(form.opsJson, 'metrics-path', e.target.value))}
+                  />
+                </Field>
+              </div>
+              <Field
+                label="独立监听地址（addrs）"
+                name="ops-addrs"
+                hint="一行一个，如 0.0.0.0:9090；留空表示跟随业务监听器"
+              >
+                <ListField
+                  value={objLines(form.opsJson, 'addrs')}
+                  onChange={(raw) => set('opsJson', patchList(form.opsJson, 'addrs', parseLines(raw)))}
+                  placeholder="0.0.0.0:9090"
+                  ariaLabel="运维端点监听地址"
                 />
               </Field>
-              <Field label="静态资源（static_json）" name="static" hint="root-dir 必须已存在于网关节点">
-                <JsonEditor
-                  value={form.staticJson}
-                  onChange={(v) => set('staticJson', v)}
-                  rows={6}
-                  placeholder={STATIC_TEMPLATE}
-                  templates={[{ label: 'SPA 站点', json: STATIC_TEMPLATE }]}
+              <RawJson
+                label="运维端点"
+                value={form.opsJson}
+                onChange={(v) => set('opsJson', v)}
+                rows={5}
+                placeholder={OPS_TEMPLATE}
+                templates={[{ label: '标准三件套', json: OPS_TEMPLATE }]}
+              />
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="静态资源（static_json）"
+            description="给 Static 目标提供根目录与 404 页面；路径必须已存在于网关节点。"
+          >
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <Field label="根目录（root-dir）" name="static-root" hint="容器内绝对路径，如 /srv/uiam-web">
+                <input
+                  className="input mono"
+                  value={objText(form.staticJson, 'root-dir')}
+                  placeholder="/srv/uiam-web"
+                  onChange={(e) => set('staticJson', patchObj(form.staticJson, 'root-dir', e.target.value))}
+                />
+              </Field>
+              <Field label="404 页面（page-404-path）" name="static-404" hint="可以是文件，也可以是目录下的 404.html">
+                <input
+                  className="input mono"
+                  value={objText(form.staticJson, 'page-404-path')}
+                  placeholder="/srv/uiam-web/404.html"
+                  onChange={(e) =>
+                    set('staticJson', patchObj(form.staticJson, 'page-404-path', e.target.value))
+                  }
                 />
               </Field>
             </div>
-            <Field label="上游异常（upstream_error_json）" name="upstream" hint="连不到目标服务时的响应，默认返回 503 和错误内容">
-              <JsonEditor
+            <RawJson
+              label="静态资源"
+              value={form.staticJson}
+              onChange={(v) => set('staticJson', v)}
+              rows={4}
+              placeholder={STATIC_TEMPLATE}
+              templates={[{ label: 'SPA 站点', json: STATIC_TEMPLATE }]}
+            />
+          </FormSection>
+
+          <FormSection
+            title="上游异常（upstream_error_json）"
+            description="连不到目标服务时的响应；对公网建议关掉详情，避免暴露内部地址。"
+          >
+            <div className="grid gap-3.5">
+              <div className="df-switch-row">
+                <div>
+                  <p className="text-[13px] font-medium text-ink">启用改写</p>
+                  <p className="hint">关掉完全沿用 pingora 默认：502 + 空响应体</p>
+                </div>
+                <Toggle
+                  checked={objBool(form.upstreamErrorJson, 'enabled', true)}
+                  onChange={(v) => set('upstreamErrorJson', patchObj(form.upstreamErrorJson, 'enabled', v))}
+                />
+              </div>
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <Field label="响应状态码" name="upstream-status" hint="只允许 400–599；非法值网关会回退 503">
+                  <input
+                    className="input"
+                    type="number"
+                    min={400}
+                    max={599}
+                    value={objText(form.upstreamErrorJson, 'status')}
+                    placeholder="503"
+                    onChange={(e) =>
+                      set(
+                        'upstreamErrorJson',
+                        patchNumber(form.upstreamErrorJson, 'status', e.target.value),
+                      )
+                    }
+                  />
+                </Field>
+                <Field
+                  group
+                  label="返回错误详情"
+                  name="upstream-detail"
+                  hint="错误类型、原始错误、上游地址与请求路径"
+                >
+                  <Toggle
+                    checked={objBool(form.upstreamErrorJson, 'expose-detail', true)}
+                    onChange={(v) =>
+                      set('upstreamErrorJson', patchObj(form.upstreamErrorJson, 'expose-detail', v))
+                    }
+                  />
+                </Field>
+              </div>
+              <RawJson
+                label="上游异常"
                 value={form.upstreamErrorJson}
                 onChange={(v) => set('upstreamErrorJson', v)}
                 rows={5}
                 placeholder={UPSTREAM_TEMPLATE}
                 templates={[{ label: '默认策略', json: UPSTREAM_TEMPLATE }]}
               />
-            </Field>
-
-            <div className="df-divider" />
-            <p className="df-sec-desc">
-              认证配置（auth_json）：留空表示不写 <code>[auth]</code> 段，实例默认不鉴权。
-              有路由选了「需要认证」时必须填公钥，否则发布会直接拒绝。
-            </p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="默认要求认证" name="auth-require" hint="路由没写 auth 时的默认值；但生产建议逐条选，别靠这个兜底">
-                <Toggle
-                  checked={authBool(form.authJson, 'require-by-default')}
-                  onChange={(v) => set('authJson', patchAuth(form.authJson, 'require-by-default', v))}
-                  label="默认要求认证"
-                />
-              </Field>
-              <Field
-                label="验签公钥（SPKI PEM）"
-                name="auth-key"
-                hint="从 adm 直接拉取最稳妥；留空则要求认证的路由上线后 503 auth_not_configured"
-              >
-                <textarea
-                  id="auth-key"
-                  className="df-input mono"
-                  rows={4}
-                  value={authText(form.authJson, 'public-key')}
-                  placeholder="-----BEGIN PUBLIC KEY-----"
-                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'public-key', e.target.value))}
-                />
-                <button
-                  type="button"
-                  className="df-btn df-btn-ghost df-btn-sm"
-                  aria-busy={pullingKey}
-                  onClick={() => void pullPublicKey()}
-                >
-                  {pullingKey ? '拉取中…' : '从 adm 拉取'}
-                </button>
-              </Field>
-              <Field label="audience" name="auth-aud" hint="必须与 adm_option.jwt_aud 一致">
-                <input id="auth-aud" className="df-input" value={authText(form.authJson, 'aud')}
-                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'aud', e.target.value))} />
-              </Field>
-              <Field label="Redis 地址" name="auth-redis" hint="与 adm 的 [redis] url 指向同一个库">
-                <input id="auth-redis" className="df-input" value={authText(form.authJson, 'redis-url')}
-                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'redis-url', e.target.value))} />
-              </Field>
-              <Field label="会话空闲秒数" name="auth-idle" hint="每请求 EXPIRE 续期；adm 侧不再配置这个值">
-                <input id="auth-idle" className="df-input" type="number" min={1}
-                  value={authText(form.authJson, 'session-idle-secs')}
-                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'session-idle-secs', Number(e.target.value)))} />
-              </Field>
-              <Field label="会话键前缀" name="auth-prefix" hint="与 adm 代码常量一致">
-                <input id="auth-prefix" className="df-input" value={authText(form.authJson, 'session-key-prefix')}
-                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'session-key-prefix', e.target.value))} />
-              </Field>
-              <Field label="Cookie 名" name="auth-cookie" hint="Web 端会话 Cookie；留空关闭 Cookie 通道">
-                <input id="auth-cookie" className="df-input" value={authText(form.authJson, 'token-cookie-name')}
-                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'token-cookie-name', e.target.value))} />
-              </Field>
-              <Field label="Redis 故障时" name="auth-failure" hint="allow=降级放行，deny=全站 401">
-                <select id="auth-failure" className="df-input"
-                  value={authText(form.authJson, 'redis-failure') || 'allow'}
-                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'redis-failure', e.target.value))}>
-                  <option value="allow">allow（放行）</option>
-                  <option value="deny">deny（拒绝）</option>
-                </select>
-              </Field>
             </div>
-            <Field label="免认证路径（精确）" name="auth-exacts" hint="逗号分隔；登录路径默认已含">
-              <input id="auth-exacts" className="df-input" value={authList(form.authJson, 'skip-auth-exacts')}
-                onChange={(e) => set('authJson', patchAuth(form.authJson, 'skip-auth-exacts',
-                  e.target.value.split(',').map((v) => v.trim()).filter(Boolean)))} />
-            </Field>
-            <Field label="免认证路径前缀" name="auth-prefixes" hint="逗号分隔，按路径段边界匹配；静态站不用写">
-              <input id="auth-prefixes" className="df-input" value={authList(form.authJson, 'skip-auth-prefixes')}
-                onChange={(e) => set('authJson', patchAuth(form.authJson, 'skip-auth-prefixes',
-                  e.target.value.split(',').map((v) => v.trim()).filter(Boolean)))} />
-            </Field>
-            <Field label="允许 ?access_token=" name="auth-query" hint="给 img / 下载 / WebSocket 兜底；令牌会留在历史与代理日志里">
-              <Toggle
-                checked={authBool(form.authJson, 'allow-query-token')}
-                onChange={(v) => set('authJson', patchAuth(form.authJson, 'allow-query-token', v))}
-                label="允许 query 令牌"
-              />
-            </Field>
-            <Field label="完整认证 JSON" name="auth" hint="上面的字段都写进这里；也可以直接改 JSON">
-              <JsonEditor
-                value={form.authJson}
-                onChange={(v) => set('authJson', v)}
-                rows={8}
-                placeholder={AUTH_TEMPLATE}
-                templates={[{ label: '认证默认模板', json: AUTH_TEMPLATE }]}
-              />
-            </Field>
-          </div>
-        ) : (
-          <p className="df-sec-fold">
-            {advancedFilled > 0
-              ? `已有 ${advancedFilled} 段配置，展开可查看或修改；不展开也会原样保存。`
-              : '这四段都是可选的，展开后按需填写。'}
-          </p>
-        )}
-      </FormSection>
+          </FormSection>
+        </div>
+      )}
     </Modal>
   )
 }

@@ -333,13 +333,13 @@ export function RouteForm({
       {tab === 'advanced' && (
         <div className="grid gap-4">
           <section className="df-sec">
-            <h3 className="df-sec-title">日志（可选）</h3>
-            <p className="df-sec-desc">留空表示用默认（不额外记录）。</p>
+            <h3 className="df-sec-t">日志（可选）</h3>
+            <p className="df-sec-d">留空表示用默认（不额外记录）。</p>
             <LogEditor value={form.logJson} onChange={(v) => set('logJson', v)} />
           </section>
           <section className="df-sec">
-            <h3 className="df-sec-title">响应过滤器（可选）</h3>
-            <p className="df-sec-desc">
+            <h3 className="df-sec-t">响应过滤器（可选）</h3>
+            <p className="df-sec-d">
               留空不过滤。登录签名写 header/cookie 时，命中路径由网关自己转发一次；私钥推荐写容器内 PEM 路径。
             </p>
             <FiltersEditor

@@ -11,11 +11,21 @@
  *   要核对「写到了哪个键」和「网关有没有可能读到」。
  */
 import { useEffect, useState } from 'react'
-import type { PublishResult, RenderPreview } from '../lib/types'
+import type { GatewayImportSource, PublishResult, RenderPreview } from '../lib/types'
+import { api } from '../lib/api'
 import { formatTime, shortChecksum } from '../lib/format'
 import { CodeView } from './CodeView'
 import { Badge, Drawer, Modal, Spinner } from './ui'
 import { IconAlert, IconCheck, IconInfo } from './icons'
+
+/** 生产发布前核对 KV 现状：内容不同就必须显式确认覆盖，避免把手工维护的配置冲掉 */
+async function sha256Hex(text: string): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
 
 function CountChip({ label, value }: { label: string; value: number }) {
   return (
@@ -123,6 +133,8 @@ export function PreviewDrawer({
 export function PublishDialog({
   open,
   onClose,
+  gatewayId,
+  consulKey,
   preview,
   loading,
   previewError,
@@ -132,6 +144,8 @@ export function PublishDialog({
 }: {
   open: boolean
   onClose: () => void
+  gatewayId?: string
+  consulKey?: string
   preview?: RenderPreview
   loading: boolean
   previewError?: Error
@@ -141,17 +155,89 @@ export function PublishDialog({
 }) {
   const [force, setForce] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  /** Consul 里这份 key 的现状；读取失败时保持 null，不冒充「没有内容」 */
+  const [kv, setKv] = useState<GatewayImportSource | null>(null)
+  const [kvBusy, setKvBusy] = useState(false)
+  const [kvChecksum, setKvChecksum] = useState<string | null>(null)
+  const [kvHashDone, setKvHashDone] = useState(false)
+  const [overwriteOk, setOverwriteOk] = useState(false)
 
   useEffect(() => {
     if (open) {
       setForce(false)
       setConfirmed(false)
+      setOverwriteOk(false)
     }
   }, [open])
 
+  // 发布确认打开时先读一次 KV，只读不写。读不到就明确说读不到，
+  // 不能让「KV 里其实有手工配置」这种事实在按下确认后才暴露。
+  useEffect(() => {
+    if (!open || !gatewayId) {
+      setKv(null)
+      setKvChecksum(null)
+      setKvHashDone(false)
+      return
+    }
+    let cancelled = false
+    setKvBusy(true)
+    setKv(null)
+    setKvChecksum(null)
+    setKvHashDone(false)
+    api.importToml
+      .source(gatewayId, consulKey)
+      .then((source) => {
+        if (!cancelled) setKv(source)
+      })
+      .catch(() => {
+        if (!cancelled) setKv(null)
+      })
+      .finally(() => {
+        if (!cancelled) setKvBusy(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, gatewayId, consulKey])
+
+  useEffect(() => {
+    if (!kv?.found || !preview) {
+      setKvChecksum(null)
+      setKvHashDone(false)
+      return
+    }
+    let cancelled = false
+    setKvHashDone(false)
+    sha256Hex(kv.content)
+      .then((sum) => {
+        if (cancelled) return
+        setKvChecksum(sum)
+        setKvHashDone(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setKvChecksum(null)
+        setKvHashDone(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [kv, preview?.checksum])
+
   const structural = preview?.structuralChange ?? null
   const needConfirm = Boolean(structural)
-  const canSubmit = !busy && !loading && !previewError && (!needConfirm || confirmed)
+  const kvDrift = Boolean(kv?.found && preview && kvChecksum && kvChecksum !== preview.checksum)
+  const kvUnverified = Boolean(kv?.found && preview && kvHashDone && !kvChecksum)
+  const kvReady = !kvBusy && (!kv?.found || kvHashDone)
+  /** 库里没有上一版可比对时，服务端给不出 structuralChange；覆盖一份现有 KV 不能冒充「只热更新」 */
+  const structureUnknown = Boolean((kvDrift || kvUnverified) && !structural)
+  const canSubmit =
+    !busy &&
+    !loading &&
+    !previewError &&
+    kvReady &&
+    (!needConfirm || confirmed) &&
+    ((!kvDrift && !kvUnverified) || overwriteOk)
 
   return (
     <Modal
@@ -202,6 +288,54 @@ export function PublishDialog({
               </div>
             </div>
 
+            {kvBusy && (
+              <div className="flex items-center gap-2 px-0.5 text-[12px] text-ink-mute">
+                <Spinner size={13} /> 正在核对 Consul 里的现有内容…
+              </div>
+            )}
+            {!kvBusy && kv?.found && (kvDrift || kvUnverified) && (
+              <div className="grid gap-2 rounded-xl border border-[color-mix(in_srgb,var(--warn)_45%,transparent)] bg-warn-soft px-3 py-2.5">
+                <div className="flex items-start gap-2">
+                  <IconAlert size={15} className="mt-0.5 shrink-0 text-warn" />
+                  <div className="min-w-0 text-[12.5px] leading-relaxed text-ink">
+                    <p className="font-medium text-warn">
+                      {kvDrift ? 'Consul 里已有一份不同的配置' : '浏览器里无法核对 Consul 现状'}
+                    </p>
+                    <p className="mt-0.5 text-ink-soft">
+                      {kvDrift
+                        ? `当前 KV 内容与本次预览不一致（ModifyIndex ${kv.modifyIndex ?? '—'}），确认发布会`
+                        : `当前 KV 里已有内容（ModifyIndex ${kv.modifyIndex ?? '—'}），但浏览器算不出摘要、无法确认是否一致；发布会`}
+                      <b>直接覆盖</b>它。如果它是手工写入或从别处导入的，请先关闭弹窗，用「导入」
+                      把它纳管，或先用「导出」留一份备份。
+                    </p>
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-start gap-2 pl-[23px]">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 accent-[var(--warn)]"
+                    checked={overwriteOk}
+                    onChange={(e) => setOverwriteOk(e.target.checked)}
+                  />
+                  <span className="text-[12px] leading-relaxed text-ink">
+                    我已确认要覆盖 Consul 里的现有配置。
+                  </span>
+                </label>
+              </div>
+            )}
+            {!kvBusy && kv?.found && !kvDrift && kvChecksum && (
+              <div className="flex items-start gap-2 rounded-xl border border-line bg-surface-sunken px-3 py-2.5 text-[12px] text-ink-soft">
+                <IconCheck size={14} className="mt-0.5 shrink-0 text-ok" />
+                已核对：Consul 里的内容与本次预览一致，发布不会改变线上配置内容。
+              </div>
+            )}
+            {!kvBusy && kv === null && !kvChecksum && (
+              <div className="flex items-start gap-2 px-0.5 text-[11.5px] leading-relaxed text-ink-mute">
+                <IconInfo size={13} className="mt-[2px] shrink-0" />
+                没能读取 Consul 现状；发布时服务端仍会回读并核对，若线上有不同内容会给出告警。
+              </div>
+            )}
+
             {needConfirm ? (
               <>
                 <StructuralBanner text={structural!} />
@@ -217,6 +351,12 @@ export function PublishDialog({
                   </span>
                 </label>
               </>
+            ) : structureUnknown ? (
+              <div className="flex items-start gap-2 rounded-xl border border-line bg-warn-soft px-3 py-2.5 text-[12.5px] text-ink-soft">
+                <IconAlert size={15} className="mt-0.5 shrink-0 text-warn" />
+                库里没有可对比的上一版，无法判断是否会触发重启；这次会覆盖现有 KV，
+                监听地址、监听器或负载均衡结构可能变化，请按结构变更对待。
+              </div>
             ) : (
               <div className="flex items-start gap-2 rounded-xl border border-line bg-surface-sunken px-3 py-2.5 text-[12.5px] text-ink-soft">
                 <IconCheck size={15} className="mt-0.5 shrink-0 text-ok" />

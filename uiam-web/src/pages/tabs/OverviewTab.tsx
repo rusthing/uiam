@@ -11,6 +11,17 @@ import type { GatewayTree } from '../../state/useGatewayTree'
 import { Badge, Section, Stat } from '../../components/ui'
 import { IconEye, IconInfo } from '../../components/icons'
 
+/** [auth] 写了不等于能用：没有公钥的实例，路由一旦要求认证就会被发布拦截 */
+function authHasPublicKey(authJson?: string | null): boolean {
+  if (!authJson) return false
+  try {
+    const parsed = JSON.parse(authJson) as Record<string, unknown>
+    return typeof parsed['public-key'] === 'string' && parsed['public-key'].trim().length > 0
+  } catch {
+    return false
+  }
+}
+
 export function OverviewTab({
   gateway,
   tree,
@@ -26,6 +37,7 @@ export function OverviewTab({
   const activeRoutes = tree.routes.filter((r) => enabledListeners.has(r.listenerId) && r.enabled)
   const latest = tree.releases[0]
   const unpushed = tree.releases.filter((r) => !r.pushed)
+  const authHasKey = authHasPublicKey(gateway.authJson)
 
   return (
     <div className="grid gap-4">
@@ -34,7 +46,7 @@ export function OverviewTab({
         <Stat label="TCP 监听器" value={tcpCount} hint={`启用 ${tree.listeners.filter((l) => l.kind === 2 && l.enabled).length}`} />
         <Stat label="生效路由" value={activeRoutes.length} hint={`共 ${tree.routes.length} 条`} />
         <Stat label="负载均衡器" value={tree.balancers.length} hint={`启用 ${tree.balancers.filter((b) => b.enabled).length}`} />
-        <Stat label="发布版本" value={tree.releases.length} hint={unpushed.length > 0 ? `${unpushed.length} 条未推送` : '全部已推送'} />
+        <Stat label="发布版本" value={tree.releases.length} hint={unpushed.length > 0 ? `${unpushed.length} 条未推送` : tree.releases.length > 0 ? '全部已推送' : '尚未发布'} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
@@ -49,6 +61,22 @@ export function OverviewTab({
             <dt className="text-ink-mute">状态</dt>
             <dd>
               {gateway.enabled ? <Badge tone="ok">启用</Badge> : <Badge tone="mute">停用</Badge>}
+            </dd>
+            <dt className="text-ink-mute">鉴权</dt>
+            <dd className="flex flex-wrap items-center gap-1.5">
+              {!gateway.authJson ? (
+                <span className="text-ink-mute">未配置 · 实例默认不鉴权</span>
+              ) : authHasKey ? (
+                <>
+                  <Badge tone="ok">已配置 [auth]</Badge>
+                  <span className="text-[11.5px] text-ink-mute">公钥、Redis 会话与免认证路径以实例配置为准</span>
+                </>
+              ) : (
+                <>
+                  <Badge tone="danger">缺公钥</Badge>
+                  <span className="text-[11.5px] text-danger">已写 [auth]，但验签公钥为空；路由要求认证时发布会失败</span>
+                </>
+              )}
             </dd>
             <dt className="text-ink-mute">备注</dt>
             <dd className="text-ink-soft">{gateway.remark || '—'}</dd>

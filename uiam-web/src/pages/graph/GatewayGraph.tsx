@@ -700,6 +700,9 @@ export function GatewayGraph({
   const [scroll, setScroll] = useState({ left: 0, top: 0 })
   const [zoom, setZoom] = useState(1)
   const [mapOpen, setMapOpen] = useState(true)
+  // 图还没超出可视区域时，小地图只会把整张图放大成一块蓝框——既不提供信息，
+  // 又盖住右下角。只有真的需要「知道我在哪」时才显示它。
+  const mapAvailable = view.w > 0 && (size.w > view.w + 1 || size.h > view.h + 1)
 
   /* ------------------------------------------------------ 拖动路由调顺序
    *
@@ -1168,7 +1171,7 @@ export function GatewayGraph({
       </div>
 
       <div className="gg-dock">
-        {mapOpen && (
+        {mapOpen && mapAvailable && (
           <Minimap
             boxes={boxes}
             size={size}
@@ -1193,13 +1196,15 @@ export function GatewayGraph({
           <button onClick={fit} title="缩到能看见整张图">
             <IconFit size={11} />
           </button>
-          <button
-            className={cx(mapOpen && 'on')}
-            onClick={() => setMapOpen((v) => !v)}
-            title={mapOpen ? '收起预览图' : '展开预览图'}
-          >
-            <IconMap size={11} />
-          </button>
+          {mapAvailable && (
+            <button
+              className={cx(mapOpen && 'on')}
+              onClick={() => setMapOpen((v) => !v)}
+              title={mapOpen ? '收起预览图' : '展开预览图'}
+            >
+              <IconMap size={11} />
+            </button>
+          )}
         </div>
       </div>
     </div>

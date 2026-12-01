@@ -15,7 +15,7 @@
 import { parseJson } from '../../lib/format'
 import type { Gateway } from '../../lib/types'
 
-export type GlobalKey = 'static' | 'upstream' | 'ops' | 'pingora' | 'extra'
+export type GlobalKey = 'auth' | 'static' | 'upstream' | 'ops' | 'pingora' | 'extra'
 
 export interface GlobalSection {
   key: GlobalKey
@@ -77,6 +77,29 @@ function tomlRows(sec: { lines: string[] }): Array<{ k: string; v: string }> {
 }
 
 export function globalSections(gateway: Gateway): GlobalSection[] {
+  // ---- [auth] ----
+  // 认证是安全属性：公钥、Redis 会话、免认证路径都在这一段；不单独露出来，
+  // 用户只会看到路由上的「需认证」，却找不到公钥在哪配。
+  const au = jsonRows(gateway.authJson, [
+    'require-by-default',
+    'public-key',
+    'aud',
+    'redis-url',
+    'session-idle-secs',
+    'session-key-prefix',
+    'redis-failure',
+    'skip-auth-exacts',
+    'skip-auth-prefixes',
+    'token-cookie-name',
+    'allow-query-token',
+    'csrf-trusted-origins',
+  ])
+  const authDict = dict(parseJson(gateway.authJson))
+  const hasKey = Boolean(s(authDict['public-key']).trim())
+  const requireDefault = authDict['require-by-default'] === true
+  const keyRow = au.rows.find((r) => r.k === 'public-key')
+  if (keyRow) keyRow.v = hasKey ? `已配置（${s(authDict['public-key']).trim().length} 字符）` : '未配置'
+
   // ---- [static] ----
   const st = jsonRows(gateway.staticJson, ['root-dir', 'page-404-path'])
   const root = st.rows.find((r) => r.k === 'root-dir')?.v
@@ -98,6 +121,19 @@ export function globalSections(gateway: Gateway): GlobalSection[] {
   const threads = pingora ? tomlRows(pingora).find((r) => r.k === 'threads')?.v : undefined
 
   return [
+    {
+      key: 'auth',
+      title: '认证',
+      tone: hasKey ? 'ok' : gateway.authJson ? 'warn' : 'mute',
+      sub: hasKey
+        ? `公钥已配置${requireDefault ? ' · 默认要求认证' : ''}`
+        : gateway.authJson
+          ? '未配置公钥'
+          : '未配置 · 不鉴权',
+      rows: au.rows,
+      ignored: au.ignored,
+      note: '实例级 [auth]：验签公钥、Redis 会话与免认证路径。路由逐条选择「需要认证 / 不认证 / 随实例默认」；只要有路由要求认证却没配公钥，发布会被拒绝。',
+    },
     {
       key: 'static',
       title: '静态站点',
