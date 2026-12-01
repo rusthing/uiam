@@ -106,7 +106,10 @@ pub fn render(
     });
     if any_requires_auth && !app_config.auth.enabled() {
         return Err(RenderError::AuthNotConfigured(
-            "有路由要求认证，但实例没有 [auth].public-key（配了公钥才有验签能力）".to_string(),
+            "有路由要求认证，但实例没有 [auth].public-key。\
+             在网关表单的「验签公钥」点『从 adm 拉取』（adm 的 GET /adm/auth/public-key），\
+             或手工粘贴 adm 导出的公钥；配了公钥才有验签能力"
+                .to_string(),
         ));
     }
 

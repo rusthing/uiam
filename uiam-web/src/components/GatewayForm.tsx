@@ -11,6 +11,7 @@
  */
 import { useEffect, useId, useState } from 'react'
 import { api, ApiError } from '../lib/api'
+import { AUTH_BASE } from '../lib/auth-core'
 import { isValidJson } from '../lib/format'
 import type { Gateway, GatewayPayload } from '../lib/types'
 import { useToast } from './Toast'
@@ -134,6 +135,8 @@ export function GatewayForm({
   onSaved: (saved: Gateway) => void
 }) {
   const toast = useToast()
+  // 「从 adm 拉取公钥」：adm 是唯一持私钥的一方，公钥从这里取最不容易抄错
+  const [pullingKey, setPullingKey] = useState(false)
   const [form, setForm] = useState<FormState>(() => toForm(gateway))
   const [saving, setSaving] = useState(false)
   const [advanced, setAdvanced] = useState(false)
@@ -180,6 +183,28 @@ export function GatewayForm({
   ].filter((v) => v.trim()).length
 
   const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' })
+
+  async function pullPublicKey() {
+    if (pullingKey) return
+    setPullingKey(true)
+    try {
+      // 同站同源，Cookie 自动带上；公钥接口本身不需要登录
+      const response = await fetch(`${AUTH_BASE}/auth/public-key`, { credentials: 'include' })
+      const body = (await response.json()) as {
+        result?: number
+        msg?: string
+        extra?: { publicKey?: string; source?: string }
+      }
+      const key = body?.extra?.publicKey?.trim()
+      if (!key) throw new Error(body?.msg || `HTTP ${response.status}，adm 没有返回公钥`)
+      set('authJson', patchAuth(form.authJson, 'public-key', key))
+      toast.success(`已填入 adm 当前公钥${body.extra?.source ? `（${body.extra.source}）` : ''}`)
+    } catch (error) {
+      toast.error(`拉取公钥失败：${(error as Error).message}`)
+    } finally {
+      setPullingKey(false)
+    }
+  }
 
   const submit = async () => {
     if (saving) return
@@ -428,7 +453,11 @@ export function GatewayForm({
                   label="默认要求认证"
                 />
               </Field>
-              <Field label="验签公钥（SPKI PEM）" name="auth-key" hint=" adm 私钥导出的公钥；留空则要求认证的路由上线后 503">
+              <Field
+                label="验签公钥（SPKI PEM）"
+                name="auth-key"
+                hint="从 adm 直接拉取最稳妥；留空则要求认证的路由上线后 503 auth_not_configured"
+              >
                 <textarea
                   id="auth-key"
                   className="df-input mono"
@@ -437,6 +466,14 @@ export function GatewayForm({
                   placeholder="-----BEGIN PUBLIC KEY-----"
                   onChange={(e) => set('authJson', patchAuth(form.authJson, 'public-key', e.target.value))}
                 />
+                <button
+                  type="button"
+                  className="df-btn df-btn-ghost df-btn-sm"
+                  aria-busy={pullingKey}
+                  onClick={() => void pullPublicKey()}
+                >
+                  {pullingKey ? '拉取中…' : '从 adm 拉取'}
+                </button>
               </Field>
               <Field label="audience" name="auth-aud" hint="必须与 adm_option.jwt_aud 一致">
                 <input id="auth-aud" className="df-input" value={authText(form.authJson, 'aud')}
