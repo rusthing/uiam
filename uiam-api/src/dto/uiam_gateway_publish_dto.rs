@@ -34,3 +34,33 @@ pub struct UiamGatewayRollbackDto {
     /// （历史内容读不懂）时不拦，只在结果里给告警——紧急回滚不该被卡住。
     pub confirm_restart: bool,
 }
+
+/// # 批量发布请求
+///
+/// 一次发布多个网关实例。语义是「**先全部预检，再逐个发布**」：预检阶段
+/// 任何一条装不起来就整批不动手——否则会出现「前两个已经发出去了、第三个
+/// 配置根本起不来」这种半成品状态，而 KV 没有事务可以回滚它。
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UiamGatewayPublishBatchDto {
+    /// 要发布的网关实例 ID 列表
+    ///
+    /// 顺序即发布顺序。为空时只返回空结果，不报错——批量发布按钮在没勾选时
+    /// 也不该变成一个「参数错误」弹窗。
+    pub ids: Vec<u64>,
+
+    /// 只预检，不写库、不推 KV
+    ///
+    /// 逐实例给出「会热更 / 会重启 / 本身就装不起来 / 已是最新」的结论。
+    /// 界面上先点这个看一眼，确认没有意外再真发。
+    pub dry_run: bool,
+
+    /// 内容与线上版本一致时也强制推送
+    pub force: bool,
+
+    /// 已确认「本批发布允许重启网关」
+    ///
+    /// 只要有一个实例存在结构性变更，整批都需要这个标记：批量发布的场景下
+    /// 逐个确认没有意义，用户是看着预检结果一次性确认的。
+    pub confirm_restart: bool,
+}

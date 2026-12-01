@@ -21,6 +21,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ExportDialog } from '../components/ExportDialog'
 import { GatewayForm } from '../components/GatewayForm'
 import { ImportDialog } from '../components/ImportDialog'
+import { BatchPublishDialog } from '../components/BatchPublish'
 import { PublishDialog, PreviewDrawer, ResultDialog } from '../components/Publish'
 import { useToast } from '../components/Toast'
 import { Badge, cx, Empty, Spinner } from '../components/ui'
@@ -76,6 +77,7 @@ export function GatewayApp() {
 
   const [tab, setTab] = useState<TabKey>('overview')
   const [createOpen, setCreateOpen] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
@@ -243,6 +245,17 @@ export function GatewayApp() {
           >
             <IconPlus size={12} /> 新建
           </button>
+          {/* 批量发布放在实例列表这一层：它是「一次发好几台」的动作，
+              挂在某一个实例的工具栏里会让人以为只发当前这台 */}
+          {gateways.length > 1 && (
+            <button
+              className="gw-tab gw-tab-add"
+              onClick={() => setBatchOpen(true)}
+              title="一次发布多个实例（先全部预检，再逐个发）"
+            >
+              <IconUpload size={12} /> 批量发布
+            </button>
+          )}
         </div>
       </div>
 
@@ -526,6 +539,14 @@ export function GatewayApp() {
           setRollbackNeedConfirm(undefined)
         }}
         onConfirm={() => doRollback(Boolean(rollbackNeedConfirm))}
+      />
+
+      <BatchPublishDialog
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        gateways={gateways}
+        currentId={gateway?.id}
+        onPublished={reloadList}
       />
 
       <ResultDialog

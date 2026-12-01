@@ -6697,3 +6697,96 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
 .df-raw-json-body {
   margin-top: 8px;
 }
+
+/* ---- 批量发布 ---- */
+/* 一行一个实例：勾选态、预检态、结果态共用同一套行布局，
+   这样「选择 → 预检 → 结果」三步切换时行不会跳动 */
+.bp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 52vh;
+  overflow: auto;
+}
+.bp-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ink-mute);
+  padding-bottom: 2px;
+}
+.bp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease-soft), border-color var(--dur) var(--ease-soft);
+}
+.bp-row:hover {
+  background: var(--hover);
+}
+/* 选中的行给出明确底色：批量操作最怕「我到底勾了哪几个」看不清 */
+.bp-row.on {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: var(--accent-soft);
+}
+/* 结果行没有点击语义，鼠标形态必须和可选行区分开 */
+.bp-row.static {
+  cursor: default;
+}
+.bp-row.static:hover {
+  background: transparent;
+}
+.bp-name {
+  font-weight: 550;
+  color: var(--t1);
+}
+.bp-key {
+  font-size: 11px;
+  color: var(--ink-mute);
+  margin-left: auto;
+}
+.bp-msg {
+  font-size: 11.5px;
+  color: var(--ink-mute);
+  margin-left: auto;
+  text-align: right;
+  min-width: 0;
+}
+.bp-ok {
+  color: var(--wg-ok);
+}
+.bp-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+.bp-note.warn {
+  background: var(--warn-soft);
+  color: var(--t1);
+}
+.bp-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.bp-sum {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+}

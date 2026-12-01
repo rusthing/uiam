@@ -1,6 +1,6 @@
 //! # 网关发布控制器
 //!
-//! 四个非 CRUD 的动作：
+//! 五个非 CRUD 的动作：
 //!
 //! | 方法 | 路径 | 作用 |
 //! |---|---|---|
@@ -8,6 +8,7 @@
 //! | `POST` | `/uiam/gateway/publish/{id}` | 渲染 + 落库 + 推 KV |
 //! | `POST` | `/uiam/gateway/rollback/{id}` | 历史版本原样重推（`id` 是**发布记录** id） |
 //! | `GET` | `/uiam/gateway/receipts/{id}` | 各副本的生效情况（网关写回的回执） |
+//! | `POST` | `/uiam/gateway/publish-batch` | 一次发布多个实例（先全预检，再逐个发） |
 //!
 //! 与 CRUD 路由分开的原因：`#[router(crud)]` 与 `#[router(routes ...)]` 各自
 //! 生成一棵路由树、各自按 ctrl 名推导前缀，混在一起没法给「发布」这类动作
@@ -19,7 +20,10 @@
 //! `release.creater_id` 上）。预览其实不需要用户身份，但三个接口放在同一棵
 //! 路由树里，统一要求反而少一种「这个接口要不要带」的记忆负担。
 
-use crate::svc::{PublishOptions, RollbackOptions, publish, receipts, render_preview, rollback};
+use crate::svc::{
+    BatchPublishOptions, PublishOptions, RollbackOptions, publish, publish_batch, receipts,
+    render_preview, rollback,
+};
 use axum::debug_handler;
 use axum::extract::Path;
 use axum::http::HeaderMap;
@@ -28,8 +32,11 @@ use robotech::api::Ro;
 use robotech::macros::log_call;
 use robotech::web::CtrlError;
 use robotech::web::ctrl_utils::get_current_user_id;
-use uiam_api::dto::{UiamGatewayPublishDto, UiamGatewayRollbackDto};
-use uiam_api::vo::{UiamGatewayPublishVo, UiamGatewayReceiptsVo, UiamGatewayRenderPreviewVo};
+use uiam_api::dto::{UiamGatewayPublishBatchDto, UiamGatewayPublishDto, UiamGatewayRollbackDto};
+use uiam_api::vo::{
+    UiamGatewayBatchPublishVo, UiamGatewayPublishVo, UiamGatewayReceiptsVo,
+    UiamGatewayRenderPreviewVo,
+};
 
 /// # 渲染预览
 ///
@@ -189,6 +196,66 @@ pub async fn receipts_handler(
             format!("{} 个副本里有 {pending} 个还没生效", data.instances.len())
         }
         _ => "还没收到任何副本的回执".to_string(),
+    };
+    Ok(Json(Ro::success(message).extra(Some(data))))
+}
+
+/// # 批量发布
+///
+/// 一次发布多个网关实例。顺序是「**先全部预检，再逐个发布**」——预检有任何一项
+/// 装不起来，整批都不动手：否则会出现「前两台发出去了、第三台根本起不来」的
+/// 半成品状态，而 KV 没有事务能把它撤回来。
+///
+/// ## 请求体
+/// * `UiamGatewayPublishBatchDto` - `ids`、`dryRun`、`force`、`confirmRestart`
+///
+/// ## 请求头
+/// * `X-User-Id` - 操作者 ID，记进每个实例的发布记录，必需
+///
+/// ## 返回值
+/// * `Ro<UiamGatewayBatchPublishVo>` - 逐实例结论 + 汇总计数
+/// * 有实例需要重启但没带 `confirmRestart` 返回 400，消息里列出是哪几台
+///
+/// `dryRun = true` 时列的是「会热更 / 会重启 / 已是最新 / 装不起来」，
+/// 不写库也不写 KV，可以反复点。
+#[utoipa::path(
+    post,
+    path = "/uiam/gateway/publish-batch",
+    request_body = UiamGatewayPublishBatchDto,
+    responses((status = OK, body = Ro<UiamGatewayBatchPublishVo>))
+)]
+#[debug_handler]
+#[log_call]
+pub async fn publish_batch_handler(
+    headers: HeaderMap,
+    Json(dto): Json<UiamGatewayPublishBatchDto>,
+) -> Result<Json<Ro<UiamGatewayBatchPublishVo>>, CtrlError> {
+    let operator_id = get_current_user_id(&headers)?.0;
+    let options = BatchPublishOptions {
+        operator_id,
+        ids: dto.ids,
+        dry_run: dto.dry_run,
+        force: dto.force,
+        confirm_restart: dto.confirm_restart,
+    };
+
+    let data = publish_batch(options).await?;
+    let message = if data.dry_run {
+        let restart = data
+            .items
+            .iter()
+            .filter(|item| item.status == "would-restart")
+            .count();
+        format!(
+            "预检完成：{} 项可发布，{restart} 项需要重启，{} 项失败",
+            data.items.len() - restart - data.failed as usize,
+            data.failed
+        )
+    } else {
+        format!(
+            "已发布 {} 个，跳过 {} 个，失败 {} 个",
+            data.published, data.skipped, data.failed
+        )
     };
     Ok(Json(Ro::success(message).extra(Some(data))))
 }

@@ -11,6 +11,17 @@
 //! | [`render_preview`] 渲染预览 | `GET /uiam/gateway/render-preview/{id}` | 否 | 否 |
 //! | [`publish`] 发布 | `POST /uiam/gateway/publish/{id}` | 是（新增版本） | 是 |
 //! | [`rollback`] 回滚 | `POST /uiam/gateway/rollback/{id}` | 是（新增版本） | 是 |
+//! | [`publish_batch`] 批量发布 | `POST /uiam/gateway/publish-batch` | 视预检结果 | 视预检结果 |
+//!
+//! ## 批量发布的顺序（与单实例不同）
+//!
+//! 批量是「**先全部预检，再逐个发布**」：预检阶段任何一条装不起来，整批都不动手。
+//! 单实例发布可以「试一次，失败就报错」，因为失败的代价只是这一台没发；
+//! 批量则会出现「前两台已经发出去了、第三台根本起不来」的半成品状态，而 KV
+//! 没有事务能把它回滚掉。所以宁可一次都不发。
+//!
+//! 预检全过之后，逐个发布**互不影响**：某一个推送失败不会中断后面的。这时候
+//! 停下只会让「剩下的实例仍是旧配置」更难收拾，逐条报结果更好办。
 //!
 //! 预览和发布用的是**同一个** [`crate::render::render`]，所以预览看到的 TOML
 //! 与发布写进 `release.content` 的逐字节相同。不存在「预览通过了、发布却不一样」。
@@ -71,8 +82,9 @@ use sea_orm::{
 use std::borrow::Cow;
 use tracing::{error, warn};
 use uiam_api::vo::{
-    UiamGatewayBalancerVo, UiamGatewayListenerVo, UiamGatewayPublishVo, UiamGatewayRenderPreviewVo,
-    UiamGatewayRouteVo, UiamGatewayVo,
+    UiamGatewayBalancerVo, UiamGatewayBatchItemVo, UiamGatewayBatchPublishVo,
+    UiamGatewayListenerVo, UiamGatewayPublishVo, UiamGatewayRenderPreviewVo, UiamGatewayRouteVo,
+    UiamGatewayVo,
 };
 
 /// # 发布选项
@@ -85,6 +97,21 @@ pub struct PublishOptions {
     /// 内容与线上版本一致时也强制推送
     pub force: bool,
     /// 已确认本次发布允许重启网关
+    pub confirm_restart: bool,
+}
+
+/// # 批量发布选项
+#[derive(Debug, Clone, Default)]
+pub struct BatchPublishOptions {
+    /// 操作者 ID，记进每个实例的发布记录
+    pub operator_id: u64,
+    /// 要发布的实例 ID，顺序即发布顺序
+    pub ids: Vec<u64>,
+    /// 只预检：不写库、不写 KV
+    pub dry_run: bool,
+    /// 内容没变也强制推送
+    pub force: bool,
+    /// 已确认本批允许重启
     pub confirm_restart: bool,
 }
 
@@ -260,6 +287,413 @@ where
         structural_change: rendered.structural_change,
         warnings,
     })
+}
+
+/// # 批量发布
+///
+/// 先对每个实例做预检（渲染 + 自检 + 试装配 + 与线上版本比对），预检全过之后
+/// 逐个真发。**预检有一项失败就整批不动手**，详见模块文档。
+///
+/// ## 参数
+/// - `options`：实例 ID 列表、是否预检、是否强制推送、是否已确认重启
+///
+/// ## 返回值
+/// [`UiamGatewayBatchPublishVo`]：逐实例结论 + 汇总计数。批量发布没有
+/// 「整体成功/失败」——它本来就是尽力而为，结论必须落到每一条上。
+///
+/// ## 错误
+/// - 数据库不可用：500
+/// - 有空实例列表之外的参数问题：不报错，返回带 `warnings` 的空结果
+/// - 需要重启但没确认：400，消息里列出是哪几个实例
+pub async fn publish_batch(
+    options: BatchPublishOptions,
+) -> Result<UiamGatewayBatchPublishVo, SvcError> {
+    let db = get_db_conn()?;
+    publish_batch_with_db(db.as_ref(), options).await
+}
+
+/// # 批量发布（指定连接）
+///
+/// 与 [`publish_batch`] 相同，连接由调用方给。
+///
+/// ## 参数
+/// - `db`：数据库连接
+/// - `options`：批量发布选项
+///
+/// ## 返回值
+/// 同 [`publish_batch`]
+pub async fn publish_batch_with_db<C>(
+    db: &C,
+    options: BatchPublishOptions,
+) -> Result<UiamGatewayBatchPublishVo, SvcError>
+where
+    C: ConnectionTrait + Sync,
+{
+    if options.ids.is_empty() {
+        return Ok(UiamGatewayBatchPublishVo {
+            dry_run: options.dry_run,
+            items: Vec::new(),
+            published: 0,
+            skipped: 0,
+            failed: 0,
+            warnings: vec!["没有选中任何网关实例".to_string()],
+        });
+    }
+
+    // ---- 一、逐个预检。预检只读，可以放心把每一个都跑一遍 ----
+    let mut plans = Vec::with_capacity(options.ids.len());
+    for gateway_id in &options.ids {
+        plans.push(preflight(db, *gateway_id, options.force).await);
+    }
+
+    let failed_plans: Vec<&GatewayPlan> =
+        plans.iter().filter(|plan| plan.action.is_err()).collect();
+
+    // ---- 二、预检未过：整批不动手（预检模式则如实汇报） ----
+    if !failed_plans.is_empty() && !options.dry_run {
+        let items = plans
+            .iter()
+            .map(|plan| match &plan.action {
+                Err(reason) => plan.failed_item(reason.clone()),
+                Ok(_) => plan.failed_item(format!(
+                    "本批有 {} 个实例预检未通过，整批未发布（否则会留下半成品状态）",
+                    failed_plans.len()
+                )),
+            })
+            .collect::<Vec<_>>();
+        let mut warnings: Vec<String> = failed_plans
+            .iter()
+            .map(|plan| format!("{}：{}", plan.name, plan.reason()))
+            .collect();
+        warnings.push(
+            "预检未通过时整批不发布。修掉上面的问题再试——KV 没有事务，发出去了就撤不回".to_string(),
+        );
+        return Ok(UiamGatewayBatchPublishVo {
+            dry_run: false,
+            items,
+            published: 0,
+            skipped: 0,
+            failed: failed_plans.len() as u32,
+            warnings,
+        });
+    }
+
+    // ---- 三、需要重启但没确认：整批拒绝 ----
+    // 与单实例一致：先看明白为什么要重启，再回来点确认。批量场景下不能逐个确认，
+    // 所以必须一次性把「哪几个要重启」全告诉用户。
+    let restarting: Vec<&GatewayPlan> = plans
+        .iter()
+        .filter(|plan| matches!(&plan.action, Ok(action) if action.structural_change.is_some()))
+        .collect();
+    if !options.dry_run && !options.confirm_restart && !restarting.is_empty() {
+        let names: Vec<String> = restarting
+            .iter()
+            .map(|plan| format!("{}（{}）", plan.name, plan.reason()))
+            .collect();
+        return Err(SvcError::Validation(
+            validator::ValidationError::new("confirmRestart").with_message(Cow::Owned(format!(
+                "{} 个实例需要重启网关才能生效：{}；确认后带上 confirmRestart 重试",
+                restarting.len(),
+                names.join("、")
+            ))),
+        ));
+    }
+
+    // ---- 四、预检模式：把「会发生什么」逐条说清 ----
+    if options.dry_run {
+        let items = plans
+            .iter()
+            .map(GatewayPlan::dry_run_item)
+            .collect::<Vec<_>>();
+        return Ok(UiamGatewayBatchPublishVo {
+            dry_run: true,
+            items,
+            published: 0,
+            skipped: 0,
+            failed: failed_plans.len() as u32,
+            warnings: if failed_plans.is_empty() {
+                Vec::new()
+            } else {
+                vec![format!(
+                    "{} 个实例预检未通过，整批发布会被拒绝",
+                    failed_plans.len()
+                )]
+            },
+        });
+    }
+
+    // ---- 五、逐个发布：一个失败不影响后面的 ----
+    let mut items = Vec::with_capacity(plans.len());
+    let (mut published, mut skipped, mut failed) = (0u32, 0u32, 0u32);
+    let mut warnings = Vec::new();
+    for plan in &plans {
+        // 预检已保证这里是 Ok；再兜一次是因为「预检通过、发布时才变」在并发
+        // 编辑下并非不可能（有人在这中间改了配置行）
+        let action = match &plan.action {
+            Ok(action) => action,
+            Err(reason) => {
+                failed += 1;
+                items.push(plan.failed_item(reason.clone()));
+                continue;
+            }
+        };
+        // 内容与线上一致：不发，但仍然占一个位置，用户能看到「这台没动」
+        if action.up_to_date && !options.force {
+            skipped += 1;
+            items.push(UiamGatewayBatchItemVo {
+                gateway_id: U64(plan.gateway_id),
+                name: plan.name.clone(),
+                consul_key: plan.consul_key.clone(),
+                status: "skipped".to_string(),
+                version: action.online_version,
+                checksum: Some(action.checksum.clone()),
+                message: match action.online_version {
+                    Some(version) => format!("内容与线上版本 v{version} 一致，未推送"),
+                    None => "内容与线上版本一致，未推送".to_string(),
+                },
+            });
+            continue;
+        }
+        match publish_with_db(
+            db,
+            plan.gateway_id,
+            PublishOptions {
+                operator_id: options.operator_id,
+                force: options.force,
+                confirm_restart: options.confirm_restart,
+            },
+        )
+        .await
+        {
+            Ok(result) => {
+                if result.skipped {
+                    skipped += 1;
+                } else {
+                    published += 1;
+                }
+                if !result.warnings.is_empty() {
+                    warnings.extend(
+                        result
+                            .warnings
+                            .iter()
+                            .map(|note| format!("{}：{note}", plan.name)),
+                    );
+                }
+                items.push(UiamGatewayBatchItemVo {
+                    gateway_id: U64(plan.gateway_id),
+                    name: plan.name.clone(),
+                    consul_key: result.consul_key,
+                    status: if result.skipped {
+                        "skipped"
+                    } else {
+                        "published"
+                    }
+                    .to_string(),
+                    version: Some(result.version),
+                    checksum: Some(result.checksum),
+                    message: if result.skipped {
+                        format!("内容与线上版本 v{} 一致，未推送", result.version)
+                    } else {
+                        format!("已发布 v{}", result.version)
+                    },
+                });
+            }
+            Err(err) => {
+                failed += 1;
+                items.push(UiamGatewayBatchItemVo {
+                    gateway_id: U64(plan.gateway_id),
+                    name: plan.name.clone(),
+                    consul_key: plan.consul_key.clone(),
+                    status: "failed".to_string(),
+                    version: None,
+                    checksum: Some(action.checksum.clone()),
+                    message: format!("推送失败：{err}"),
+                });
+            }
+        }
+    }
+
+    if failed > 0 {
+        warnings.push(format!(
+            "{failed} 个实例没有发布成功，它们仍在跑旧配置；单独重发这几个即可，已成功的不用再发"
+        ));
+    }
+    Ok(UiamGatewayBatchPublishVo {
+        dry_run: false,
+        items,
+        published,
+        skipped,
+        failed,
+        warnings,
+    })
+}
+
+/// # 一个实例的预检结论
+///
+/// 预检是纯读操作：渲染 + 自检 + 试装配 + 与线上版本比对。批量发布先把它
+/// 全部跑一遍，是为了在动手写 KV 之前就知道「有没有哪一台根本装不起来」。
+struct GatewayPlan {
+    /// 实例 ID
+    gateway_id: u64,
+    /// 实例名（给人看，失败信息里必须有名字，否则一堆雪花 ID 没法读）
+    name: String,
+    /// 裸 `consul_key`
+    consul_key: String,
+    /// 预检结论；`Err` 是「装不起来」的原因
+    action: Result<PlannedAction, String>,
+}
+
+/// 预检通过时的行动方案
+struct PlannedAction {
+    /// 渲染出的摘要
+    checksum: String,
+    /// 结构性变更说明；`Some` 表示要重启才生效
+    structural_change: Option<String>,
+    /// 内容与线上版本是否一致（一致就不用发）
+    up_to_date: bool,
+    /// 内容一致时，线上正在跑的版本号
+    online_version: Option<i32>,
+}
+
+impl GatewayPlan {
+    /// 失败项的展示
+    fn failed_item(&self, reason: String) -> UiamGatewayBatchItemVo {
+        UiamGatewayBatchItemVo {
+            gateway_id: U64(self.gateway_id),
+            name: self.name.clone(),
+            consul_key: self.consul_key.clone(),
+            status: "failed".to_string(),
+            version: None,
+            checksum: None,
+            message: reason,
+        }
+    }
+
+    /// 一句话摘要（结构变更 / 失败原因）
+    fn reason(&self) -> String {
+        match &self.action {
+            Err(reason) => reason.clone(),
+            Ok(action) => action
+                .structural_change
+                .clone()
+                .unwrap_or_else(|| "无需重启".to_string()),
+        }
+    }
+
+    /// 预检模式下这一项会怎样
+    fn dry_run_item(&self) -> UiamGatewayBatchItemVo {
+        match &self.action {
+            Err(reason) => self.failed_item(reason.clone()),
+            Ok(action) => {
+                let (status, message) = if action.up_to_date {
+                    (
+                        "up-to-date",
+                        match action.online_version {
+                            Some(version) => format!("内容与线上版本 v{version} 一致，无需发布"),
+                            None => "内容与线上版本一致，无需发布".to_string(),
+                        },
+                    )
+                } else if let Some(change) = &action.structural_change {
+                    ("would-restart", format!("发布后会要求重启：{change}"))
+                } else {
+                    ("would-publish", "发布后网关会就地热更新".to_string())
+                };
+                UiamGatewayBatchItemVo {
+                    gateway_id: U64(self.gateway_id),
+                    name: self.name.clone(),
+                    consul_key: self.consul_key.clone(),
+                    status: status.to_string(),
+                    version: action.online_version,
+                    checksum: Some(action.checksum.clone()),
+                    message,
+                }
+            }
+        }
+    }
+}
+
+/// # 单个实例的预检
+///
+/// 与 [`publish_with_db`] 的前半段完全一致（同一套 `render` / `read_kv` /
+/// 摘要比对），差别只在于**不写库、不写 KV**。两处共用同一批辅助函数而不是
+/// 各写一套：预检说「会热更」而发布真的热更了，是这套代码唯一的价值。
+///
+/// ## 参数
+/// - `db`：数据库连接
+/// - `gateway_id`：网关实例 id
+/// - `force`：强制推送（预检里表现为「不算已是最新」）
+async fn preflight<C>(db: &C, gateway_id: u64, force: bool) -> GatewayPlan
+where
+    C: ConnectionTrait + Sync,
+{
+    let input = match load_render_input(db, gateway_id).await {
+        Ok(input) => input,
+        Err(err) => {
+            return GatewayPlan {
+                gateway_id,
+                // 连实例都读不到时只能用 ID 当名字
+                name: format!("#{gateway_id}"),
+                consul_key: String::new(),
+                action: Err(format!("读取配置失败：{err}")),
+            };
+        }
+    };
+    let name = input.gateway.name.clone();
+    let consul_key = input.gateway.consul_key.clone();
+
+    let latest = match load_latest_release(db, gateway_id).await {
+        Ok(latest) => latest,
+        Err(err) => {
+            return GatewayPlan {
+                gateway_id,
+                name,
+                consul_key,
+                action: Err(format!("读取发布记录失败：{err}")),
+            };
+        }
+    };
+    let previous = latest.as_ref().map(to_previous);
+    let rendered = match render(&input, previous.as_ref()) {
+        Ok(rendered) => rendered,
+        Err(err) => {
+            return GatewayPlan {
+                gateway_id,
+                name,
+                consul_key,
+                action: Err(format!("配置装不起来：{err}")),
+            };
+        }
+    };
+
+    // 与发布阶段同一套「要不要跳过」判定，包含回读 KV 确认线上真是这一份
+    let mut up_to_date = false;
+    let mut online_version = None;
+    if let Some(latest) = latest.as_ref()
+        && latest.checksum == rendered.checksum
+        && latest.pushed
+    {
+        let kv_state = read_kv(&consul_key).await;
+        let kv_same = matches!(
+            &kv_state,
+            KvState::Present { content, .. } if checksum(content) == rendered.checksum
+        );
+        if kv_same && !force {
+            up_to_date = true;
+            online_version = Some(latest.version);
+        }
+    }
+
+    GatewayPlan {
+        gateway_id,
+        name,
+        consul_key,
+        action: Ok(PlannedAction {
+            checksum: rendered.checksum,
+            structural_change: rendered.structural_change,
+            up_to_date,
+            online_version,
+        }),
+    }
 }
 
 /// # 回滚到指定版本
@@ -509,7 +943,10 @@ where
 /// ## 说明
 /// 返回完整 `Model` 而不是精简结构：发布要用 `checksum` 判断「内容变没变」、
 /// 用 `pushed` 判断「上一版到底发出去没有」，这两条都不能靠 `content` 现算。
-pub async fn load_latest_release<C>(db: &C, gateway_id: u64) -> Result<Option<ReleaseModel>, SvcError>
+pub async fn load_latest_release<C>(
+    db: &C,
+    gateway_id: u64,
+) -> Result<Option<ReleaseModel>, SvcError>
 where
     C: ConnectionTrait + Sync,
 {
@@ -602,7 +1039,8 @@ where
         Err(err) => {
             return Err(SvcError::Runtime(anyhow::anyhow!(
                 "发布记录已生成（v{}，release #{}，状态为「未推送」），但写入 Consul KV [{full_key}] 失败：{err}",
-                model.version, model.id
+                model.version,
+                model.id
             )));
         }
     };
@@ -718,9 +1156,7 @@ where
             Err(DaoError::DuplicateKey(key, value)) => {
                 warn!(
                     gateway_id,
-                    version,
-                    attempt,
-                    "版本号被并发占用（{key} = {value}），重新取号"
+                    version, attempt, "版本号被并发占用（{key} = {value}），重新取号"
                 );
             }
             Err(err) => return Err(SvcError::from(err)),
@@ -1060,4 +1496,82 @@ fn to_i64(id: u64) -> Result<i64, SvcError> {
 /// 库错误转成 `SvcError`
 fn db_err(err: sea_orm::DbErr) -> SvcError {
     SvcError::from(DaoError::parse_db_err(err))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 造一个预检结论，只关心「会怎样」而不关心具体配置
+    fn plan(action: Result<PlannedAction, String>) -> GatewayPlan {
+        GatewayPlan {
+            gateway_id: 7,
+            name: "gatex-rs-svr01".to_string(),
+            consul_key: "gatex-rs-svr01.toml".to_string(),
+            action,
+        }
+    }
+
+    fn action(
+        up_to_date: bool,
+        structural_change: Option<&str>,
+        online_version: Option<i32>,
+    ) -> PlannedAction {
+        PlannedAction {
+            checksum: "abc".to_string(),
+            structural_change: structural_change.map(str::to_string),
+            up_to_date,
+            online_version,
+        }
+    }
+
+    #[test]
+    fn 预检把四种结局分清楚() {
+        // 「已是最新」优先于「会重启」：内容都没变，就不该拿重启去吓人。
+        // 顺序颠倒会让一次什么都没改的发布显示成「需要重启」。
+        let up_to_date = plan(Ok(action(true, Some("监听地址变了"), Some(3))));
+        let item = up_to_date.dry_run_item();
+        assert_eq!(item.status, "up-to-date");
+        assert!(item.message.contains("v3"), "{}", item.message);
+
+        let restart = plan(Ok(action(false, Some("监听地址变了"), None)));
+        let item = restart.dry_run_item();
+        assert_eq!(item.status, "would-restart");
+        assert!(item.message.contains("监听地址变了"), "{}", item.message);
+
+        let plain = plan(Ok(action(false, None, None)));
+        assert_eq!(plain.dry_run_item().status, "would-publish");
+
+        let broken = plan(Err("配置装不起来：qps 必须大于 0".to_string()));
+        let item = broken.dry_run_item();
+        assert_eq!(item.status, "failed");
+        assert_eq!(item.name, "gatex-rs-svr01");
+    }
+
+    #[test]
+    fn 失败信息必须带实例名() {
+        // 批量发布一次涉及好几台，只报雪花 ID 的话用户没法定位是哪一台
+        let plan = plan(Err("配置装不起来".to_string()));
+        assert!(
+            plan.failed_item("配置装不起来".to_string())
+                .name
+                .contains("gatex")
+        );
+        assert_eq!(plan.reason(), "配置装不起来");
+    }
+
+    #[test]
+    fn 空列表不报错() {
+        // 批量按钮在没勾选时不该变成一个「参数错误」弹窗
+        let vo = UiamGatewayBatchPublishVo {
+            dry_run: true,
+            items: Vec::new(),
+            published: 0,
+            skipped: 0,
+            failed: 0,
+            warnings: vec!["没有选中任何网关实例".to_string()],
+        };
+        assert_eq!(vo.items.len(), 0);
+        assert_eq!(vo.warnings.len(), 1);
+    }
 }

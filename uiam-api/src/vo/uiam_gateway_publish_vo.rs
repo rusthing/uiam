@@ -65,3 +65,56 @@ pub struct UiamGatewayPublishVo {
     /// KV 现状与数据库不一致、以及「已推送但回填失败」。
     pub warnings: Vec<String>,
 }
+
+/// # 批量发布里单个实例的结论
+///
+/// `status` 是**机器可读**的枚举（前端按它上颜色），`message` 是给人看的一句话。
+/// 两者不重复：同一个 `status` 在不同原因下要说不同的话（「装不起来」的原因
+/// 有几十种），所以正文必须是独立字段。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UiamGatewayBatchItemVo {
+    /// 网关实例ID
+    pub gateway_id: U64,
+    /// 实例名（`uiam_gateway.name`），前端直接显示
+    pub name: String,
+    /// Consul key（裸 key，不含环境前缀）
+    pub consul_key: String,
+    /// 本次这个实例的结论
+    ///
+    /// - `published`：写进去了，产生新版本
+    /// - `skipped`：内容与线上一致，没动
+    /// - `would-publish`：预检结论——会发布
+    /// - `would-restart`：预检结论——有结构性变更，要确认后才发
+    /// - `up-to-date`：预检结论——内容已经是线上的那一份
+    /// - `failed`：预检或发布失败，看 `message`
+    pub status: String,
+    /// 新版本号；预检或跳过时为空
+    pub version: Option<i32>,
+    /// 内容摘要
+    pub checksum: Option<String>,
+    /// 一句话说明（失败原因 / 跳过原因 / 结构变更说明）
+    pub message: String,
+}
+
+/// # 批量发布结果
+///
+/// 逐实例结论 + 汇总计数。**没有整体成功/失败**：批量发布是「尽力而为」，
+/// 一个失败不影响其他实例（KV 无事务），所以结论必须落到每一条上，
+/// 由前端逐条展示，而不是给一个 boolean 让用户猜是哪台出了问题。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UiamGatewayBatchPublishVo {
+    /// 是否只是预检（没有写库、没有写 KV）
+    pub dry_run: bool,
+    /// 逐实例结论，顺序与请求里的 `ids` 一致
+    pub items: Vec<UiamGatewayBatchItemVo>,
+    /// 真发出去了几个（`status = published`）
+    pub published: u32,
+    /// 因内容一致被跳过几个
+    pub skipped: u32,
+    /// 失败几个
+    pub failed: u32,
+    /// 整批层面的告警（例如「预检有一项失败，整批未动手」）
+    pub warnings: Vec<String>,
+}

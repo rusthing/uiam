@@ -31,6 +31,7 @@ import type {
   GatewayImportPayload,
   GatewayImportResult,
   GatewayImportSource,
+  BatchPublishResult,
   GatewayPayload,
   GatewayReceipts,
   Listener,
@@ -187,6 +188,19 @@ export const api = {
      */
     receipts: (gatewayId: string) =>
       request<GatewayReceipts>('GET', `/uiam/gateway/receipts/${gatewayId}`),
+    /**
+     * 批量发布：先全预检，再逐个发。
+     *
+     * `dryRun: true` 只预检（不写库、不写 KV），给出「会热更 / 会重启 /
+     * 已是最新 / 装不起来」。预检有一项失败时整批都不动手——KV 没有事务，
+     * 发出去了就撤不回。
+     */
+    publishBatch: (opts: {
+      ids: string[]
+      dryRun: boolean
+      force: boolean
+      confirmRestart: boolean
+    }) => request<BatchPublishResult>('POST', '/uiam/gateway/publish-batch', opts),
   },
   importToml: {
     /**

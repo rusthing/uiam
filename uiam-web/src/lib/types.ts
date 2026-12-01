@@ -115,6 +115,36 @@ export interface PublishResult {
 }
 
 /**
+ * 批量发布里单个实例的结论。
+ *
+ * `status` 是机器可读的枚举，`message` 是给人看的一句话——同一状态在不同原因下
+ * 要说不同的话（「装不起来」有几十种原因），所以正文不能靠状态码拼。
+ *
+ * - published / skipped：真发布了 / 内容一致没动
+ * - would-publish / would-restart / up-to-date：预检结论
+ * - failed：预检或发布失败
+ */
+export interface BatchPublishItem {
+  gatewayId: string
+  name: string
+  consulKey: string
+  status: string
+  version: number | null
+  checksum: string | null
+  message: string
+}
+
+/** 批量发布结果：没有整体成功/失败，结论逐条给 */
+export interface BatchPublishResult {
+  dryRun: boolean
+  items: BatchPublishItem[]
+  published: number
+  skipped: number
+  failed: number
+  warnings: string[]
+}
+
+/**
  * 单个网关副本的生效情况。
  *
  * 由网关自己写进配置中心（`{consulKey}.applied/{instance}`），管理面只读——
