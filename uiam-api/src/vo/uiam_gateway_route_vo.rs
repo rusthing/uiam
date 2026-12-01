@@ -19,6 +19,10 @@ pub struct UiamGatewayRouteVo {
     pub log_json: Option<String>,
     /// 响应过滤器（JSON 文本）
     pub filters_json: Option<String>,
+    /// 上游超时覆盖（JSON 文本）；None = 用全局默认值
+    pub timeout_json: Option<String>,
+    /// 限流（JSON 文本）；None = 不限流
+    pub limit_json: Option<String>,
     /// 是否要求认证；None = 随实例默认
     pub auth: Option<bool>,
     /// 启用

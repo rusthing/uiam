@@ -382,7 +382,14 @@ function RouteNode({
   first: boolean
   last: boolean
 }) {
-  const flags = routeFlags(route.toJson, route.logJson, route.filtersJson, route.auth)
+  const flags = routeFlags(
+    route.toJson,
+    route.logJson,
+    route.filtersJson,
+    route.auth,
+    route.timeoutJson,
+    route.limitJson,
+  )
   const ignored = unknownUriKeys(route.toJson)
   return (
     <Card

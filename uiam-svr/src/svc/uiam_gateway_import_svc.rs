@@ -388,6 +388,8 @@ where
                     to_json: Set(route.to_json.clone()),
                     log_json: Set(route.log_json.clone()),
                     filters_json: Set(route.filters_json.clone()),
+                    timeout_json: Set(route.timeout_json.clone()),
+                    limit_json: Set(route.limit_json.clone()),
                     auth: Set(route.auth),
                     enabled: Set(true),
                     creater_id: Set(operator_id_i64),

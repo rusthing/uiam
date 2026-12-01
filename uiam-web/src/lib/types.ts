@@ -58,6 +58,10 @@ export interface Route extends Audit {
   logJson?: string | null
   /** 响应过滤器（JSON 文本）：redirect / html-base / html-replace / login-sign */
   filtersJson?: string | null
+  /** 上游超时覆盖（JSON 文本）：connect / total-connect / read / write / idle，空 = 全用全局默认 */
+  timeoutJson?: string | null
+  /** 限流（JSON 文本）：qps / burst / per-user，空 = 不限流；桶在网关进程内，是每副本限流 */
+  limitJson?: string | null
   /** 认证：true = 要令牌，false = 显式不认证，null = 随实例默认 */
   auth: boolean | null
   enabled: boolean
@@ -152,6 +156,8 @@ export interface RoutePayload {
   toJson: string
   logJson?: string | null
   filtersJson?: string | null
+  timeoutJson?: string | null
+  limitJson?: string | null
   auth: boolean | null
   enabled: boolean
 }

@@ -311,6 +311,165 @@ export function LogEditor({
   )
 }
 
+/** 路由级超时的五个可覆盖项：键名与 gatex `RouteTimeoutConfig` 一致（kebab-case）。 */
+const TIMEOUT_FIELDS = [
+  { key: 'connect', label: '建连 connect', hint: 'TCP 握手，如 2s' },
+  { key: 'total-connect', label: '建连总超时 total-connect', hint: '含 DNS 解析，如 3s' },
+  {
+    key: 'read',
+    label: '读超时 read',
+    hint: '首字节等待与两次数据之间的间隔，不是整个响应时长；WebSocket 不生效',
+  },
+  { key: 'write', label: '写超时 write', hint: '如 10s' },
+  { key: 'idle', label: '空闲回收 idle', hint: '连接池里的空闲连接，如 60s' },
+] as const
+
+/**
+ * 路由级上游超时：五项各自可留空，**留空即继承全局默认值**。
+ *
+ * 慢接口（导出、报表、长轮询）与普通 API 不该共用一套超时：全局定得宽松，
+ * 僵死的上游会把连接池占满；定得紧，慢接口永远失败。所以这里刻意不做
+ * 「全部填满才算配好」的校验——只覆盖需要改的那一项才是常态。
+ */
+export function TimeoutEditor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const d = useMemo(() => asDict(parseJson(value)) ?? {}, [value])
+  const setDuration = (key: string, text: string) =>
+    onChange(
+      patchJson(value || '{}', (obj) => {
+        setIf(obj, key, text.trim())
+        return obj
+      }),
+    )
+  const configured = TIMEOUT_FIELDS.filter((f) => str(d[f.key])).length
+
+  return (
+    <div className="df-graph-editor">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {TIMEOUT_FIELDS.map((f) => (
+          <Field key={f.key} label={f.label} hint={f.hint}>
+            <input
+              className="input"
+              value={str(d[f.key])}
+              onChange={(e) => setDuration(f.key, e.target.value)}
+              placeholder="留空 = 用全局默认值"
+            />
+          </Field>
+        ))}
+      </div>
+      <p className="df-hint">
+        {configured === 0
+          ? '五项都留空，这条路由全部继承全局默认超时。'
+          : `已覆盖 ${configured} 项，其余继承全局默认值。单位可写 500ms / 2s / 1m。`}
+      </p>
+      <RawJson
+        label="上游超时"
+        value={value}
+        onChange={onChange}
+        rows={3}
+        placeholder='{"read":"60s"}'
+        templates={[
+          { label: '慢接口（读 60s）', json: '{"read":"60s"}' },
+          { label: '快速失败', json: '{"connect":"1s","read":"5s"}' },
+        ]}
+      />
+    </div>
+  )
+}
+
+/**
+ * 路由级限流（令牌桶）。
+ *
+ * 桶状态在网关进程内，所以是**每副本**限流：三个副本各放行 `qps`，合计约
+ * `3 × qps`。要全局精确额度得走 Redis，代价是每请求一次网络往返——先给每条
+ * 路由一个兜底阈值，防止单客户端或单接口把整个网关拖垮，这就够了。
+ */
+export function LimitEditor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const d = useMemo(() => asDict(parseJson(value)) ?? {}, [value])
+  const enabled = Object.keys(d).length > 0
+  const qps = str(d.qps)
+  const burst = str(d.burst)
+  const perUser = bool(d['per-user'])
+
+  const patch = (fn: (obj: Dict) => void) =>
+    onChange(
+      patchJson(value || '{}', (obj) => {
+        fn(obj)
+        return obj
+      }),
+    )
+
+  const toggle = (on: boolean) =>
+    onChange(on ? prettyJson(JSON.stringify({ qps: 100 })) : '')
+
+  return (
+    <div className="df-graph-editor">
+      <label className="df-inline-check">
+        <input type="checkbox" checked={enabled} onChange={(e) => toggle(e.target.checked)} />
+        启用限流
+      </label>
+      {enabled && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="每秒放行 qps" hint="必须大于 0；配 0 网关会拒绝装配">
+            <input
+              className="input"
+              inputMode="numeric"
+              value={qps}
+              onChange={(e) =>
+                patch((obj) => {
+                  const n = Number(e.target.value.trim())
+                  if (e.target.value.trim() && Number.isFinite(n)) obj.qps = n
+                  else delete obj.qps
+                })
+              }
+            />
+          </Field>
+          <Field label="桶容量 burst" hint="允许的瞬时突发，留空等于 qps">
+            <input
+              className="input"
+              inputMode="numeric"
+              value={burst}
+              onChange={(e) =>
+                patch((obj) => {
+                  const n = Number(e.target.value.trim())
+                  if (e.target.value.trim() && Number.isFinite(n)) obj.burst = n
+                  else delete obj.burst
+                })
+              }
+            />
+          </Field>
+          <Field label="按用户限流 per-user" hint="要求路由已开启认证，否则共用一个匿名桶">
+            <label className="df-inline-check">
+              <input
+                type="checkbox"
+                checked={perUser}
+                onChange={(e) =>
+                  patch((obj) => {
+                    if (e.target.checked) obj['per-user'] = true
+                    else delete obj['per-user']
+                  })
+                }
+              />
+              每个用户各自 qps
+            </label>
+          </Field>
+        </div>
+      )}
+      {!enabled && <p className="df-hint">未限流。这条路由按上游能力接全量流量。</p>}
+      <RawJson
+        label="限流"
+        value={value}
+        onChange={onChange}
+        rows={3}
+        placeholder='{"qps":50,"burst":100}'
+        templates={[
+          { label: '接口兜底 50 qps', json: '{"qps":50,"burst":100}' },
+          { label: '按用户 10 qps', json: '{"qps":10,"per-user":true}' },
+        ]}
+      />
+    </div>
+  )
+}
+
 /** 响应过滤器：列出已启用的过滤器，逐个给常用字段，复杂的走原生 JSON。 */
 export function FiltersEditor({
   value,

@@ -18,8 +18,8 @@
 use crate::render::RenderError;
 use gatex_svr::config::{
     AuthConfig, BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig, ResponseFilterConfig,
-    RouteConfig, StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig,
-    UpstreamErrorConfig,
+    RouteConfig, RouteLimitConfig, RouteTimeoutConfig, StaticConfig, TcpListenerConfig, TcpRouteConfig,
+    TcpRouteMatcherConfig, UpstreamErrorConfig,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -188,6 +188,20 @@ impl RenderInput {
                             // 只有「要求认证」才写 `auth = true`：默认不认证，
                             // 所以 false 整行不写，渲染出来的配置里只会看到受保护的路由。
                             auth: route.auth,
+                            // 超时与限流：库里为 null 就不写，让 gatex 用全局默认值。
+                            // 写死默认值等于把 gatex 的默认值冻结在管理面里。
+                            timeout: parse_opt_json::<RouteTimeoutConfig>(
+                                &route.timeout_json,
+                                "route",
+                                route.id.0,
+                                "timeout_json",
+                            )?,
+                            limit: parse_opt_json::<RouteLimitConfig>(
+                                &route.limit_json,
+                                "route",
+                                route.id.0,
+                                "limit_json",
+                            )?,
                         });
                     }
                     http_listeners.push(ListenerConfig {

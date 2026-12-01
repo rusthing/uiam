@@ -228,12 +228,17 @@ export function routeFlags(
   logJson?: string | null,
   filtersJson?: string | null,
   auth?: boolean | null,
+  timeoutJson?: string | null,
+  limitJson?: string | null,
 ): string[] {
   const t = toShape(toJson)
   const flags: string[] = []
   // 认证是安全属性，不是「转发形状」，哪怕 to 写坏了也要先报出来
   if (auth === true) flags.push('需认证')
   else if (auth === false) flags.push('免认证')
+  // 限流是「这条路由被单独管住了」，跟 to 的形状无关，同样提前报
+  const qps = limitQps(limitJson)
+  if (qps !== null) flags.push(`限流 ${qps} qps`)
   if (!t.type) return flags
   switch (t.uriType) {
     case 'StripPrefix':
@@ -264,7 +269,26 @@ export function routeFlags(
       flags.push('响应过滤器')
     }
   }
+  if (timeoutJson && timeoutJson.trim() && timeoutJson.trim() !== '{}') flags.push('自定义超时')
   return flags
+}
+
+/**
+ * 从限流 JSON 里取出 qps，取不到就是没限流。
+ *
+ * 卡片上要显示具体数字而不是「已限流」：`50 qps` 和 `5000 qps` 是两件完全不同的事，
+ * 一个要报警，一个只是兜底。写坏了（不是 JSON / 没有 qps）一律当作没限流 ——
+ * 渲染阶段会把这条发布拦下来，卡片不必重复报同一个错。
+ */
+export function limitQps(limitJson?: string | null): number | null {
+  const raw = limitJson?.trim()
+  if (!raw || raw === '{}') return null
+  try {
+    const parsed = JSON.parse(raw)
+    return typeof parsed?.qps === 'number' ? parsed.qps : null
+  } catch {
+    return null
+  }
 }
 
 /**

@@ -16,6 +16,10 @@ pub struct Model {
     pub to_json: String,
     pub log_json: Option<String>,
     pub filters_json: Option<String>,
+    /// 上游超时覆盖（`RouteTimeoutConfig` 的 JSON），空 = 全部用全局默认值
+    pub timeout_json: Option<String>,
+    /// 限流（`RouteLimitConfig` 的 JSON），空 = 不限流
+    pub limit_json: Option<String>,
     pub auth: Option<bool>,
     pub enabled: bool,
     pub creater_id: i64,

@@ -35,6 +35,10 @@ export function asRoutePayload(r: Route): RoutePayload {
     toJson: r.toJson,
     logJson: r.logJson ?? null,
     filtersJson: r.filtersJson ?? null,
+    // 超时与限流不在路由表单的「基础」页里常改，但 PUT 是全量：
+    // 漏带就等于把库里手写好的配置清空，所以铺底时一定要带上。
+    timeoutJson: r.timeoutJson ?? null,
+    limitJson: r.limitJson ?? null,
     auth: r.auth,
     enabled: r.enabled,
   }

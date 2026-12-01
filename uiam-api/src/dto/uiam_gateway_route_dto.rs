@@ -38,6 +38,18 @@ pub struct UiamGatewayRouteDto {
     /// 响应过滤器（JSON 文本）
     /// 对应 ResponseFilterConfig，为空时不过滤
     pub filters_json: Option<String>,
+    /// 上游超时覆盖（JSON 文本）
+    ///
+    /// 对应 gatex 的 `RouteTimeoutConfig`（`connect` / `total-connect` /
+    /// `read` / `write` / `idle`，单位毫秒或 `1s` 这类时长串），空 =
+    /// 五项全部用全局默认值。慢接口与普通 API 不该共用一套超时。
+    pub timeout_json: Option<String>,
+    /// 限流（JSON 文本）
+    ///
+    /// 对应 gatex 的 `RouteLimitConfig`（`qps` / `burst` / `per-user`），空 =
+    /// 不限流。桶状态在网关进程内，所以是**每副本**近似限流：三副本合计约
+    /// `3 × qps`。`per-user` 要求路由已开启认证，否则所有请求共用匿名桶。
+    pub limit_json: Option<String>,
     /// 跳过认证
     ///
     /// 对应 gatex 路由的 `auth`，三态：

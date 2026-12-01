@@ -5,7 +5,7 @@
  * 永远追不上。所以「图形化」做成快捷方式而非替代品——常用字段点选即填，
  * 每一项都保留折叠的原生 JSON 逃生口，图形面板只覆盖自己管理的键、不动未知字段。
  *
- * 弹框里的内容按四个 tab 分组：基础 / 匹配 / 转发 / 高级（日志+过滤器），
+ * 弹框里的内容按四个 tab 分组：基础 / 匹配 / 转发 / 高级（日志+过滤器+超时+限流），
  * 避免一屏堆满四个 JSON 编辑区。校验摘要点哪条就跳到对应 tab，
  * 保存按钮固定在弹框底部，不随内容滚动。
  */
@@ -26,8 +26,10 @@ import {
 } from './ui'
 import {
   FiltersEditor,
+  LimitEditor,
   LogEditor,
   MatcherEditor,
+  TimeoutEditor,
   ToEditor,
 } from './RouteConfigEditors'
 
@@ -60,6 +62,8 @@ const FIELD_TAB: Record<string, TabKey> = {
   to: 'to',
   log: 'advanced',
   filters: 'advanced',
+  timeout: 'advanced',
+  limit: 'advanced',
 }
 
 interface FormState {
@@ -69,7 +73,20 @@ interface FormState {
   toJson: string
   logJson: string
   filtersJson: string
+  timeoutJson: string
+  limitJson: string
   auth: boolean | null
+}
+
+/**
+ * 空串、`{}`、`null` 都算「没配」。
+ *
+ * 渲染层会把 `Some(全空的超时)` 写成一个空段，读回来虽然等价，但发布出去的
+ * TOML 里白多一行，diff 和摘要都会变——所以在这里就归一成 null。
+ */
+function jsonOrNull(text: string): string | null {
+  const raw = text.trim()
+  return raw === '' || raw === '{}' || raw === 'null' ? null : raw
 }
 
 function defaultForm(listenerId: string): FormState {
@@ -80,6 +97,8 @@ function defaultForm(listenerId: string): FormState {
     toJson: '{"type":"LoadBalancer","name":"","preserve-host":true}',
     logJson: '',
     filtersJson: '',
+    timeoutJson: '',
+    limitJson: '',
     auth: null,
   }
 }
@@ -122,6 +141,8 @@ export function RouteForm({
           toJson: route.toJson,
           logJson: route.logJson ?? '',
           filtersJson: route.filtersJson ?? '',
+          timeoutJson: route.timeoutJson ?? '',
+          limitJson: route.limitJson ?? '',
           auth: route.auth,
         }
       : defaultForm(presetListenerId ?? listeners[0]?.id ?? '')
@@ -143,6 +164,8 @@ export function RouteForm({
     { key: 'to', label: '转发目标', value: form.toJson },
     { key: 'log', label: '日志配置', value: form.logJson },
     { key: 'filters', label: '响应过滤器', value: form.filtersJson },
+    { key: 'timeout', label: '上游超时', value: form.timeoutJson },
+    { key: 'limit', label: '限流', value: form.limitJson },
   ] as const
   const jsonIssues: FormIssue[] = jsonFields
     .filter((f) => f.value.trim() && !isValidJson(f.value))
@@ -181,6 +204,8 @@ export function RouteForm({
           toJson: form.toJson,
           logJson: form.logJson.trim() || null,
           filtersJson: form.filtersJson.trim() || null,
+          timeoutJson: jsonOrNull(form.timeoutJson),
+          limitJson: jsonOrNull(form.limitJson),
           auth: form.auth,
         }
       : {
@@ -190,6 +215,8 @@ export function RouteForm({
           toJson: form.toJson,
           logJson: form.logJson.trim() || null,
           filtersJson: form.filtersJson.trim() || null,
+          timeoutJson: jsonOrNull(form.timeoutJson),
+          limitJson: jsonOrNull(form.limitJson),
           auth: form.auth,
           enabled: true,
         }
@@ -347,6 +374,22 @@ export function RouteForm({
               onChange={(v) => set('filtersJson', v)}
               templates={FILTER_TEMPLATES}
             />
+          </section>
+          <section className="df-sec">
+            <h3 className="df-sec-t">上游超时（可选）</h3>
+            <p className="df-sec-d">
+              只覆盖需要改的那一项，其余继承全局默认值。慢接口（导出、报表、长轮询）单独放宽，
+              别为了它把全局超时调松——那会让僵死的上游把连接池占满。
+            </p>
+            <TimeoutEditor value={form.timeoutJson} onChange={(v) => set('timeoutJson', v)} />
+          </section>
+          <section className="df-sec">
+            <h3 className="df-sec-t">限流（可选）</h3>
+            <p className="df-sec-d">
+              令牌桶在网关进程内，所以是每副本限流：三个副本各放行 qps，合计约 3 × qps。
+              被拦的请求拿到 429 和 Retry-After。
+            </p>
+            <LimitEditor value={form.limitJson} onChange={(v) => set('limitJson', v)} />
           </section>
         </div>
       )}

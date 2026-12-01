@@ -262,6 +262,8 @@ mod tests {
                 to_json: r#"{"type":"LoadBalancer","name":"adm-lb"}"#.to_string(),
                 log_json: None,
                 filters_json: None,
+                timeout_json: None,
+                limit_json: None,
                 auth: None,
                 enabled: true,
                 creater_id: 1u64.into(),
@@ -327,6 +329,74 @@ mod tests {
             "默认形态下不该出现 auth 配置：{}",
             rendered.toml
         );
+    }
+
+    #[test]
+    fn 逐路由超时与限流能渲染并自检() {
+        // 这两项是从 KV 里手写配置「转正」的：以前只能直接改 KV，管理面一发布就被抹掉。
+        // 现在要求「库里存 JSON → 渲染成 TOML → gatex 自己读得回来」整条链通。
+        let mut input = sample_input();
+        input.routes[0].timeout_json =
+            Some(r#"{"connect":"2s","read":"60s","total-connect":"3s"}"#.to_string());
+        input.routes[0].limit_json = Some(r#"{"qps":50,"burst":100,"per-user":true}"#.to_string());
+        // per-user 要求路由已认证，否则所有请求共用一个匿名桶
+        input.routes[0].auth = Some(true);
+        let rendered = render(&input, None).expect("超时与限流必须能被 gatex 自检接受");
+
+        assert!(
+            rendered.toml.contains("[listeners.routes.timeout]"),
+            "应该渲染出路由级超时段：{}",
+            rendered.toml
+        );
+        // `Duration` 的序列化会把 60s 归一成 `1m`，所以只断言「写进去了」，
+        // 数值正确性看下面读回来的 `AppConfig`。
+        assert!(rendered.toml.contains("read = "), "{}", rendered.toml);
+        assert!(
+            rendered.toml.contains("[listeners.routes.limit]"),
+            "应该渲染出路由级限流段：{}",
+            rendered.toml
+        );
+        assert!(
+            rendered.toml.contains("per-user = true"),
+            "{}",
+            rendered.toml
+        );
+
+        // 反向断言：读回来的 `AppConfig` 里这两项确实有值，不是渲染完就丢
+        let route = &rendered.app_config.listeners[0].routes[0];
+        assert_eq!(
+            route.timeout.as_ref().and_then(|timeout| timeout.read),
+            Some(std::time::Duration::from_secs(60))
+        );
+        assert_eq!(route.limit.as_ref().map(|limit| limit.qps), Some(50));
+    }
+
+    #[test]
+    fn 没配超时与限流时一个字都不写() {
+        // 写死默认值等于把 gatex 的默认值冻结在管理面里，上游改了这边不会跟。
+        // 断言只针对**路由段**：负载均衡器的健康检查本来就有自己的 `timeout`。
+        let input = sample_input();
+        let rendered = render(&input, None).expect("应当渲染成功");
+        assert!(
+            !rendered.toml.contains("[listeners.routes.timeout]"),
+            "没配超时不该渲染出路由级超时段：{}",
+            rendered.toml
+        );
+        assert!(
+            !rendered.toml.contains("[listeners.routes.limit]"),
+            "没配限流不该渲染出路由级限流段：{}",
+            rendered.toml
+        );
+    }
+
+    #[test]
+    fn 限流配成_0_在发布前就被拒() {
+        // qps = 0 在网关侧是装配期错误（不是「静默关闭限流」）。管理面必须
+        // 在发布前就拦住，否则用户点了发布只看到网关起不来。
+        let mut input = sample_input();
+        input.routes[0].limit_json = Some(r#"{"qps":0}"#.to_string());
+        let error = render(&input, None).expect_err("qps = 0 不能发布");
+        assert!(error.to_string().contains("qps"), "错误要指到 qps：{error}");
     }
 
     #[test]

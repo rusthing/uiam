@@ -113,6 +113,10 @@ pub struct PlannedRoute {
     pub log_json: Option<String>,
     /// 响应过滤器（JSON）；没配就留空
     pub filters_json: Option<String>,
+    /// 上游超时覆盖（JSON）；没配就留空，等于全部用全局默认值
+    pub timeout_json: Option<String>,
+    /// 限流（JSON）；没配就留空，等于不限流
+    pub limit_json: Option<String>,
     /// 是否要求认证（对应 gatex 路由的 `auth`）；None = TOML 里没写，随实例默认
     pub auth: Option<bool>,
 }
@@ -171,6 +175,8 @@ impl ImportPlan {
                     to_json: route.to_json.clone(),
                     log_json: route.log_json.clone(),
                     filters_json: route.filters_json.clone(),
+                    timeout_json: route.timeout_json.clone(),
+                    limit_json: route.limit_json.clone(),
                     auth: route.auth,
                     enabled: true,
                     creater_id: 0u64.into(),
@@ -595,6 +601,10 @@ fn plan_http_routes(routes: &[RouteConfig]) -> Result<Vec<PlannedRoute>, RenderE
             to_json: to_json(&route.to)?,
             log_json: Some(to_json(&route.log)?),
             filters_json: route.filters.as_ref().map(to_json).transpose()?,
+            // 超时与限流：TOML 里没写就留空，导入后库里也是 null——
+            // 「没配」和「配成默认值」必须是两种状态，否则上游改默认值这边不会跟。
+            timeout_json: route.timeout.as_ref().map(to_json).transpose()?,
+            limit_json: route.limit.as_ref().map(to_json).transpose()?,
             auth: route.auth,
         });
     }
@@ -616,6 +626,9 @@ fn plan_tcp_routes(routes: &[TcpRouteConfig]) -> Result<Vec<PlannedRoute>, Rende
             to_json: to_json(&route.to)?,
             log_json: None,
             filters_json: None,
+            // TCP 路由的 `timeout` / `limit` 是 HTTP 概念，TCP 监听器上不生效
+            timeout_json: None,
+            limit_json: None,
             // TCP 层没有 HTTP 头也没有令牌，认证是 HTTP 路由的概念
             auth: None,
         });

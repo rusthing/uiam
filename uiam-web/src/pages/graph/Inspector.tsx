@@ -14,6 +14,7 @@ import {
   describeMatcher,
   describeTo,
   listenerTlsCount,
+  limitQps,
   prettyJson,
   referencedBalancer,
   relativeTime,
@@ -184,7 +185,15 @@ export function Inspector({
     const lb = lbName ? balancers.find((b) => b.name === lbName) : undefined
     const to = toShape(route.toJson)
     const ignoredUri = unknownUriKeys(route.toJson)
-    const flags = routeFlags(route.toJson, route.logJson, route.filtersJson, route.auth)
+    const qps = limitQps(route.limitJson)
+    const flags = routeFlags(
+      route.toJson,
+      route.logJson,
+      route.filtersJson,
+      route.auth,
+      route.timeoutJson,
+      route.limitJson,
+    )
     return (
       <aside className="inspector">
         <header className="ins-head">
@@ -255,15 +264,25 @@ export function Inspector({
           </Row>
           <Row label="日志">{route.logJson ? '单独配置' : '默认'}</Row>
           <Row label="过滤器">{route.filtersJson ? '已配置' : '无'}</Row>
+          <Row label="超时">
+            {route.timeoutJson && route.timeoutJson.trim() && route.timeoutJson.trim() !== '{}'
+              ? '部分覆盖全局'
+              : '全局默认'}
+          </Row>
+          <Row label="限流">
+            {qps !== null ? `${qps} qps` : '无'}
+          </Row>
           <Row label="更新">{relativeTime(route.updateMs)}</Row>
         </section>
 
         <details className="ins-raw">
-          <summary>原始 JSON（matcher / to / log / filters）</summary>
+          <summary>原始 JSON（matcher / to / log / filters / timeout / limit）</summary>
           <div className="ins-code">matcher = {prettyJson(route.matcherJson)}</div>
           <div className="ins-code">to = {prettyJson(route.toJson)}</div>
           <div className="ins-code">log = {prettyJson(route.logJson) || '（未配置）'}</div>
           <div className="ins-code">filters = {prettyJson(route.filtersJson) || '（未配置）'}</div>
+          <div className="ins-code">timeout = {prettyJson(route.timeoutJson) || '（全局默认）'}</div>
+          <div className="ins-code">limit = {prettyJson(route.limitJson) || '（不限流）'}</div>
         </details>
       </aside>
     )
