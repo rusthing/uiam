@@ -15,6 +15,7 @@ import type { GatewayImportSource, PublishResult, RenderPreview } from '../lib/t
 import { api } from '../lib/api'
 import { formatTime, shortChecksum } from '../lib/format'
 import { CodeView } from './CodeView'
+import { ReceiptsPanel } from './Receipts'
 import { Badge, Drawer, Modal, Spinner } from './ui'
 import { IconAlert, IconCheck, IconInfo } from './icons'
 
@@ -399,11 +400,14 @@ export function ResultDialog({
   onClose,
   title,
   result,
+  gatewayId,
 }: {
   open: boolean
   onClose: () => void
   title: string
   result?: PublishResult | null
+  /** 有值时展示「生效情况」面板：发布只代表 KV 写成功，这里才回答生没生效 */
+  gatewayId?: string
 }) {
   if (!result) return null
   return (
@@ -447,12 +451,15 @@ export function ResultDialog({
 
         {result.warnings.length > 0 && <WarningList warnings={result.warnings} />}
 
+        {gatewayId && (
+          <ReceiptsPanel gatewayId={gatewayId} refreshKey={`${result.releaseId}-${result.version}`} />
+        )}
+
         <div className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-ink-mute">
           <IconInfo size={13} className="mt-[2px] shrink-0" />
           <p className="min-w-0">
-            写入 KV 只代表 Consul 收下了。网关什么时候读到、要不要重启，由它自己的配置监听
-            与 <span className="mono">structuralChange</span> 决定——可以在网关的{' '}
-            <span className="mono">/health</span> 里看 <span className="mono">config-state</span>。
+            写入 KV 只代表 Consul 收下了。真正生效与否看上面的「生效情况」——那是各副本
+            自己写回的回执，比任何推测都准。
           </p>
         </div>
       </div>

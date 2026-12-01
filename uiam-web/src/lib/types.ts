@@ -114,6 +114,41 @@ export interface PublishResult {
   warnings: string[]
 }
 
+/**
+ * 单个网关副本的生效情况。
+ *
+ * 由网关自己写进配置中心（`{consulKey}.applied/{instance}`），管理面只读——
+ * 发布接口只能保证 KV 写成功，真正生效与否只有各副本自己知道。
+ */
+export interface GatewayReceipt {
+  instance: string
+  version: string
+  checksum: string | null
+  loadedChecksum: string | null
+  appliedAtMs: number
+  reportedAtMs: number
+  /** 回执年龄（毫秒），服务端算好，避免两边时钟不一致时前端减出负数 */
+  ageMs: number
+  pending: boolean
+  configState: string
+  configStateReason: string | null
+  /** applied / pending / load-failed / mismatched / stale */
+  status: string
+  /** 一句话中文解释，直接显示 */
+  detail: string
+}
+
+/** 一个实例整体的生效情况；summary 为 all / partial / none */
+export interface GatewayReceipts {
+  gatewayId: string
+  consulKey: string
+  releaseVersion: number | null
+  releaseChecksum: string | null
+  summary: string
+  instances: GatewayReceipt[]
+  warnings: string[]
+}
+
 /** 监听地址：`{ addr, tls? }`，tls 里是证书路径（私钥不进库） */
 export interface ListenerAddr {
   addr: string

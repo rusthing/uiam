@@ -529,6 +529,7 @@ export function GatewayApp() {
       />
 
       <ResultDialog
+        gatewayId={gatewayId ?? undefined}
         open={Boolean(result)}
         onClose={() => setResult(null)}
         title={result?.title ?? ''}

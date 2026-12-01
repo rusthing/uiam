@@ -12,8 +12,9 @@
 //! 2. **HTTP 2xx 但响应体是 `false`**：带 `cas` 比较失败时就是这样，状态码 200
 //! 3. **请求根本没到**：超时、连接被拒 —— `reqwest` 直接报错
 //!
-//! 框架里的 `ConfigCenterClient::set_config` 只看第 3 种，第 1、2 种一律当成功。
-//! 发布链路不能这么含糊，所以这里逐条判。
+//! 框架里的 `ConfigCenterClient::set_config` 原本只看第 3 种（v1.19.0 已补上
+//! 状态码与响应体判定，但那是给「服务写自己的配置」用的通用实现，改动要走框架
+//! 发版）。发布链路不能等别人，所以这里仍然逐条判、逐条报。
 
 use crate::config::ConsulKvConfig;
 use crate::kv::KvError;
@@ -52,10 +53,27 @@ pub struct KvRead {
 /// Consul 的字段是 `PascalCase`，且 `Value` 是 base64——它不假设值一定是文本。
 #[derive(Deserialize)]
 struct KvEntry {
+    /// 完整 key（前缀查找时靠它区分是哪一条）
+    #[serde(rename = "Key", default)]
+    key: String,
     #[serde(rename = "Value")]
     value: Option<String>,
     #[serde(rename = "ModifyIndex")]
     modify_index: u64,
+}
+
+/// # 前缀查找命中的一条
+///
+/// `key` 是**完整** key（含环境前缀），调用方要自己剥掉前缀才能对上库里的
+/// `consul_key`——回执是按 `{consul_key}.applied/{instance}` 挂的。
+#[derive(Debug, Clone)]
+pub struct KvItem {
+    /// 完整 key
+    pub key: String,
+    /// 值（UTF-8 文本）
+    pub content: String,
+    /// Consul 的 `ModifyIndex`
+    pub modify_index: u64,
 }
 
 /// # Consul KV 客户端
@@ -149,10 +167,14 @@ impl ConsulKv {
     /// `/`。挡掉空白和 URL 保留字符，剩下的都能原样放进路径。
     fn check_key(key: &str) -> Result<(), KvError> {
         let ok = !key.is_empty()
-            && key.chars().all(|ch| {
-                ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/')
-            });
-        if ok { Ok(()) } else { Err(KvError::BadKey(key.to_string())) }
+            && key
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/'));
+        if ok {
+            Ok(())
+        } else {
+            Err(KvError::BadKey(key.to_string()))
+        }
     }
 
     /// # 写入一个 key
@@ -286,6 +308,81 @@ impl ConsulKv {
             content,
             modify_index: entry.modify_index,
         }))
+    }
+
+    /// # 按前缀列出一批 key
+    ///
+    /// 回执是 `{consul_key}.applied/{instance}` 这种「一前缀多子键」的形状：
+    /// 每个副本一条，共用一个 key 的话最后写的那条会把别的副本覆盖掉。
+    /// 所以读回执必须按前缀递归（Consul 的 `?recurse=true`）。
+    ///
+    /// ## 参数
+    /// - `prefix`：**裸前缀**（不含环境前缀；由客户端补），如 `gatex-rs-svr01.toml.applied`
+    ///
+    /// ## 返回值
+    /// 命中的条目（按 key 排序，结果稳定）；一条都没有时是空 `Vec` 而不是错误
+    ///
+    /// ## 错误
+    /// - key 非法 → [`KvError::BadKey`]
+    /// - 请求失败 → [`KvError::Transport`]
+    /// - Consul 返回非 2xx 且非 404 → [`KvError::Rejected`]
+    /// - 响应结构对不上 / base64 或 UTF-8 解不开 → [`KvError::BadResponse`] / [`KvError::NotUtf8`]
+    pub async fn list_prefix(&self, prefix: &str) -> Result<Vec<KvItem>, KvError> {
+        let (url, full_key) = self.url(prefix)?;
+        let response = self
+            .client
+            .get(&url)
+            .query(&[("recurse", "true")])
+            .send()
+            .await
+            .map_err(|source| KvError::Transport {
+                url: url.clone(),
+                source,
+            })?;
+
+        let status = response.status();
+        // 一条都没有时 Consul 返回 404。对回执来说这是正常状态：
+        // 还没发布过、或者网关是旧版本不写回执。
+        if status.as_u16() == 404 {
+            return Ok(Vec::new());
+        }
+        let body = response.text().await.map_err(|source| KvError::Transport {
+            url: url.clone(),
+            source,
+        })?;
+        if !status.is_success() {
+            return Err(KvError::Rejected {
+                key: full_key,
+                status: status.as_u16(),
+                body: truncate(&body),
+            });
+        }
+
+        let entries: Vec<KvEntry> = serde_json::from_str(&body)
+            .map_err(|err| KvError::BadResponse(format!("{err}；响应体：{}", truncate(&body))))?;
+
+        let mut items = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let Some(encoded) = entry.value else {
+                // 「只有 key 没有值」是 Consul 的目录占位，不是回执
+                continue;
+            };
+            let bytes = BASE64_STANDARD
+                .decode(encoded.as_bytes())
+                .map_err(|err| KvError::BadResponse(format!("Value 不是合法 base64：{err}")))?;
+            let content = String::from_utf8(bytes).map_err(|err| KvError::NotUtf8 {
+                key: entry.key.clone(),
+                reason: err.to_string(),
+            })?;
+            items.push(KvItem {
+                key: entry.key,
+                content,
+                modify_index: entry.modify_index,
+            });
+        }
+        // Consul 不保证顺序；排序让管理面每次看到的实例顺序一致
+        items.sort_by(|left, right| left.key.cmp(&right.key));
+        Ok(items)
     }
 }
 

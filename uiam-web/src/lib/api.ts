@@ -32,6 +32,7 @@ import type {
   GatewayImportResult,
   GatewayImportSource,
   GatewayPayload,
+  GatewayReceipts,
   Listener,
   ListenerPayload,
   PublishResult,
@@ -178,6 +179,14 @@ export const api = {
       request<PublishResult>('POST', `/uiam/gateway/publish/${gatewayId}`, opts),
     rollback: (releaseId: string, opts: { confirmRestart: boolean }) =>
       request<PublishResult>('POST', `/uiam/gateway/rollback/${releaseId}`, opts),
+    /**
+     * 各副本的生效情况。
+     *
+     * 发布只保证 KV 写成功；这里读网关写回的回执，回答「到底生效了没有」。
+     * 一次读一次 KV 前缀查询，没有后台轮询任务——前端按需刷新。
+     */
+    receipts: (gatewayId: string) =>
+      request<GatewayReceipts>('GET', `/uiam/gateway/receipts/${gatewayId}`),
   },
   importToml: {
     /**

@@ -1,0 +1,450 @@
+//! # 网关发布回执
+//!
+//! 发布接口只能保证「Consul KV 写成功」。至于三个副本里谁读到了、谁因为结构性
+//! 变更在等重启、谁的新配置压根装不起来，发布接口一概不知道——于是「已发布」
+//! 被当成「已生效」，直到有人发现新路由没通。
+//!
+//! 网关自己知道答案（它的 `/health` 就有），但运维端点在容器内 `0.0.0.0:9090`，
+//! 没有 publish，管理面连不上。所以改成网关把结论**写回配置中心**：
+//!
+//! ```text
+//! {namespace}/{group}/{consul_key}.applied/{instance}
+//! ```
+//!
+//! 一副本一条（共用一条会被最后写的覆盖），每 15 秒重写一次作为心跳。
+//! 管理面按前缀 `?recurse` 一次读全，再与线上版本的摘要比对。
+//!
+//! ## 为什么状态归类放在管理面
+//!
+//! 网关只上报**事实**（摘要、时间、状态短标识），不判断「这算不算生效」：
+//! 判定要用到「本次发布是哪一份」这个只有管理面才有的信息。让网关去比，
+//! 它就得知道发布版本号，那又多一条要同步的状态。
+//!
+//! ## 为什么不重试、不做后台轮询
+//!
+//! 这个接口是用户点开「生效情况」时才调的一次读，背后是一次 KV 前缀查询。
+//! 做成后台定时刷新就得有生命周期管理、还要处理「网关卡住时任务堆积」，
+//! 收益是把一次几十毫秒的读换成前端少点一下。前端按需刷新即可。
+
+use crate::kv::{KvError, get_consul_kv};
+use crate::mo::uiam_gateway::Entity as GatewayEntity;
+use crate::svc::load_latest_release;
+use robotech::dao::DaoError;
+use robotech::db::get_db_conn;
+use robotech::svc::SvcError;
+use sea_orm::{ConnectionTrait, DbErr};
+use serde::Deserialize;
+use std::borrow::Cow;
+use std::time::{SystemTime, UNIX_EPOCH};
+use uiam_api::vo::{UiamGatewayReceiptVo, UiamGatewayReceiptsVo};
+
+/// 回执超过这个年龄就认为副本可能已经不在了
+///
+/// 网关每 15 秒重写一次（`gatex` 的 `RECEIPT_INTERVAL`），取 3 个周期作为容忍：
+/// 一次网络抖动、一次 Consul 慢响应不该被报成「副本没了」。
+///
+/// 这里是硬编码的：网关没把周期写进回执，多一个字段就多一份要对齐的契约，
+/// 而这个值只在「明显过期了」时才起作用。网关改周期时必须同步改这里。
+pub const STALE_AFTER_MS: u64 = 45_000;
+
+/// 回执 key 的后缀（挂在 `{consul_key}` 后面）
+const RECEIPT_KEY_SUFFIX: &str = ".applied";
+
+/// # 网关写回来的回执原文
+///
+/// 与 `gatex` 的 `ReceiptReport` 逐字段对齐（kebab-case）。这里不复用 gatex 的
+/// 结构体：那会把管理面的编译绑到网关的内部上报格式上，而回执只是一份跨进程
+/// 契约，适合在接收侧独立定义一次，字段对不上时按「解析失败」处理而不是编译失败。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct ReceiptPayload {
+    instance: String,
+    version: String,
+    checksum: Option<String>,
+    #[serde(default)]
+    loaded_checksum: Option<String>,
+    #[serde(default)]
+    applied_at_ms: u64,
+    #[serde(default)]
+    reported_at_ms: u64,
+    #[serde(default)]
+    pending: bool,
+    #[serde(default)]
+    config_state: String,
+    #[serde(default)]
+    config_state_reason: Option<String>,
+}
+
+/// # 读一个网关实例的生效情况
+///
+/// ## 参数
+/// - `gateway_id`：网关实例 id
+///
+/// ## 返回值
+/// [`UiamGatewayReceiptsVo`]：线上版本 + 各副本回执 + 汇总结论
+///
+/// ## 错误
+/// - 实例不存在：404
+/// - Consul 读失败：500（`detail` 说明是读不到而不是没有）
+///
+/// ## 说明
+/// 「一条回执都没有」不是错误：还没发布过、网关是老版本、网关连不上配置中心，
+/// 都会是这个结果。区别写进 `warnings`，让用户知道该往哪儿看。
+pub async fn receipts(gateway_id: u64) -> Result<UiamGatewayReceiptsVo, SvcError> {
+    let db = get_db_conn()?;
+    receipts_with_db(db.as_ref(), gateway_id).await
+}
+
+/// # 读一个网关实例的生效情况（指定连接）
+///
+/// 与 [`receipts`] 相同，连接由调用方给。
+///
+/// ## 参数
+/// - `db`：数据库连接
+/// - `gateway_id`：网关实例 id
+pub async fn receipts_with_db<C>(db: &C, gateway_id: u64) -> Result<UiamGatewayReceiptsVo, SvcError>
+where
+    C: ConnectionTrait + Sync,
+{
+    let gateway_id_i64 = to_i64(gateway_id)?;
+    let gateway = GatewayEntity::find_by_id(gateway_id_i64)
+        .one(db)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| SvcError::NotFound(format!("网关实例#{gateway_id}不存在")))?;
+
+    let latest = load_latest_release(db, gateway_id).await?;
+    let release_version = latest.as_ref().map(|release| release.version);
+    let release_checksum = latest.as_ref().map(|release| release.checksum.clone());
+
+    let kv = get_consul_kv().map_err(kv_err)?;
+    let prefix = format!("{}{RECEIPT_KEY_SUFFIX}", gateway.consul_key);
+    let items = kv.list_prefix(&prefix).await.map_err(kv_err)?;
+    let full_prefix = kv.full_key(&prefix);
+
+    let now = now_ms();
+    let mut instances = Vec::with_capacity(items.len());
+    let mut warnings = Vec::new();
+    for item in &items {
+        if !item.key.starts_with(&full_prefix) {
+            // Consul 的前缀查询是字典序前缀，理论上可能带出 `xxx.applied2/...`
+            // 这种邻居。不当回执处理，但要说出来——静默丢弃等于少了一个副本。
+            warnings.push(format!("KV 里 {} 不是本次查询的回执，已忽略", item.key));
+            continue;
+        }
+        match serde_json::from_str::<ReceiptPayload>(&item.content) {
+            Ok(payload) => instances.push(classify(payload, release_checksum.as_deref(), now)),
+            Err(err) => {
+                // 老版本网关的字段名可能不同，或者有人手改了 KV。不当作错误，
+                // 但要能在界面上看见「这条回执读不懂」，而不是凭空少一个副本。
+                warnings.push(format!(
+                    "回执 {} 解析失败（网关版本与管理面不匹配？）：{err}",
+                    item.key
+                ));
+            }
+        }
+    }
+    instances.sort_by(|left, right| left.instance.cmp(&right.instance));
+
+    let summary = summarize(&instances);
+    if instances.is_empty() {
+        warnings.push(
+            "还没收到任何回执：网关可能还没发布过、是 2.0.16 之前的版本（不写回执）、\
+             或者连不上配置中心"
+                .to_string(),
+        );
+    }
+
+    Ok(UiamGatewayReceiptsVo {
+        gateway_id: gateway_id.into(),
+        consul_key: full_prefix,
+        release_version,
+        release_checksum,
+        summary: summary.to_string(),
+        instances,
+        warnings,
+    })
+}
+
+/// # 把一条回执归类
+///
+/// ## 参数
+/// - `payload`：网关写回来的原文
+/// - `release_checksum`：线上版本的摘要（没发布过时为 `None`）
+/// - `now`：当前时间（Unix 毫秒）
+///
+/// ## 返回值
+/// 带 `status` 与中文 `detail` 的一条回执
+fn classify(
+    payload: ReceiptPayload,
+    release_checksum: Option<&str>,
+    now: u64,
+) -> UiamGatewayReceiptVo {
+    // 上报时间比现在还晚说明两边时钟差得离谱，先按 0 年龄处理而不是回绕成天文数字
+    let age_ms = now.saturating_sub(payload.reported_at_ms);
+    let (status, detail) = match () {
+        // 顺序很重要：先判「回执过期」，再看内容。一个已经没了的副本，
+        // 它最后一次回执说自己 applied 也没有意义。
+        () if age_ms > STALE_AFTER_MS => (
+            "stale",
+            format!(
+                "回执已过期 {} 秒，副本可能已不在（或连不上配置中心）",
+                age_ms / 1000
+            ),
+        ),
+        () if payload.config_state == "load-failed" => (
+            "load-failed",
+            match payload.config_state_reason.as_deref() {
+                Some(reason) => format!("新配置装不起来，仍在用旧配置：{reason}"),
+                None => "新配置装不起来，仍在用旧配置".to_string(),
+            },
+        ),
+        () if payload.pending || payload.config_state == "needs-restart" => (
+            "pending",
+            match payload.config_state_reason.as_deref() {
+                Some(reason) => format!("已读到新配置，需要重启才生效：{reason}"),
+                None => "已读到新配置，需要重启才生效".to_string(),
+            },
+        ),
+        // 摘要比对放在最后：前面几种状态都与「发的是哪一份」无关
+        () if release_checksum.is_none() => (
+            "mismatched",
+            "还没发布过任何版本，但收到了回执（历史遗留？）".to_string(),
+        ),
+        () if payload.checksum.as_deref() == release_checksum => {
+            ("applied", "正在服务的就是这次发布的这一份".to_string())
+        }
+        () => (
+            "mismatched",
+            match payload.checksum.as_deref() {
+                Some(actual) => format!(
+                    "还在跑旧的配置（当前 {}，期望 {}），网关可能还没轮询到",
+                    short(actual),
+                    short(release_checksum.unwrap_or_default())
+                ),
+                None => "网关还没记录生效配置（可能刚启动）".to_string(),
+            },
+        ),
+    };
+
+    UiamGatewayReceiptVo {
+        instance: payload.instance,
+        version: payload.version,
+        checksum: payload.checksum,
+        loaded_checksum: payload.loaded_checksum,
+        applied_at_ms: payload.applied_at_ms,
+        reported_at_ms: payload.reported_at_ms,
+        age_ms,
+        pending: payload.pending,
+        config_state: payload.config_state,
+        config_state_reason: payload.config_state_reason,
+        status: status.to_string(),
+        detail,
+    }
+}
+
+/// # 汇总成一句结论
+///
+/// ## 参数
+/// - `instances`：已归类好的回执
+///
+/// ## 返回值
+/// `all` / `partial` / `none`
+///
+/// ## 说明
+/// 全部 `applied` 才是 `all`。任何一条在等重启、装不起来、过期、跑旧配置，
+/// 都只能是 `partial`——「两个副本生效、一个在等重启」如果报成成功，
+/// 用户就不会去重启，而那一个副本会一直按旧路由服务。
+fn summarize(instances: &[UiamGatewayReceiptVo]) -> &'static str {
+    if instances.is_empty() {
+        return "none";
+    }
+    if instances.iter().all(|item| item.status == "applied") {
+        "all"
+    } else {
+        "partial"
+    }
+}
+
+/// 摘要只显示前 8 位：完整 64 位十六进制在界面上没法读，比对时也用不上
+fn short(checksum: &str) -> String {
+    let head: String = checksum.chars().take(8).collect();
+    if head.is_empty() {
+        "（空）".to_string()
+    } else {
+        head
+    }
+}
+
+/// 当前时间（Unix 毫秒）
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// # `u64` 转 `i64`
+///
+/// 雪花 ID 不会超出 `i64`，但数据库列是 `INT8`，越界时给一句人话而不是让
+/// `as` 静默截断。
+fn to_i64(id: u64) -> Result<i64, SvcError> {
+    i64::try_from(id).map_err(|_| {
+        SvcError::Validation(
+            validator::ValidationError::new("id").with_message(Cow::Borrowed("ID 超出范围")),
+        )
+    })
+}
+
+/// 库错误统一成 svc 错误
+fn db_err(err: DbErr) -> SvcError {
+    SvcError::from(DaoError::parse_db_err(err))
+}
+
+/// # KV 错误转成 svc 错误
+///
+/// 读回执失败是**服务端故障**（Consul 不可达、ACL 拒绝、响应解析不了），
+/// 不是「这个实例没有回执」。必须让它变成 500 并把原因带出去——如果降级成
+/// 空列表，界面会显示「还没收到任何回执」，用户就去找网关的问题了。
+fn kv_err(err: KvError) -> SvcError {
+    SvcError::Runtime(anyhow::anyhow!("读网关回执失败：{err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payload(checksum: Option<&str>, reported_at_ms: u64) -> ReceiptPayload {
+        ReceiptPayload {
+            instance: "gatex-rs-svr01-7c9f4d".to_string(),
+            version: "2.0.17".to_string(),
+            checksum: checksum.map(str::to_string),
+            loaded_checksum: None,
+            applied_at_ms: 1_700_000_000_000,
+            reported_at_ms,
+            pending: false,
+            config_state: "ok".to_string(),
+            config_state_reason: None,
+        }
+    }
+
+    #[test]
+    fn 摘要一致就是已生效() {
+        let now = 1_700_000_010_000;
+        let item = classify(payload(Some("abcdef1234"), now), Some("abcdef1234"), now);
+        assert_eq!(item.status, "applied", "{}", item.detail);
+        assert_eq!(item.age_ms, 0);
+    }
+
+    #[test]
+    fn 摘要不一致说明还跑着旧的() {
+        let now = 1_700_000_010_000;
+        let item = classify(payload(Some("old11111"), now), Some("new22222"), now);
+        assert_eq!(item.status, "mismatched");
+        // 提示里要能看出「当前 / 期望」两个摘要，否则没法判断是哪一份
+        assert!(
+            item.detail.contains("old11111".get(..8).unwrap()),
+            "{}",
+            item.detail
+        );
+        assert!(
+            item.detail.contains("new22222".get(..8).unwrap()),
+            "{}",
+            item.detail
+        );
+    }
+
+    #[test]
+    fn 读到没生效优先于摘要比对() {
+        // needs-restart 时 loaded 是新摘要、applied 是旧摘要：这一条必须报
+        // 「等重启」，否则用户会以为是网关没轮询到，白等
+        let mut item = payload(Some("old11111"), 1_700_000_010_000);
+        item.pending = true;
+        item.config_state = "needs-restart".to_string();
+        item.config_state_reason = Some("监听地址变化".to_string());
+        let classified = classify(item, Some("new22222"), 1_700_000_010_000);
+        assert_eq!(classified.status, "pending");
+        assert!(
+            classified.detail.contains("监听地址变化"),
+            "{}",
+            classified.detail
+        );
+    }
+
+    #[test]
+    fn 装不起来优先于等重启() {
+        // 两个标记同时出现时以 load-failed 为准：它在等重启之外还说明配置是错的
+        let mut item = payload(None, 1_700_000_010_000);
+        item.pending = true;
+        item.config_state = "load-failed".to_string();
+        item.config_state_reason = Some("正则非法".to_string());
+        let classified = classify(item, Some("new22222"), 1_700_000_010_000);
+        assert_eq!(classified.status, "load-failed");
+        assert!(
+            classified.detail.contains("正则非法"),
+            "{}",
+            classified.detail
+        );
+    }
+
+    #[test]
+    fn 回执过期优先于一切() {
+        // 副本已经没了，它最后一次说自己 applied 不代表现在还在服务
+        let now = 1_700_000_100_000;
+        let item = classify(
+            payload(Some("abcdef1234"), now - STALE_AFTER_MS - 1),
+            Some("abcdef1234"),
+            now,
+        );
+        assert_eq!(item.status, "stale");
+    }
+
+    #[test]
+    fn 刚好等于阈值不算过期() {
+        let now = 1_700_000_100_000;
+        let item = classify(
+            payload(Some("abcdef1234"), now - STALE_AFTER_MS),
+            Some("abcdef1234"),
+            now,
+        );
+        assert_eq!(item.status, "applied");
+    }
+
+    #[test]
+    fn 时钟快于服务端时不报天文数字的年龄() {
+        // 网关时钟比管理面快几秒：saturing_sub 得到 0，不会回绕成 1.8e19
+        let now = 1_700_000_000_000;
+        let item = classify(
+            payload(Some("abcdef1234"), now + 5_000),
+            Some("abcdef1234"),
+            now,
+        );
+        assert_eq!(item.age_ms, 0);
+        assert_eq!(item.status, "applied");
+    }
+
+    #[test]
+    fn 还没生效配置的副本单独说明() {
+        let now = 1_700_000_010_000;
+        let item = classify(payload(None, now), Some("new22222"), now);
+        assert_eq!(item.status, "mismatched");
+        assert!(item.detail.contains("刚启动"), "{}", item.detail);
+    }
+
+    #[test]
+    fn 全部生效才算_all() {
+        let now = 1_700_000_010_000;
+        let applied = classify(payload(Some("abcdef1234"), now), Some("abcdef1234"), now);
+        let mut pending_item = payload(Some("old11111"), now);
+        pending_item.pending = true;
+        let pending = classify(pending_item, Some("abcdef1234"), now);
+
+        assert_eq!(summarize(&[]), "none");
+        assert_eq!(summarize(std::slice::from_ref(&applied)), "all");
+        // 两生效一等重启：必须报 partial，否则用户不会去重启那个副本
+        assert_eq!(
+            summarize(&[applied.clone(), applied.clone(), pending]),
+            "partial"
+        );
+    }
+}

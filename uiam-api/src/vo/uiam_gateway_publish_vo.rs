@@ -17,7 +17,13 @@ use utoipa::ToSchema;
 /// ## 发布 ≠ 生效
 ///
 /// `pushed = true` 只代表 Consul KV 写成功。网关进程什么时候读到、要不要重启，
-/// 由 `structuralChange` 和网关自身的热更新机制决定，管理面不做二次确认。
+/// 由 `structuralChange` 和网关自身的热更新机制决定。
+///
+/// 想知道**到底生效了没有**，调 `GET /uiam/gateway/receipts/{id}`：网关会把
+/// 「正在服务哪一份配置」写回配置中心，那个接口读回来与 `checksum` 比对。
+/// 发布响应里不带它，是因为生效可能永远等不到（配置写错要人改、结构性变更
+/// 要人等窗口重启），把等待挂在发布请求上只会让一次 HTTP 请求阻塞几十秒
+/// 然后给出一个仍然不确定的结论。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UiamGatewayPublishVo {

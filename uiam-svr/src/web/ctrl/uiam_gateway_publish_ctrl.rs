@@ -1,12 +1,13 @@
 //! # 网关发布控制器
 //!
-//! 三个非 CRUD 的动作：
+//! 四个非 CRUD 的动作：
 //!
 //! | 方法 | 路径 | 作用 |
 //! |---|---|---|
 //! | `GET` | `/uiam/gateway/render-preview/{id}` | 只渲染，看结果 |
 //! | `POST` | `/uiam/gateway/publish/{id}` | 渲染 + 落库 + 推 KV |
 //! | `POST` | `/uiam/gateway/rollback/{id}` | 历史版本原样重推（`id` 是**发布记录** id） |
+//! | `GET` | `/uiam/gateway/receipts/{id}` | 各副本的生效情况（网关写回的回执） |
 //!
 //! 与 CRUD 路由分开的原因：`#[router(crud)]` 与 `#[router(routes ...)]` 各自
 //! 生成一棵路由树、各自按 ctrl 名推导前缀，混在一起没法给「发布」这类动作
@@ -18,17 +19,17 @@
 //! `release.creater_id` 上）。预览其实不需要用户身份，但三个接口放在同一棵
 //! 路由树里，统一要求反而少一种「这个接口要不要带」的记忆负担。
 
-use crate::svc::{PublishOptions, RollbackOptions, publish, render_preview, rollback};
+use crate::svc::{PublishOptions, RollbackOptions, publish, receipts, render_preview, rollback};
 use axum::debug_handler;
 use axum::extract::Path;
 use axum::http::HeaderMap;
 use axum::response::Json;
 use robotech::api::Ro;
 use robotech::macros::log_call;
-use robotech::web::ctrl_utils::get_current_user_id;
 use robotech::web::CtrlError;
+use robotech::web::ctrl_utils::get_current_user_id;
 use uiam_api::dto::{UiamGatewayPublishDto, UiamGatewayRollbackDto};
-use uiam_api::vo::{UiamGatewayPublishVo, UiamGatewayRenderPreviewVo};
+use uiam_api::vo::{UiamGatewayPublishVo, UiamGatewayReceiptsVo, UiamGatewayRenderPreviewVo};
 
 /// # 渲染预览
 ///
@@ -143,6 +144,51 @@ pub async fn rollback_handler(
         format!("该版本的内容已在线上（v{}），未重复推送", data.version)
     } else {
         format!("已回滚，生成新版本 v{}", data.version)
+    };
+    Ok(Json(Ro::success(message).extra(Some(data))))
+}
+
+/// # 发布生效情况
+///
+/// 发布只代表「Consul KV 写成功」。真正生效与否要看每个副本的答复：它们各自把
+/// 「正在服务的那一份配置摘要」写回配置中心，这里读回来与线上版本比对。
+///
+/// ## 路径参数
+/// * `id` - 网关实例 ID
+///
+/// ## 返回值
+/// * `Ro<UiamGatewayReceiptsVo>` - 汇总结论（`all` / `partial` / `none`）+ 逐副本明细
+/// * 实例不存在返回 404
+/// * Consul 读失败返回 500（`detail` 说明是读不到，不是没有）
+///
+/// ## 为什么不做成「发布后自动等生效」
+///
+/// 生效可能永远等不到（配置写错要人改、结构性变更要人等窗口重启），把等待挂在
+/// 发布请求上会让一次 HTTP 请求阻塞几十秒然后给出一个仍然不确定的结论。
+/// 发布照旧立即返回，生效情况由前端按需拉这个接口。
+#[utoipa::path(
+    get,
+    path = "/uiam/gateway/receipts/{id}",
+    params(("id" = u64, Path, description = "网关实例 ID")),
+    responses((status = OK, body = Ro<UiamGatewayReceiptsVo>))
+)]
+#[debug_handler]
+#[log_call]
+pub async fn receipts_handler(
+    Path(id): Path<u64>,
+) -> Result<Json<Ro<UiamGatewayReceiptsVo>>, CtrlError> {
+    let data = receipts(id).await?;
+    let message = match data.summary.as_str() {
+        "all" => format!("{} 个副本都在服务线上版本", data.instances.len()),
+        "partial" => {
+            let pending = data
+                .instances
+                .iter()
+                .filter(|item| item.status != "applied")
+                .count();
+            format!("{} 个副本里有 {pending} 个还没生效", data.instances.len())
+        }
+        _ => "还没收到任何副本的回执".to_string(),
     };
     Ok(Json(Ro::success(message).extra(Some(data))))
 }
