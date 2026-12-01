@@ -250,7 +250,9 @@ export function Inspector({
               '—'
             )}
           </Row>
-          <Row label="认证">{route.auth ? '需要令牌' : '不认证（匿名可达）'}</Row>
+          <Row label="认证">
+            {route.auth === null ? '随实例默认' : route.auth ? '需要令牌' : '显式不认证'}
+          </Row>
           <Row label="日志">{route.logJson ? '单独配置' : '默认'}</Row>
           <Row label="过滤器">{route.filtersJson ? '已配置' : '无'}</Row>
           <Row label="更新">{relativeTime(route.updateMs)}</Row>

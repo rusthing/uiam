@@ -110,8 +110,8 @@ pub struct PlannedRoute {
     pub log_json: Option<String>,
     /// 响应过滤器（JSON）；没配就留空
     pub filters_json: Option<String>,
-    /// 是否要求认证（对应 gatex 路由的 `auth`，不写就是 false）
-    pub auth: bool,
+    /// 是否要求认证（对应 gatex 路由的 `auth`）；None = TOML 里没写，随实例默认
+    pub auth: Option<bool>,
 }
 
 /// 计划中的一个负载均衡器
@@ -608,7 +608,7 @@ fn plan_tcp_routes(routes: &[TcpRouteConfig]) -> Result<Vec<PlannedRoute>, Rende
             log_json: None,
             filters_json: None,
             // TCP 层没有 HTTP 头也没有令牌，认证是 HTTP 路由的概念
-            auth: false,
+            auth: None,
         });
     }
     Ok(planned)

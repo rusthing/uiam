@@ -1,16 +1,21 @@
 /*==============================================================*/
-/* 路由级认证开关                                                 */
+/* 路由级认证开关（三态）                                          */
 /*                                                              */
-/* 网关是通用网关：默认谁都不验。只有这条路由显式打开，才会验签、  */
-/* 才会注入 X-User-Id。                                            */
+/* 网关是通用网关：默认只转发，不验签。要不要认证按这条路由定，    */
+/* 覆盖顺序是「路由 > 实例默认」。                                 */
 /*                                                              */
-/* 默认 false（不认证）。管理面上「需要认证」是个显式动作，         */
-/* 且实例级的 [auth] enabled 也要一起打开——两处缺一都不会验签。    */
+/* NULL  = 随实例 [auth] require-by-default（默认 false）         */
+/* true  = 这条路由要认证                                          */
+/* false = 这条路由显式不认证（实例默认要求认证时用它开口子）      */
+/*                                                              */
+/* 三态是必要的：管理面要能表达「随默认」与「显式关掉」，否则全局  */
+/* 默认一改，所有存量路由的含义都跟着漂。                          */
 /*==============================================================*/
 alter table uiam_gateway_route
-    add column if not exists auth BOOL not null default false;
+    add column if not exists auth BOOL null;
 
 comment on column uiam_gateway_route.auth is
-'是否要求认证
-默认 false：网关只转发、不验签、不注入 X-User-Id
-置 true 后要求 Bearer 令牌，仍可被网关 [auth] 全局白名单豁免';
+'是否要求认证（NULL = 随实例默认）
+NULL：继承实例 [auth] require-by-default（默认不认证）
+true：这条路由要认证，验签通过才转发并注入 X-User-Id
+false：这条路由显式不认证，即实例默认要求认证时也放行';

@@ -246,7 +246,7 @@ mod tests {
                 to_json: r#"{"type":"LoadBalancer","name":"adm-lb"}"#.to_string(),
                 log_json: None,
                 filters_json: None,
-                auth: false,
+                auth: None,
                 enabled: true,
                 creater_id: 1u64.into(),
                 create_ms: 0u64.into(),
@@ -314,9 +314,23 @@ mod tests {
     }
 
     #[test]
+    fn 显式不认证的路由写出_auth_false() {
+        // 三态里的 false 不能省：实例默认要求认证时，这条就是那个「开口子」，
+        // 省略掉它会被实例默认吃掉，静态站/登录页立刻 401。
+        let mut input = sample_input();
+        input.routes[0].auth = Some(false);
+        let rendered = render(&input, None).expect("应当渲染成功");
+        assert!(
+            rendered.toml.contains("auth = false"),
+            "显式不认证必须写进配置：{}",
+            rendered.toml
+        );
+    }
+
+    #[test]
     fn 要求认证的路由渲染出_auth() {
         let mut input = sample_input();
-        input.routes[0].auth = true;
+        input.routes[0].auth = Some(true);
         let rendered = render(&input, None).expect("应当渲染成功");
         assert!(
             rendered.toml.contains("auth = true"),

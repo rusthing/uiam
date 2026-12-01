@@ -69,7 +69,7 @@ interface FormState {
   toJson: string
   logJson: string
   filtersJson: string
-  auth: boolean
+  auth: boolean | null
 }
 
 function defaultForm(listenerId: string): FormState {
@@ -80,7 +80,7 @@ function defaultForm(listenerId: string): FormState {
     toJson: '{"type":"LoadBalancer","name":"","preserve-host":true}',
     logJson: '',
     filtersJson: '',
-    auth: false,
+    auth: null,
   }
 }
 
@@ -291,20 +291,23 @@ export function RouteForm({
             启停也在卡片的右上角。
           </FormNotice>
           <Field label="认证" name="auth">
-            <label className="df-inline-check">
-              <input
-                type="checkbox"
-                checked={form.auth}
-                onChange={(e) => set('auth', e.target.checked)}
-              />
-              需要认证（这条路由背后的接口要被保护时才勾）
-            </label>
+            <select
+              className="select"
+              value={form.auth === null ? 'inherit' : form.auth ? 'on' : 'off'}
+              onChange={(e) =>
+                set('auth', e.target.value === 'inherit' ? null : e.target.value === 'on')
+              }
+            >
+              <option value="inherit">随实例默认</option>
+              <option value="on">需要认证</option>
+              <option value="off">不认证</option>
+            </select>
           </Field>
-          {form.auth && (
+          {form.auth !== null && (
             <FormNotice>
-              勾上后请求必须带 Bearer 令牌，网关验签通过才转发，并注入 X-User-Id。
-              登录接口、健康检查这类入口即使勾了也会被网关的全局白名单放行。
-              实例上还要打开 [auth] enabled，否则网关会以 503 明确报「要求认证但没配好」。
+              {form.auth
+                ? '这条路由要求 Bearer 令牌，验签通过才转发并注入 X-User-Id。登录、探活这类入口仍会被网关的全局白名单放行；实例没配公钥时会返回 503。'
+                : '显式不认证：即使实例默认要求认证，这条路由也直接转发、不验签（登录页、静态站就是这样）。'}
             </FormNotice>
           )}
           {noListener && (

@@ -40,14 +40,15 @@ pub struct UiamGatewayRouteDto {
     pub filters_json: Option<String>,
     /// 跳过认证
     ///
-    /// 对应 gatex 路由的 `auth`。**默认 false：不认证。**
+    /// 对应 gatex 路由的 `auth`，三态：
     ///
-    /// 网关是通用网关，默认只转发；只有这条路由置 true 才验签、才注入
-    /// `X-User-Id`。要求认证的路由仍可被网关 `[auth]` 的全局白名单豁免
-    /// （登录接口、健康检查）。实例级 `[auth] enabled` 没开时，置 true 也
-    /// 不会验签（网关会以 503 明确报配置矛盾）。
-    #[db_default]
-    pub auth: bool,
+    /// - `None`：随实例 `[auth] require-by-default`（默认不认证）
+    /// - `Some(true)`：这条路由要认证，验签通过才转发并注入 `X-User-Id`
+    /// - `Some(false)`：这条路由显式不认证（实例默认要求认证时用它开口子）
+    ///
+    /// 要求认证的路由仍可被网关 `[auth]` 的全局白名单豁免（登录、健康检查）；
+    /// 实例没配公钥时，要求认证的路由会拿到 503 `auth_not_configured`。
+    pub auth: Option<bool>,
     /// 启用
     #[db_default]
     pub enabled: bool,
