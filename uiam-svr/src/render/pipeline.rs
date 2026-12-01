@@ -332,6 +332,85 @@ mod tests {
     }
 
     #[test]
+    fn service_通配里已单独配置的服务被剔除并告警() {
+        // 生产 svr01 的真实形态：`Prefix /adm-rs-svr`（要认证）与「27 个服务的 Service
+        // 通配」（不认证）并存。通配降级后与专属路由等长，靠顺序才有认证——这不能是
+        // 发布结果的隐含前提，所以专属路由占住的服务一律从通配里剔除。
+        let mut input = sample_input();
+        input.balancers[0].config_json =
+            r#"{"type":"Consul","base-url":"http://127.0.0.1:8500"}"#.to_string();
+        input.routes[0].name = "服务通配".to_string();
+        input.routes[0].matcher_json =
+            r#"{"type":"Service","svc-name":["adm-rs-svr","syn-svr"]}"#.to_string();
+
+        let dedicated = UiamGatewayRouteVo {
+            id: 21u64.into(),
+            listener_id: 10u64.into(),
+            sort_no: 2,
+            name: "adm-rs 后台接口".to_string(),
+            matcher_json: r#"{"type":"Prefix","urn":["/adm-rs-svr"]}"#.to_string(),
+            to_json: input.routes[0].to_json.clone(),
+            ..input.routes[0].clone()
+        };
+        input.routes.push(dedicated);
+
+        let rendered = render(&input, None).expect("应当渲染成功");
+        let emitted = rendered
+            .toml
+            .lines()
+            .find(|line| line.starts_with("svc-name"))
+            .unwrap_or_default();
+        assert!(emitted.contains("\"syn-svr\""), "{}", rendered.toml);
+        assert!(!emitted.contains("\"adm-rs-svr\""), "{}", rendered.toml);
+        assert!(
+            rendered.warnings.iter().any(|w| w.contains("专属路由")),
+            "剔除必须留痕：{:?}",
+            rendered.warnings
+        );
+    }
+
+    #[test]
+    fn service_通配被剔除空了直接拒绝渲染() {
+        let mut input = sample_input();
+        input.balancers[0].config_json =
+            r#"{"type":"Consul","base-url":"http://127.0.0.1:8500"}"#.to_string();
+        input.routes[0].matcher_json = r#"{"type":"Service","svc-name":["adm"]}"#.to_string();
+        let mut duplicate = input.routes[0].clone();
+        duplicate.id = 21u64.into();
+        duplicate.sort_no = 2;
+        duplicate.matcher_json = r#"{"type":"Prefix","urn":["/adm"]}"#.to_string();
+        input.routes.push(duplicate);
+
+        let err = render(&input, None).expect_err("通配里一个服务都不剩，发布没有意义");
+        assert!(
+            matches!(err, RenderError::Validate(ref reason) if reason.contains("已没有任何服务")),
+            "错误要指出通配已空：{err}"
+        );
+    }
+
+    #[test]
+    fn 带方法或主机的专属路由不算占用通配前缀() {
+        // `POST:/adm` 与 `/adm`（通配降级）在 gatex 里是两条不同的前缀表项，
+        // 不构成等长竞争，不能被误剔除。
+        let mut input = sample_input();
+        input.balancers[0].config_json =
+            r#"{"type":"Consul","base-url":"http://127.0.0.1:8500"}"#.to_string();
+        input.routes[0].matcher_json = r#"{"type":"Service","svc-name":["adm"]}"#.to_string();
+        let mut method_only = input.routes[0].clone();
+        method_only.id = 21u64.into();
+        method_only.sort_no = 2;
+        method_only.matcher_json = r#"{"type":"Prefix","urn":["POST:/adm"]}"#.to_string();
+        input.routes.push(method_only);
+
+        let rendered = render(&input, None).expect("应当渲染成功");
+        assert!(
+            rendered.toml.contains("\"adm\""),
+            "限定了方法的专属路由不该让通配丢掉服务：{}",
+            rendered.toml
+        );
+    }
+
+    #[test]
     fn 逐路由超时与限流能渲染并自检() {
         // 这两项是从 KV 里手写配置「转正」的：以前只能直接改 KV，管理面一发布就被抹掉。
         // 现在要求「库里存 JSON → 渲染成 TOML → gatex 自己读得回来」整条链通。

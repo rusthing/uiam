@@ -17,12 +17,12 @@
 
 use crate::render::RenderError;
 use gatex_svr::config::{
-    AuthConfig, BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig, ResponseFilterConfig,
-    RouteConfig, RouteLimitConfig, RouteTimeoutConfig, StaticConfig, TcpListenerConfig, TcpRouteConfig,
-    TcpRouteMatcherConfig, UpstreamErrorConfig,
+    AuthConfig, BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig,
+    ResponseFilterConfig, RouteConfig, RouteLimitConfig, RouteMatcherConfig, RouteTimeoutConfig,
+    StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig, UpstreamErrorConfig,
 };
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uiam_api::dic::ListenerKind;
 use uiam_api::vo::{
     UiamGatewayBalancerVo, UiamGatewayListenerVo, UiamGatewayRouteVo, UiamGatewayVo,
@@ -162,15 +162,40 @@ impl RenderInput {
 
             match listener.kind {
                 ListenerKind::Http => {
-                    let mut http_routes = Vec::with_capacity(routes.len());
-                    for route in routes {
+                    // 先把全部匹配器解析出来，再看通配里哪些服务已被专属路由接管
+                    let mut parsed = Vec::with_capacity(routes.len());
+                    for route in &routes {
+                        let matcher: RouteMatcherConfig =
+                            parse_json(&route.matcher_json, "route", route.id.0, "matcher_json")?;
+                        parsed.push((route, matcher));
+                    }
+                    let owned = dedicated_prefixes(&parsed);
+
+                    let mut http_routes = Vec::with_capacity(parsed.len());
+                    for (route, mut matcher) in parsed {
+                        if let RouteMatcherConfig::Service { svc_name } = &mut matcher {
+                            let before = svc_name.len();
+                            svc_name.retain(|svc| !owned.contains(&format!("/{svc}")));
+                            if svc_name.len() != before {
+                                warnings.push(format!(
+                                    "监听器 #{}：路由 #{}（{}）的 Service 通配里有 {} 已单独配置了 \
+                                     专属路由，已从通配中剔除——通配会降级成同长的 /<svc> 前缀，\
+                                     与专属路由等长，谁排前面谁生效，拖一下顺序认证就静默失效",
+                                    listener.id,
+                                    route.id,
+                                    route.name,
+                                    before - svc_name.len()
+                                ));
+                            }
+                            if svc_name.is_empty() {
+                                return Err(RenderError::Validate(format!(
+                                    "监听器 #{}：路由 #{}（{}）的 Service 通配里已没有任何服务",
+                                    listener.id, route.id, route.name
+                                )));
+                            }
+                        }
                         http_routes.push(RouteConfig {
-                            matcher: parse_json(
-                                &route.matcher_json,
-                                "route",
-                                route.id.0,
-                                "matcher_json",
-                            )?,
+                            matcher,
                             to: parse_json(&route.to_json, "route", route.id.0, "to_json")?,
                             log: parse_opt_json::<LogConfig>(
                                 &route.log_json,
@@ -292,6 +317,34 @@ impl RenderInput {
             warnings,
         })
     }
+}
+
+/// # 同一监听器里已被「专属路由」接管的路径前缀
+///
+/// `Service` 匹配器在 gatex 装配时会降级成 `/<svc>` 前缀路由（无 host、无方法）。
+/// 要是同一个服务又手写了一条 `Prefix /<svc>`，两条前缀**等长**；gatex 按长度降序后
+/// 用稳定排序，等长之间谁排前面谁生效。于是「专属路由要认证、通配不认证」这种
+/// 常见写法，全靠专属路由排在通配前面才成立——管理面拖一下顺序，认证就静默失效，
+/// `/health` 仍报 ok。
+///
+/// 所以渲染时直接认输：无 host、无方法的 `Prefix` / `Exact` 路由占住的前缀，
+/// 不许再出现在 `Service` 通配里。比较用原样字符串，与 gatex 的降级形式
+/// `format!("/{svc_name}")` 一致，不做归一化——归一化规则两边不一致反而会漏。
+fn dedicated_prefixes(parsed: &[(&&UiamGatewayRouteVo, RouteMatcherConfig)]) -> BTreeSet<String> {
+    let mut owned = BTreeSet::new();
+    for (_, matcher) in parsed {
+        let urn = match matcher {
+            RouteMatcherConfig::Prefix { addr: None, urn }
+            | RouteMatcherConfig::Exact { addr: None, urn }
+                if urn.iter().all(|u| u.method.is_none()) =>
+            {
+                urn
+            }
+            _ => continue,
+        };
+        owned.extend(urn.iter().map(|u| u.url.clone()));
+    }
+    owned
 }
 
 /// # 解析 TCP 路由的匹配器
