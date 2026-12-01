@@ -46,13 +46,14 @@ use uiam_api::vo::{
 /// 出现在这份清单里的键**不能**进 `extra_toml`：渲染时它们由数据库生成，
 /// `extra_toml` 里同名段会被忽略（并告警）。反过来，不在这份清单里的顶层键
 /// （`pingora-conf` 及任何未知键）必须进 `extra_toml`，否则会被静默丢掉。
-const STRUCTURED_KEYS: [&str; 6] = [
+const STRUCTURED_KEYS: [&str; 7] = [
     "balancers",
     "static",
     "listeners",
     "tcp-listeners",
     "upstream-error",
     "ops",
+    "auth",
 ];
 
 /// 往返比对最多列出多少条差异
@@ -74,6 +75,8 @@ pub struct ImportPlan {
     pub static_json: Option<String>,
     /// 实例级：`[upstream-error]`，原始 TOML 没有这一段时为 `None`
     pub upstream_error_json: Option<String>,
+    /// 实例级认证配置（gatex `[auth]`）
+    pub auth_json: Option<String>,
     /// 监听器（HTTP 在前、TCP 在后，各自保持原始顺序）
     pub listeners: Vec<PlannedListener>,
     /// 负载均衡器（按名字排序，保证同一份 TOML 每次导入结果一致）
@@ -330,6 +333,11 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
     } else {
         None
     };
+    let auth_json = if raw.contains_key("auth") {
+        Some(to_json(&app.auth)?)
+    } else {
+        None
+    };
 
     // ---- 监听器 ----
     let mut listeners = Vec::new();
@@ -380,6 +388,7 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
         ops_json,
         static_json,
         upstream_error_json,
+        auth_json,
         listeners,
         balancers,
         warnings,
@@ -686,6 +695,9 @@ mod tests {
 
     /// 一份「像线上那样」的配置：监听器带 TLS 之外的全部常见字段
     const SAMPLE: &str = r#"
+[auth]
+public-key = "test-public-key"
+
 [ops]
 health-path = "/health"
 metrics-path = "/metrics"
@@ -736,6 +748,7 @@ root-dir = "static"
             ops_json: None,
             static_json: None,
             upstream_error_json: None,
+            auth_json: None,
             remark: None,
             enabled: true,
             creater_id: 1u64.into(),
@@ -752,6 +765,7 @@ root-dir = "static"
             ops_json: plan.ops_json.clone(),
             static_json: plan.static_json.clone(),
             upstream_error_json: plan.upstream_error_json.clone(),
+            auth_json: plan.auth_json.clone(),
             ..gateway_vo()
         }
     }

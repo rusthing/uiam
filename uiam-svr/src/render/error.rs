@@ -81,6 +81,10 @@ pub enum RenderError {
         source: toml::de::Error,
     },
 
+    /// 有路由要求认证，但实例没配验签公钥：上线后这些路由会持续 503
+    #[error("认证配置矛盾：{0}")]
+    AuthNotConfigured(String),
+
     /// 试装配失败：这份配置网关装不起来
     ///
     /// 错误文本就是 `validate_app_config` 给出的那句人话，可以直接展示给用户。

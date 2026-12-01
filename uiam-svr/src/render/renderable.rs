@@ -17,7 +17,7 @@
 
 use crate::render::RenderError;
 use gatex_svr::config::{
-    BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig, ResponseFilterConfig,
+    AuthConfig, BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig, ResponseFilterConfig,
     RouteConfig, StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig,
     UpstreamErrorConfig,
 };
@@ -87,6 +87,11 @@ pub struct RenderableAppConfig {
     /// 运维端点
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ops: Option<OpsConfig>,
+    /// 请求侧认证（`[auth]`）
+    ///
+    /// null 时不写这一段：老实例的 `[auth]` 还在 extra_toml 里，不能重复渲染。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<AuthConfig>,
 }
 
 impl RenderInput {
@@ -253,6 +258,12 @@ impl RenderInput {
             self.gateway.id.0,
             "upstream_error_json",
         )?;
+        let auth: Option<AuthConfig> = parse_opt_json(
+            &self.gateway.auth_json,
+            "gateway",
+            self.gateway.id.0,
+            "auth_json",
+        )?;
 
         Ok(PreparedConfig {
             app: RenderableAppConfig {
@@ -262,6 +273,7 @@ impl RenderInput {
                 r#static,
                 upstream_error,
                 ops,
+                auth,
             },
             warnings,
         })

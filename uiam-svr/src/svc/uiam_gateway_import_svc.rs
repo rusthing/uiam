@@ -320,6 +320,7 @@ where
         ops_json: Set(plan.ops_json.clone()),
         static_json: Set(plan.static_json.clone()),
         upstream_error_json: Set(plan.upstream_error_json.clone()),
+        auth_json: Set(plan.auth_json.clone()),
         consul_key: Set(consul_key.to_string()),
         updater_id: Set(operator_id_i64),
         update_ms: Set(now),
@@ -503,6 +504,7 @@ fn simulated_gateway(
     vo.ops_json = plan.ops_json.clone();
     vo.static_json = plan.static_json.clone();
     vo.upstream_error_json = plan.upstream_error_json.clone();
+    vo.auth_json = plan.auth_json.clone();
     vo.consul_key = consul_key.to_string();
     vo
 }

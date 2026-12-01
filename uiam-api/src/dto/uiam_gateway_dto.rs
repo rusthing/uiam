@@ -38,6 +38,8 @@ pub struct UiamGatewayDto {
     /// 上游异常配置（JSON）
     /// 对应 `UpstreamErrorConfig`
     pub upstream_error_json: Option<String>,
+    /// 实例级认证配置（gatex `[auth]` 段的 JSON 形态）
+    pub auth_json: Option<String>,
     /// 备注
     /// @len 0..=200
     pub remark: Option<String>,

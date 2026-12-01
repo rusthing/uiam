@@ -24,6 +24,8 @@ pub struct UiamGatewayVo {
     pub static_json: Option<String>,
     /// 上游异常配置（JSON）
     pub upstream_error_json: Option<String>,
+    /// 实例级认证配置（gatex `[auth]` 段的 JSON 形态）
+    pub auth_json: Option<String>,
     /// 备注
     pub remark: Option<String>,
     /// 启用

@@ -18,6 +18,8 @@ pub struct Model {
     pub ops_json: Option<String>,
     pub static_json: Option<String>,
     pub upstream_error_json: Option<String>,
+    /// 实例级认证配置（gatex `[auth]` 段的 JSON 形态）
+    pub auth_json: Option<String>,
     pub remark: Option<String>,
     pub enabled: bool,
     pub creater_id: i64,

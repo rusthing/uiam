@@ -1,5 +1,5 @@
 /*!
- * rusthing-auth-core v1.0.0
+ * rusthing-auth-core v1.2.0
  *
  * 六端共用的无 UI 认证内核。各仓库按原样复制本文件与 `sm3.ts`，不要各自改逻辑；
  * 升级时整体替换，并同步修改上面的版本号。
@@ -9,6 +9,8 @@
  *    `disabled` 只在开发环境使用，请求固定带 `X-User-Id: 0`（系统账号），不带令牌。
  * 2. 六端使用同一个 localStorage key，同一浏览器下登录态可以互相复用。
  * 3. 登录/登出/过期广播的行为集中在这里，各端只负责登录页外观与路由承接。
+ * 4. v1.2.0 起 Web 端认证走 adm 下发的 HttpOnly Cookie，本地不再存令牌；
+ *    Unity / 移动 App 不走本模块，仍用登录 JSON 里的 token 发 Bearer。
  */
 
 import { sm3 } from "./sm3";
@@ -111,7 +113,7 @@ export function isExpired(session: AuthSession | null): boolean {
 export function readSession(): AuthSession | null {
   if (!AUTH_REQUIRED) return DEV_SESSION;
   const session = readJson<AuthSession>(SESSION_KEY);
-  if (!session?.token) return null;
+  if (!session?.userId) return null;
   if (isExpired(session)) {
     clearSession();
     notifySessionExpired();
@@ -145,19 +147,16 @@ export function handleUnauthorized(): void {
 }
 
 /**
- * 请求头：登录后带 Bearer + 当前用户；免登录模式固定 `X-User-Id: 0`。
- * 各端请求层统一从这里取，避免出现「有的接口带 token、有的不带」。
+ * 请求头：Web 端什么都不带（Cookie 自动附带）；仅 dev 免登录固定 `X-User-Id: 0`。
+ * 各端请求层统一从这里取，避免出现「有的接口自己拼令牌」。
  */
 export function authHeaders(): Record<string, string> {
+  // Web 端由 adm 登录写入 HttpOnly Cookie，浏览器按同源策略自动带上；
+  // 前端不再经手令牌，XSS 读不到它。Unity / 移动 App 不走本模块，直接发 Bearer。
   if (!AUTH_REQUIRED) {
     return { "X-User-Id": DEV_USER_ID };
   }
-  const session = readSession();
-  if (!session?.token) return {};
-  return {
-    Authorization: `Bearer ${session.token}`,
-    "X-User-Id": String(session.userId),
-  };
+  return {};
 }
 
 /** 订阅会话失效（HTTP 401 或本地过期）；返回取消订阅函数 */
@@ -293,7 +292,9 @@ export async function loginWithPassword(account: string, password: string): Prom
   }
 
   const session: AuthSession = {
-    token: payload.extra.token,
+    // 令牌只留在 HttpOnly Cookie 里；Web 端不落 localStorage。
+    // JSON 里的 token 仍由 Unity / 移动 App 自己取用。
+    token: "",
     tokenType: payload.extra.tokenType,
     expireMs: String(payload.extra.expireMs),
     userId: String(payload.extra.userId),
@@ -312,14 +313,12 @@ export async function logoutRemote(): Promise<void> {
     clearSession();
     return;
   }
-  const session = readJson<AuthSession>(SESSION_KEY);
   try {
-    if (session?.token) {
-      await fetch(`${AUTH_BASE}/auth/logout`, {
+    // Cookie 通道下前端没有令牌可判，始终请求服务端清会话 / 清 Cookie。
+    await fetch(`${AUTH_BASE}/auth/logout`, {
         method: "POST",
         headers: { ...authHeaders(), "Content-Type": "application/json" },
       });
-    }
   } catch {
     /* 网络或服务端异常不阻塞本地登出 */
   } finally {

@@ -50,6 +50,50 @@ threads = 8
 grace-period-seconds = 5
 graceful-shutdown-timeout-seconds = 30`
 
+/** gatex `[auth]` 的 JSON 形态（字段名与 serde 的 kebab-case 一致） */
+const AUTH_TEMPLATE = `{
+  "require-by-default": false,
+  "public-key": "",
+  "aud": "admAuth",
+  "redis-url": "redis://redis:6379",
+  "session-idle-secs": 1800,
+  "session-key-prefix": "adm:sess:active:",
+  "redis-failure": "allow",
+  "skip-auth-exacts": ["/adm/auth/login"],
+  "skip-auth-prefixes": [],
+  "token-cookie-name": "adm_auth_token",
+  "allow-query-token": false
+}`
+
+type AuthJson = Record<string, unknown>
+
+function parseAuth(json: string): AuthJson {
+  try {
+    const value = JSON.parse(json || '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as AuthJson) : {}
+  } catch {
+    return {}
+  }
+}
+
+function authText(json: string, key: string): string {
+  const value = parseAuth(json)[key]
+  return value == null ? '' : String(value)
+}
+
+function authBool(json: string, key: string): boolean {
+  return parseAuth(json)[key] === true
+}
+
+function patchAuth(json: string, key: string, value: unknown): string {
+  return JSON.stringify({ ...parseAuth(json), [key]: value }, null, 2)
+}
+
+function authList(json: string, key: string): string {
+  const value = parseAuth(json)[key]
+  return Array.isArray(value) ? value.map(String).join(', ') : ''
+}
+
 interface FormState {
   code: string
   name: string
@@ -60,6 +104,7 @@ interface FormState {
   opsJson: string
   staticJson: string
   upstreamErrorJson: string
+  authJson: string
 }
 
 function toForm(gateway?: Gateway | null): FormState {
@@ -73,6 +118,7 @@ function toForm(gateway?: Gateway | null): FormState {
     opsJson: gateway?.opsJson ?? '',
     staticJson: gateway?.staticJson ?? '',
     upstreamErrorJson: gateway?.upstreamErrorJson ?? '',
+    authJson: gateway?.authJson ?? '',
   }
 }
 
@@ -116,6 +162,7 @@ export function GatewayForm({
     { key: 'ops', label: '运维端点', value: form.opsJson },
     { key: 'static', label: '静态资源', value: form.staticJson },
     { key: 'upstream', label: '上游异常', value: form.upstreamErrorJson },
+    { key: 'auth', label: '认证配置', value: form.authJson },
   ] as const
   const jsonIssues: FormIssue[] = jsonFields
     .filter((f) => !isValidJson(f.value))
@@ -124,9 +171,13 @@ export function GatewayForm({
   const issues: FormIssue[] = [...jsonIssues, ...(attempted ? missing : [])]
   const canSubmit = missing.length === 0 && jsonIssues.length === 0
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(gateway))
-  const advancedFilled = [form.extraToml, form.opsJson, form.staticJson, form.upstreamErrorJson].filter(
-    (v) => v.trim(),
-  ).length
+  const advancedFilled = [
+    form.extraToml,
+    form.opsJson,
+    form.staticJson,
+    form.upstreamErrorJson,
+    form.authJson,
+  ].filter((v) => v.trim()).length
 
   const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' })
 
@@ -148,6 +199,7 @@ export function GatewayForm({
       opsJson: form.opsJson.trim() || null,
       staticJson: form.staticJson.trim() || null,
       upstreamErrorJson: form.upstreamErrorJson.trim() || null,
+      authJson: form.authJson.trim() || null,
     }
     setSaving(true)
     try {
@@ -360,6 +412,86 @@ export function GatewayForm({
                 rows={5}
                 placeholder={UPSTREAM_TEMPLATE}
                 templates={[{ label: '默认策略', json: UPSTREAM_TEMPLATE }]}
+              />
+            </Field>
+
+            <div className="df-divider" />
+            <p className="df-sec-desc">
+              认证配置（auth_json）：留空表示不写 <code>[auth]</code> 段，实例默认不鉴权。
+              有路由选了「需要认证」时必须填公钥，否则发布会直接拒绝。
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="默认要求认证" name="auth-require" hint="路由没写 auth 时的默认值；但生产建议逐条选，别靠这个兜底">
+                <Toggle
+                  checked={authBool(form.authJson, 'require-by-default')}
+                  onChange={(v) => set('authJson', patchAuth(form.authJson, 'require-by-default', v))}
+                  label="默认要求认证"
+                />
+              </Field>
+              <Field label="验签公钥（SPKI PEM）" name="auth-key" hint=" adm 私钥导出的公钥；留空则要求认证的路由上线后 503">
+                <textarea
+                  id="auth-key"
+                  className="df-input mono"
+                  rows={4}
+                  value={authText(form.authJson, 'public-key')}
+                  placeholder="-----BEGIN PUBLIC KEY-----"
+                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'public-key', e.target.value))}
+                />
+              </Field>
+              <Field label="audience" name="auth-aud" hint="必须与 adm_option.jwt_aud 一致">
+                <input id="auth-aud" className="df-input" value={authText(form.authJson, 'aud')}
+                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'aud', e.target.value))} />
+              </Field>
+              <Field label="Redis 地址" name="auth-redis" hint="与 adm 的 [redis] url 指向同一个库">
+                <input id="auth-redis" className="df-input" value={authText(form.authJson, 'redis-url')}
+                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'redis-url', e.target.value))} />
+              </Field>
+              <Field label="会话空闲秒数" name="auth-idle" hint="每请求 EXPIRE 续期；adm 侧不再配置这个值">
+                <input id="auth-idle" className="df-input" type="number" min={1}
+                  value={authText(form.authJson, 'session-idle-secs')}
+                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'session-idle-secs', Number(e.target.value)))} />
+              </Field>
+              <Field label="会话键前缀" name="auth-prefix" hint="与 adm 代码常量一致">
+                <input id="auth-prefix" className="df-input" value={authText(form.authJson, 'session-key-prefix')}
+                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'session-key-prefix', e.target.value))} />
+              </Field>
+              <Field label="Cookie 名" name="auth-cookie" hint="Web 端会话 Cookie；留空关闭 Cookie 通道">
+                <input id="auth-cookie" className="df-input" value={authText(form.authJson, 'token-cookie-name')}
+                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'token-cookie-name', e.target.value))} />
+              </Field>
+              <Field label="Redis 故障时" name="auth-failure" hint="allow=降级放行，deny=全站 401">
+                <select id="auth-failure" className="df-input"
+                  value={authText(form.authJson, 'redis-failure') || 'allow'}
+                  onChange={(e) => set('authJson', patchAuth(form.authJson, 'redis-failure', e.target.value))}>
+                  <option value="allow">allow（放行）</option>
+                  <option value="deny">deny（拒绝）</option>
+                </select>
+              </Field>
+            </div>
+            <Field label="免认证路径（精确）" name="auth-exacts" hint="逗号分隔；登录路径默认已含">
+              <input id="auth-exacts" className="df-input" value={authList(form.authJson, 'skip-auth-exacts')}
+                onChange={(e) => set('authJson', patchAuth(form.authJson, 'skip-auth-exacts',
+                  e.target.value.split(',').map((v) => v.trim()).filter(Boolean)))} />
+            </Field>
+            <Field label="免认证路径前缀" name="auth-prefixes" hint="逗号分隔，按路径段边界匹配；静态站不用写">
+              <input id="auth-prefixes" className="df-input" value={authList(form.authJson, 'skip-auth-prefixes')}
+                onChange={(e) => set('authJson', patchAuth(form.authJson, 'skip-auth-prefixes',
+                  e.target.value.split(',').map((v) => v.trim()).filter(Boolean)))} />
+            </Field>
+            <Field label="允许 ?access_token=" name="auth-query" hint="给 img / 下载 / WebSocket 兜底；令牌会留在历史与代理日志里">
+              <Toggle
+                checked={authBool(form.authJson, 'allow-query-token')}
+                onChange={(v) => set('authJson', patchAuth(form.authJson, 'allow-query-token', v))}
+                label="允许 query 令牌"
+              />
+            </Field>
+            <Field label="完整认证 JSON" name="auth" hint="上面的字段都写进这里；也可以直接改 JSON">
+              <JsonEditor
+                value={form.authJson}
+                onChange={(v) => set('authJson', v)}
+                rows={8}
+                placeholder={AUTH_TEMPLATE}
+                templates={[{ label: '认证默认模板', json: AUTH_TEMPLATE }]}
               />
             </Field>
           </div>

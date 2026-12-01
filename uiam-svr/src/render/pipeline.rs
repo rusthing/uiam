@@ -98,6 +98,18 @@ pub fn render(
     let app_config: AppConfig = toml::from_str(&merged_toml)
         .map_err(|source| RenderError::SelfCheck { source })?;
 
+    // ---- 三·五、认证配置矛盾要在发布前拦住 ----
+    // 路由写了要认证（或实例默认要认证）却没有公钥时，网关只能对每个请求
+    // 返回 503 auth_not_configured。与其上线后才发现，不如在这里直接拒绝发布。
+    let any_requires_auth = input.routes.iter().any(|route| {
+        route.enabled && app_config.auth.requires_auth(route.auth)
+    });
+    if any_requires_auth && !app_config.auth.enabled() {
+        return Err(RenderError::AuthNotConfigured(
+            "有路由要求认证，但实例没有 [auth].public-key（配了公钥才有验签能力）".to_string(),
+        ));
+    }
+
     // ---- 四、试装配：网关装得起来 ----
     let report = validate_app_config(&app_config)
         .map_err(|err| RenderError::Validate(err.to_string()))?;
@@ -214,6 +226,7 @@ mod tests {
                 name: "主网关".to_string(),
                 consul_key: "gatex/svr01.toml".to_string(),
                 extra_toml: None,
+                auth_json: Some(r#"{"public-key":"test-public-key"}"#.to_string()),
                 ops_json: None,
                 static_json: None,
                 upstream_error_json: None,
@@ -310,6 +323,18 @@ mod tests {
             !rendered.toml.contains("auth = "),
             "默认形态下不该出现 auth 配置：{}",
             rendered.toml
+        );
+    }
+
+    #[test]
+    fn 要求认证却没公钥时发布被拒() {
+        let mut input = sample_input();
+        input.gateway.auth_json = Some(r#"{"public-key":""}"#.to_string());
+        input.routes[0].auth = Some(true);
+        let error = render(&input, None).expect_err("没公钥不能发布");
+        assert!(
+            error.to_string().contains("public-key"),
+            "错误要指到具体配置：{error}"
         );
     }
 

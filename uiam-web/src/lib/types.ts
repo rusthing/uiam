@@ -32,6 +32,8 @@ export interface Gateway extends Audit {
   opsJson?: string | null
   staticJson?: string | null
   upstreamErrorJson?: string | null
+  /** 实例级认证配置（gatex [auth] 的 JSON 形态） */
+  authJson?: string | null
   remark?: string | null
   enabled: boolean
 }
@@ -124,6 +126,8 @@ export interface GatewayPayload {
   opsJson?: string | null
   staticJson?: string | null
   upstreamErrorJson?: string | null
+  /** 实例级认证配置（gatex [auth] 的 JSON 形态） */
+  authJson?: string | null
   remark?: string | null
   enabled: boolean
 }
