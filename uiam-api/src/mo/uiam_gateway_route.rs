@@ -16,6 +16,7 @@ pub struct Model {
     pub to_json: String,
     pub log_json: Option<String>,
     pub filters_json: Option<String>,
+    pub auth: bool,
     pub enabled: bool,
     pub creater_id: i64,
     pub create_ms: i64,

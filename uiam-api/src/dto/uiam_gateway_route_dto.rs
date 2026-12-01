@@ -38,6 +38,16 @@ pub struct UiamGatewayRouteDto {
     /// 响应过滤器（JSON 文本）
     /// 对应 ResponseFilterConfig，为空时不过滤
     pub filters_json: Option<String>,
+    /// 跳过认证
+    ///
+    /// 对应 gatex 路由的 `auth`。**默认 false：不认证。**
+    ///
+    /// 网关是通用网关，默认只转发；只有这条路由置 true 才验签、才注入
+    /// `X-User-Id`。要求认证的路由仍可被网关 `[auth]` 的全局白名单豁免
+    /// （登录接口、健康检查）。实例级 `[auth] enabled` 没开时，置 true 也
+    /// 不会验签（网关会以 503 明确报配置矛盾）。
+    #[db_default]
+    pub auth: bool,
     /// 启用
     #[db_default]
     pub enabled: bool,

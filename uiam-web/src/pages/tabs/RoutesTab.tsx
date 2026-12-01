@@ -160,6 +160,9 @@ export function RoutesTab({
                                   上一条「{describeMatcher(prev?.matcherJson)}」会吃掉这条
                                 </span>
                               )}
+                              {route.auth && (
+                                <span className="text-[11px] text-warn">需认证 · 需令牌</span>
+                              )}
                             </div>
                           </td>
                           <td className="mono text-[11.5px] text-ink-soft">

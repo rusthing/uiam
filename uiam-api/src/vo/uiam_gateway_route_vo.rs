@@ -19,6 +19,8 @@ pub struct UiamGatewayRouteVo {
     pub log_json: Option<String>,
     /// 响应过滤器（JSON 文本）
     pub filters_json: Option<String>,
+    /// 是否要求认证（默认 false：不认证）
+    pub auth: bool,
     /// 启用
     pub enabled: bool,
     /// 创建者ID

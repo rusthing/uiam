@@ -180,6 +180,9 @@ impl RenderInput {
                                 route.id.0,
                                 "filters_json",
                             )?,
+                            // 只有「要求认证」才写 `auth = true`：默认不认证，
+                            // 所以 false 整行不写，渲染出来的配置里只会看到受保护的路由。
+                            auth: route.auth,
                         });
                     }
                     http_listeners.push(ListenerConfig {

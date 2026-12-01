@@ -69,6 +69,7 @@ interface FormState {
   toJson: string
   logJson: string
   filtersJson: string
+  auth: boolean
 }
 
 function defaultForm(listenerId: string): FormState {
@@ -79,6 +80,7 @@ function defaultForm(listenerId: string): FormState {
     toJson: '{"type":"LoadBalancer","name":"","preserve-host":true}',
     logJson: '',
     filtersJson: '',
+    auth: false,
   }
 }
 
@@ -120,6 +122,7 @@ export function RouteForm({
           toJson: route.toJson,
           logJson: route.logJson ?? '',
           filtersJson: route.filtersJson ?? '',
+          auth: route.auth,
         }
       : defaultForm(presetListenerId ?? listeners[0]?.id ?? '')
     setForm(next)
@@ -178,6 +181,7 @@ export function RouteForm({
           toJson: form.toJson,
           logJson: form.logJson.trim() || null,
           filtersJson: form.filtersJson.trim() || null,
+          auth: form.auth,
         }
       : {
           listenerId: form.listenerId,
@@ -186,6 +190,7 @@ export function RouteForm({
           toJson: form.toJson,
           logJson: form.logJson.trim() || null,
           filtersJson: form.filtersJson.trim() || null,
+          auth: form.auth,
           enabled: true,
         }
     setSaving(true)
@@ -285,6 +290,23 @@ export function RouteForm({
             同一监听器内按顺序匹配，命中即停；调整顺序用卡片上的上移/下移或拖拽，不用填数字。
             启停也在卡片的右上角。
           </FormNotice>
+          <Field label="认证" name="auth">
+            <label className="df-inline-check">
+              <input
+                type="checkbox"
+                checked={form.auth}
+                onChange={(e) => set('auth', e.target.checked)}
+              />
+              需要认证（这条路由背后的接口要被保护时才勾）
+            </label>
+          </Field>
+          {form.auth && (
+            <FormNotice>
+              勾上后请求必须带 Bearer 令牌，网关验签通过才转发，并注入 X-User-Id。
+              登录接口、健康检查这类入口即使勾了也会被网关的全局白名单放行。
+              实例上还要打开 [auth] enabled，否则网关会以 503 明确报「要求认证但没配好」。
+            </FormNotice>
+          )}
           {noListener && (
             <FormNotice tone="warn">
               这个实例还没有监听器。路由必须挂在监听器下，先关掉这个弹框建一个监听器。

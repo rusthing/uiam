@@ -110,6 +110,8 @@ pub struct PlannedRoute {
     pub log_json: Option<String>,
     /// 响应过滤器（JSON）；没配就留空
     pub filters_json: Option<String>,
+    /// 是否要求认证（对应 gatex 路由的 `auth`，不写就是 false）
+    pub auth: bool,
 }
 
 /// 计划中的一个负载均衡器
@@ -166,6 +168,7 @@ impl ImportPlan {
                     to_json: route.to_json.clone(),
                     log_json: route.log_json.clone(),
                     filters_json: route.filters_json.clone(),
+                    auth: route.auth,
                     enabled: true,
                     creater_id: 0u64.into(),
                     create_ms: 0u64.into(),
@@ -583,6 +586,7 @@ fn plan_http_routes(routes: &[RouteConfig]) -> Result<Vec<PlannedRoute>, RenderE
             to_json: to_json(&route.to)?,
             log_json: Some(to_json(&route.log)?),
             filters_json: route.filters.as_ref().map(to_json).transpose()?,
+            auth: route.auth,
         });
     }
     Ok(planned)
@@ -603,6 +607,8 @@ fn plan_tcp_routes(routes: &[TcpRouteConfig]) -> Result<Vec<PlannedRoute>, Rende
             to_json: to_json(&route.to)?,
             log_json: None,
             filters_json: None,
+            // TCP 层没有 HTTP 头也没有令牌，认证是 HTTP 路由的概念
+            auth: false,
         });
     }
     Ok(planned)
@@ -704,6 +710,7 @@ to = { type = "LoadBalancer", name = "adm-lb" }
 [[listeners.routes]]
 matcher = { type = "Exact", urn = ["/health"] }
 to = { type = "Static" }
+auth = true
 
 [[listeners.routes]]
 matcher = { type = "Regex", regex = "^/v[0-9]+/" }

@@ -246,6 +246,7 @@ mod tests {
                 to_json: r#"{"type":"LoadBalancer","name":"adm-lb"}"#.to_string(),
                 log_json: None,
                 filters_json: None,
+                auth: false,
                 enabled: true,
                 creater_id: 1u64.into(),
                 create_ms: 0u64.into(),
@@ -294,6 +295,34 @@ mod tests {
             rendered.toml
         );
         assert!(rendered.toml.contains("login-sign"), "{}", rendered.toml);
+    }
+
+    #[test]
+    fn 默认不写_auth_静态站与接口都是匿名() {
+        // 通用网关默认不认证：静态站、接口都不该在配置里冒出 auth 字样。
+        // 断言「一个字都不写」，是防止有人改回恒写 auth = false 制造噪音，
+        // 也防止默认值被悄悄改成 true。
+        let mut input = sample_input();
+        input.routes[0].matcher_json = r#"{"type":"Prefix","urn":["/adm-rs-web"]}"#.to_string();
+        input.routes[0].to_json = r#"{"type":"Static"}"#.to_string();
+        let rendered = render(&input, None).expect("应当渲染成功");
+        assert!(
+            !rendered.toml.contains("auth = "),
+            "默认形态下不该出现 auth 配置：{}",
+            rendered.toml
+        );
+    }
+
+    #[test]
+    fn 要求认证的路由渲染出_auth() {
+        let mut input = sample_input();
+        input.routes[0].auth = true;
+        let rendered = render(&input, None).expect("应当渲染成功");
+        assert!(
+            rendered.toml.contains("auth = true"),
+            "要求认证必须真的写进配置，否则该保护的路由在裸奔：{}",
+            rendered.toml
+        );
     }
 
     #[test]

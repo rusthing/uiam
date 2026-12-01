@@ -56,6 +56,8 @@ export interface Route extends Audit {
   logJson?: string | null
   /** 响应过滤器（JSON 文本）：redirect / html-base / html-replace / login-sign */
   filtersJson?: string | null
+  /** 要求认证：true = 网关验签并注入 X-User-Id；默认 false（只转发） */
+  auth: boolean
   enabled: boolean
 }
 
@@ -146,6 +148,7 @@ export interface RoutePayload {
   toJson: string
   logJson?: string | null
   filtersJson?: string | null
+  auth: boolean
   enabled: boolean
 }
 

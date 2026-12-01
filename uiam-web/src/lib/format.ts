@@ -227,10 +227,13 @@ export function routeFlags(
   toJson?: string | null,
   logJson?: string | null,
   filtersJson?: string | null,
+  auth?: boolean,
 ): string[] {
   const t = toShape(toJson)
-  if (!t.type) return []
   const flags: string[] = []
+  // 需要认证是安全属性，不是「转发形状」，哪怕 to 写坏了也要先报出来
+  if (auth) flags.push('需认证')
+  if (!t.type) return flags
   switch (t.uriType) {
     case 'StripPrefix':
       flags.push('去前缀')
