@@ -76,6 +76,8 @@ export function BatchPublishDialog({
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<BatchPublishResult | null>(null)
   const [result, setResult] = useState<BatchPublishResult | null>(null)
+  /** 本批统一的发布备注：只写进发布记录，不影响预检 */
+  const [remark, setRemark] = useState('')
 
   const restarting = useMemo(
     () => (preview?.items ?? []).filter((item) => item.status === 'would-restart'),
@@ -89,6 +91,7 @@ export function BatchPublishDialog({
     setPreview(null)
     setResult(null)
     setConfirmRestart(false)
+    setRemark('')
     setSelected(currentId ? [currentId] : [])
   }
 
@@ -127,6 +130,7 @@ export function BatchPublishDialog({
         dryRun: false,
         force: false,
         confirmRestart,
+        remark: remark.trim() || null,
       })
       setResult(data)
       setPhase('done')
@@ -232,6 +236,24 @@ export function BatchPublishDialog({
               {!g.enabled && <Badge tone="mute">停用</Badge>}
             </label>
           ))}
+
+          <div className="grid gap-1.5">
+            <label className="text-[12px] text-ink-soft" htmlFor="batch-publish-remark">
+              发布备注（可选，本批统一）
+            </label>
+            <textarea
+              id="batch-publish-remark"
+              className="input min-h-[56px] resize-y"
+              rows={2}
+              maxLength={200}
+              value={remark}
+              onChange={(e) => setRemark(e.target.value)}
+              placeholder="例如：合并 consul 的 /v1 路由"
+            />
+            <span className="text-[11px] leading-relaxed text-ink-mute">
+              {remark.length}/200 · 每个实例的发布记录都会写入同一条备注
+            </span>
+          </div>
         </div>
       )}
 

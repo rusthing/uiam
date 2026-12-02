@@ -41,6 +41,10 @@ pub struct UiamGatewayReleaseDto {
     /// sha256 hex，用于「内容没变就不重复推」
     /// @len 64..=64
     pub checksum: String,
+    /// 发布备注
+    /// 发布时填写的一句话说明；回滚记录自动写「回滚自 vX」
+    /// @len 0..=200
+    pub remark: Option<String>,
     /// 是否已推到 Consul
     #[db_default]
     pub pushed: bool,

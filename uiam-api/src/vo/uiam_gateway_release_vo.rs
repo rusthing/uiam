@@ -16,6 +16,8 @@ pub struct UiamGatewayReleaseVo {
     pub content: String,
     /// 内容摘要
     pub checksum: String,
+    /// 发布备注
+    pub remark: Option<String>,
     /// 是否已推到 Consul
     pub pushed: bool,
     /// 推送成功时间戳

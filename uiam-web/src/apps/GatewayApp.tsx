@@ -134,7 +134,11 @@ export function GatewayApp() {
     void loadPreview()
   }
 
-  const doPublish = async (opts: { force: boolean; confirmRestart: boolean }) => {
+  const doPublish = async (opts: {
+    force: boolean
+    confirmRestart: boolean
+    remark?: string | null
+  }) => {
     if (!gatewayId) return
     setPublishing(true)
     setPublishError(undefined)

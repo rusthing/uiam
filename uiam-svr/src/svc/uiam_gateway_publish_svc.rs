@@ -90,6 +90,7 @@ use uiam_api::vo::{
 /// # 发布选项
 ///
 /// 两个开关对应两个「不表态就不做」的动作：内容没变不重复推、要重启不静默发。
+/// `remark` 是可选的发布备注，写进 `release.remark`。
 #[derive(Debug, Clone)]
 pub struct PublishOptions {
     /// 操作者 ID（来自 `X-User-Id`），记进 `release.creater_id`
@@ -98,6 +99,8 @@ pub struct PublishOptions {
     pub force: bool,
     /// 已确认本次发布允许重启网关
     pub confirm_restart: bool,
+    /// 发布备注（可选，服务端会 trim 并限制 200 字）
+    pub remark: Option<String>,
 }
 
 /// # 批量发布选项
@@ -113,6 +116,8 @@ pub struct BatchPublishOptions {
     pub force: bool,
     /// 已确认本批允许重启
     pub confirm_restart: bool,
+    /// 本批统一的发布备注（写进每个实例的发布记录）
+    pub remark: Option<String>,
 }
 
 /// # 回滚选项
@@ -216,6 +221,7 @@ where
     let latest = load_latest_release(db, gateway_id).await?;
     let previous = latest.as_ref().map(to_previous);
     let rendered = render(&input, previous.as_ref()).map_err(render_err)?;
+    let remark = normalize_remark(options.remark.as_deref())?;
 
     // 先看一眼 KV 里现在到底是什么。这次读取同时服务两件事：
     // 「要不要跳过」和「要不要提醒用户 KV 和库不一致」，所以只读一次。
@@ -271,6 +277,7 @@ where
         &rendered.toml,
         &rendered.checksum,
         options.operator_id,
+        remark.as_deref(),
         &mut warnings,
     )
     .await?;
@@ -339,6 +346,8 @@ where
             warnings: vec!["没有选中任何网关实例".to_string()],
         });
     }
+
+    let remark = normalize_remark(options.remark.as_deref())?;
 
     // ---- 一、逐个预检。预检只读，可以放心把每一个都跑一遍 ----
     let mut plans = Vec::with_capacity(options.ids.len());
@@ -461,6 +470,7 @@ where
                 operator_id: options.operator_id,
                 force: options.force,
                 confirm_restart: options.confirm_restart,
+                remark: remark.clone(),
             },
         )
         .await
@@ -836,6 +846,9 @@ where
         }
     }
 
+    // 回滚的「备注」不能靠人填：历史里必须一眼看出这是一次回滚，而不是一次新的发布。
+    let rollback_remark = format!("回滚自 v{}", target.version);
+
     let outcome = create_and_push(
         db,
         gateway_id,
@@ -843,6 +856,7 @@ where
         &target.content,
         &actual,
         options.operator_id,
+        Some(&rollback_remark),
         &mut warnings,
     )
     .await?;
@@ -1006,6 +1020,7 @@ struct PushOutcome {
 /// - `content`：完整 TOML
 /// - `checksum`：内容的 sha256
 /// - `operator_id`：操作者 ID
+/// - `remark`：发布备注（已归一化）；回滚时自动写「回滚自 vX」
 /// - `warnings`：调用方已有的告警，回填失败会往里追加
 ///
 /// ## 返回值
@@ -1023,6 +1038,7 @@ async fn create_and_push<C>(
     content: &str,
     content_checksum: &str,
     operator_id: u64,
+    remark: Option<&str>,
     warnings: &mut Vec<String>,
 ) -> Result<PushOutcome, SvcError>
 where
@@ -1031,7 +1047,15 @@ where
     // KV 客户端先就位：拿不到就别落库，免得留下一条永远推不出去的记录
     let kv = get_consul_kv().map_err(kv_err)?;
 
-    let model = insert_release(db, gateway_id, content, content_checksum, operator_id).await?;
+    let model = insert_release(
+        db,
+        gateway_id,
+        content,
+        content_checksum,
+        operator_id,
+        remark,
+    )
+    .await?;
 
     let full_key = kv.full_key(consul_key);
     let written = match kv.put(consul_key, content).await {
@@ -1109,6 +1133,7 @@ where
 /// - `gateway_id`：网关实例 id
 /// - `content` / `checksum`：本次要发布的内容与摘要
 /// - `operator_id`：操作者 ID
+/// - `remark`：发布备注；`None` 表示未填写
 ///
 /// ## 返回值
 /// 落库后的完整 `Model`（含生成的雪花 ID）
@@ -1128,6 +1153,7 @@ async fn insert_release<C>(
     content: &str,
     content_checksum: &str,
     operator_id: u64,
+    remark: Option<&str>,
 ) -> Result<ReleaseModel, SvcError>
 where
     C: ConnectionTrait + Sync,
@@ -1146,6 +1172,7 @@ where
             version: Set(version),
             content: Set(content.to_string()),
             checksum: Set(content_checksum.to_string()),
+            remark: Set(remark.map(str::to_string)),
             pushed: Set(false),
             creater_id: Set(operator_id_i64),
             ..Default::default()
@@ -1168,6 +1195,23 @@ where
             "连续 {MAX_ATTEMPTS} 次分配版本号都被占用，可能有另一个发布正在进行，请稍后重试"
         ))),
     ))
+}
+
+/// # 归一化发布备注
+///
+/// 首尾空白去掉；空串按未填写处理；超过 200 字直接拒绝而不是截断——悄悄截掉后半句
+/// 会让人以为备注已经记全了，回看时反而误导。
+fn normalize_remark(remark: Option<&str>) -> Result<Option<String>, SvcError> {
+    let Some(trimmed) = remark.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.chars().count() > 200 {
+        return Err(SvcError::Validation(
+            validator::ValidationError::new("remark")
+                .with_message(Cow::Borrowed("发布备注最多 200 字")),
+        ));
+    }
+    Ok(Some(trimmed.to_string()))
 }
 
 /// # 取下一个可用版本号
@@ -1573,5 +1617,23 @@ mod tests {
         };
         assert_eq!(vo.items.len(), 0);
         assert_eq!(vo.warnings.len(), 1);
+    }
+
+    #[test]
+    fn 发布备注去掉首尾空白且空串按未填写() {
+        assert_eq!(
+            normalize_remark(Some("  合并 consul 路由  ")).unwrap(),
+            Some("合并 consul 路由".to_string())
+        );
+        assert_eq!(normalize_remark(Some(" \t\n ")).unwrap(), None);
+        assert_eq!(normalize_remark(None).unwrap(), None);
+    }
+
+    #[test]
+    fn 发布备注超过两百字直接拒绝而不是截断() {
+        let too_long = "备".repeat(201);
+        assert!(normalize_remark(Some(&too_long)).is_err());
+        let just_fit = "备".repeat(200);
+        assert!(normalize_remark(Some(&just_fit)).is_ok());
     }
 }

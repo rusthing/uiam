@@ -20,6 +20,12 @@ pub struct UiamGatewayPublishDto {
     /// 只能在启动时生效的配置）时，不带这个标记会被拒绝——先预览、看明白
     /// 为什么要重启，再回来点确认。
     pub confirm_restart: bool,
+
+    /// 发布备注（可选，最多 200 字）
+    ///
+    /// 记进发布记录，回看历史时不必只靠 diff 猜「这次改了什么」。
+    /// 空白字符串按未填写处理。
+    pub remark: Option<String>,
 }
 
 /// # 回滚请求
@@ -63,4 +69,10 @@ pub struct UiamGatewayPublishBatchDto {
     /// 只要有一个实例存在结构性变更，整批都需要这个标记：批量发布的场景下
     /// 逐个确认没有意义，用户是看着预检结果一次性确认的。
     pub confirm_restart: bool,
+
+    /// 本批发布的统一备注（可选，最多 200 字）
+    ///
+    /// 每个实例的发布记录都会写入同一条备注；要区分实例请在备注里自带前缀，
+    /// 或逐台单独发布。
+    pub remark: Option<String>,
 }

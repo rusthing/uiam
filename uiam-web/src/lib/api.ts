@@ -176,8 +176,10 @@ export const api = {
   publish: {
     preview: (gatewayId: string) =>
       request<RenderPreview>('GET', `/uiam/gateway/render-preview/${gatewayId}`),
-    publish: (gatewayId: string, opts: { force: boolean; confirmRestart: boolean }) =>
-      request<PublishResult>('POST', `/uiam/gateway/publish/${gatewayId}`, opts),
+    publish: (
+      gatewayId: string,
+      opts: { force: boolean; confirmRestart: boolean; remark?: string | null },
+    ) => request<PublishResult>('POST', `/uiam/gateway/publish/${gatewayId}`, opts),
     rollback: (releaseId: string, opts: { confirmRestart: boolean }) =>
       request<PublishResult>('POST', `/uiam/gateway/rollback/${releaseId}`, opts),
     /**
@@ -200,6 +202,7 @@ export const api = {
       dryRun: boolean
       force: boolean
       confirmRestart: boolean
+      remark?: string | null
     }) => request<BatchPublishResult>('POST', '/uiam/gateway/publish-batch', opts),
   },
   importToml: {

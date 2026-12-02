@@ -69,7 +69,8 @@ pub async fn render_preview_handler(
 /// * `id` - 网关实例 ID
 ///
 /// ## 请求体
-/// * `UiamGatewayPublishDto` - `force`（内容没变也推）、`confirmRestart`（已确认重启）
+/// * `UiamGatewayPublishDto` - `force`（内容没变也推）、`confirmRestart`（已确认重启）、
+///   `remark`（可选发布备注，最多 200 字）
 ///
 /// ## 请求头
 /// * `X-User-Id` - 操作者 ID，记进发布记录的 `creater_id`，必需
@@ -97,6 +98,7 @@ pub async fn publish_handler(
         operator_id,
         force: dto.force,
         confirm_restart: dto.confirm_restart,
+        remark: dto.remark,
     };
 
     let data = publish(id, options).await?;
@@ -207,7 +209,8 @@ pub async fn receipts_handler(
 /// 半成品状态，而 KV 没有事务能把它撤回来。
 ///
 /// ## 请求体
-/// * `UiamGatewayPublishBatchDto` - `ids`、`dryRun`、`force`、`confirmRestart`
+/// * `UiamGatewayPublishBatchDto` - `ids`、`dryRun`、`force`、`confirmRestart`、
+///   `remark`（本批统一备注，最多 200 字）
 ///
 /// ## 请求头
 /// * `X-User-Id` - 操作者 ID，记进每个实例的发布记录，必需
@@ -237,6 +240,7 @@ pub async fn publish_batch_handler(
         dry_run: dto.dry_run,
         force: dto.force,
         confirm_restart: dto.confirm_restart,
+        remark: dto.remark,
     };
 
     let data = publish_batch(options).await?;

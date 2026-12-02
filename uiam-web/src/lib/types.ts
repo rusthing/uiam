@@ -82,6 +82,8 @@ export interface Release extends Audit {
   version: number
   content: string
   checksum: string
+  /** 发布时填写的一句话说明；回滚记录由服务端自动写「回滚自 vX」 */
+  remark?: string | null
   pushed: boolean
   pushedMs?: number | null
 }

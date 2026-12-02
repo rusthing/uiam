@@ -1,5 +1,9 @@
 # uiam 一期数据模型（网关配置）
 
+> **建模状态**：uiam 尚未建立 PowerDesigner 模型（`model/uiam.ldm` / `uiam-pgsql.pdm`）。
+> 本文件当前是逻辑模型的文字真源；补建 PowerDesigner 模型时以本文件回填。
+> 表结构变更必须先改逻辑模型，再改迁移。
+
 > **范围**：只覆盖 `uiam-plan.md` 第 1 步（网关管理面）的 5 张表。
 > 认证、工作台的表等做到那一步再设计——现在写出来大概率要改。
 > 旧的完整草案（含已作废的「uiam 自己校验密码」假设）见 `uiam-data-model-v2-full.md`，仅作历史参考。
@@ -127,6 +131,7 @@ UK `(gateway_id, name)`。
 | version | i32 | 从 1 递增 |
 | content | text | 渲染出的**完整** TOML |
 | checksum | varchar(64) | sha256 hex，用于「内容没变就不重复推」 |
+| remark | varchar(200) NULL | 发布备注；回滚记录自动写「回滚自 vX」 |
 | pushed | bool | 是否已推到 Consul |
 | pushed_ms | i64 NULL | 推送成功时间 |
 | creater_id / create_ms | | 谁在什么时候发的 |

@@ -152,10 +152,16 @@ export function PublishDialog({
   previewError?: Error
   busy: boolean
   error?: string
-  onConfirm: (opts: { force: boolean; confirmRestart: boolean }) => void
+  onConfirm: (opts: {
+    force: boolean
+    confirmRestart: boolean
+    remark?: string | null
+  }) => void
 }) {
   const [force, setForce] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  /** 发布备注：空串不提交，服务端按「未填写」处理 */
+  const [remark, setRemark] = useState('')
   /** Consul 里这份 key 的现状；读取失败时保持 null，不冒充「没有内容」 */
   const [kv, setKv] = useState<GatewayImportSource | null>(null)
   const [kvBusy, setKvBusy] = useState(false)
@@ -168,6 +174,7 @@ export function PublishDialog({
       setForce(false)
       setConfirmed(false)
       setOverwriteOk(false)
+      setRemark('')
     }
   }, [open])
 
@@ -254,7 +261,9 @@ export function PublishDialog({
           </button>
           <button
             className="btn btn-primary"
-            onClick={() => onConfirm({ force, confirmRestart: confirmed })}
+            onClick={() =>
+              onConfirm({ force, confirmRestart: confirmed, remark: remark.trim() || null })
+            }
             disabled={!canSubmit}
           >
             {busy ? '发布中…' : '确认发布'}
@@ -366,6 +375,24 @@ export function PublishDialog({
             )}
 
             <WarningList warnings={preview.warnings} />
+
+            <div className="grid gap-1.5">
+              <label className="text-[12px] text-ink-soft" htmlFor="publish-remark">
+                发布备注（可选）
+              </label>
+              <textarea
+                id="publish-remark"
+                className="input min-h-[56px] resize-y"
+                rows={2}
+                maxLength={200}
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                placeholder="例如：合并 consul 的 /v1 路由，改由 html-replace 改写"
+              />
+              <span className="text-[11px] leading-relaxed text-ink-mute">
+                {remark.length}/200 · 会记进发布历史，回看时不用只靠 diff 猜这次改了什么
+              </span>
+            </div>
 
             <label className="flex cursor-pointer items-start gap-2 px-0.5">
               <input

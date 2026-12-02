@@ -26,6 +26,8 @@ pub struct Model {
     pub version: i32,
     pub content: String,
     pub checksum: String,
+    /// 发布备注（人写的一句话，回滚记录自动写「回滚自 vX」）
+    pub remark: Option<String>,
     pub pushed: bool,
     pub pushed_ms: Option<i64>,
     pub creater_id: i64,
