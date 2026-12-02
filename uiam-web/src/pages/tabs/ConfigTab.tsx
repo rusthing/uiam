@@ -17,10 +17,23 @@
  * 发生在图内部，`sticky` 才有参照物。窗口是可以在大屏里拖动缩放的，`vh` 算不出
  * 窗口自己的高度，所以从外层滚动容器 `.gw-main` 量一次，写进 `--cfg-h`。
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { api, ApiError } from '../../lib/api'
-import { toShape } from '../../lib/format'
+import { describeAddrs, toShape } from '../../lib/format'
 import { asBalancerPayload, asListenerPayload, asRoutePayload } from '../../lib/payload'
+import {
+  copyRoute as copyRouteToClipboard,
+  getRouteClip,
+  subscribeRouteClip,
+  type RouteClip,
+} from '../../lib/routeClipboard'
 import type { Balancer, Gateway, Listener, Route } from '../../lib/types'
 import { BalancerForm } from '../../components/BalancerForm'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -84,6 +97,14 @@ export function ConfigTab({
   }>({ open: false, editing: null })
   const [removing, setRemoving] = useState<Selection | null>(null)
   const [picker, setPicker] = useState<{ route: Route; at: { x: number; y: number } } | null>(null)
+  /** 路由剪贴板：复制的是字段快照，不带 id / sort_no，粘到哪个监听器都能用 */
+  const clip = useSyncExternalStore(subscribeRouteClip, getRouteClip, getRouteClip)
+  const [pasteTarget, setPasteTarget] = useState<{
+    listener: Listener
+    existing: Route
+    clip: RouteClip
+  } | null>(null)
+  const [pasting, setPasting] = useState(false)
 
   const bodyRef = useRef<HTMLDivElement>(null)
   const empty = listeners.length === 0
@@ -284,6 +305,88 @@ export function ConfigTab({
     localStorage.setItem(INS_OPEN_KEY, next ? '1' : '0')
   }
 
+  /* ------------------------------------------------------ 路由复制 / 粘贴 */
+
+  const listenerLabel = (l: Listener) =>
+    `${l.kind === 1 ? 'HTTP' : 'TCP'} · ${describeAddrs(l.addrsJson).join(',') || l.id}`
+
+  const copyRouteAction = (route: Route) => {
+    const sourceListener = listeners.find((l) => l.id === route.listenerId)
+    const next = copyRouteToClipboard(route, {
+      gatewayName: gateway.name,
+      gatewayCode: gateway.code,
+      listenerLabel: sourceListener ? listenerLabel(sourceListener) : '',
+    })
+    toast.success(`已复制路由「${next.name}」，可粘到任意监听器`)
+  }
+
+  const applyClip = async (listener: Listener, source: RouteClip, existing?: Route) => {
+    setPasting(true)
+    try {
+      // 粘贴 / 覆盖都提交完整字段：编辑接口是 PUT 全量，漏一项就等于清空。
+      // 覆盖时带上原路由 id；sort_no 不提交——新路由由服务端按监听器分组排到末尾。
+      const payload = {
+        ...(existing ? asRoutePayload(existing) : {}),
+        listenerId: listener.id,
+        name: source.name,
+        matcherJson: source.matcherJson,
+        toJson: source.toJson,
+        logJson: source.logJson,
+        filtersJson: source.filtersJson,
+        timeoutJson: source.timeoutJson,
+        limitJson: source.limitJson,
+        auth: source.auth,
+        enabled: source.enabled,
+      }
+      if (existing) await api.route.update(payload)
+      else await api.route.add(payload)
+      toast.success(
+        existing
+          ? `已用剪贴板内容覆盖路由「${source.name}」`
+          : `已粘贴路由「${source.name}」`,
+      )
+      setPasteTarget(null)
+      onChanged()
+
+      // 复制跨实例时最容易踩的坑：目标实例没有同名 balancer，发布才会被拒。
+      // 这里提前说一句，但不拦住创建——用户可能正准备先把 balancer 建出来。
+      const shape = toShape(source.toJson)
+      if (
+        shape.type === 'LoadBalancer' &&
+        shape.name &&
+        !balancers.some((b) => b.name === shape.name)
+      ) {
+        toast.info(
+          `路由已保存，但当前实例没有负载均衡器「${shape.name}」；发布前需要先建它，否则会渲染失败`,
+        )
+      }
+    } catch (e) {
+      toast.error((e as ApiError).message)
+    } finally {
+      setPasting(false)
+    }
+  }
+
+  const pasteRouteInto = (listenerId: string) => {
+    const listener = listeners.find((l) => l.id === listenerId)
+    if (!listener) return
+    const source = getRouteClip()
+    if (!source) {
+      toast.error('剪贴板里还没有路由，先在路由卡片上点「复制」')
+      return
+    }
+    const existing = routes.find(
+      (r) => r.listenerId === listenerId && r.name === source.name,
+    )
+    if (existing) {
+      // 同名就算「已存在」：路由名是管理面上唯一可读的身份，直接新建一条同名路由
+      // 只会让表格里出现两行一样的名字，发布后谁也说不清哪条在生效。
+      setPasteTarget({ listener, existing, clip: source })
+      return
+    }
+    void applyClip(listener, source)
+  }
+
   const bar = (
     <div className="cfg-bar">
       <div className="cfg-stats">
@@ -370,6 +473,9 @@ export function ConfigTab({
                   onAddTarget={(route, at) => setPicker({ route, at })}
                   onMoveRoute={moveRoute}
                   onReorderRoutes={reorderRoutes}
+                  clipboardName={clip?.name ?? null}
+                  onCopyRoute={copyRouteAction}
+                  onPasteRoute={pasteRouteInto}
                 />
               )}
             </div>
@@ -425,6 +531,9 @@ export function ConfigTab({
             listeners={listeners}
             routes={routes}
             loading={loading}
+            clipboardName={clip?.name ?? null}
+            onCopyRoute={copyRouteAction}
+            onPasteRoute={pasteRouteInto}
             onChanged={onChanged}
           />
           <BalancersTab
@@ -497,6 +606,38 @@ export function ConfigTab({
         description={removing ? removeText(removing) : null}
         onCancel={() => setRemoving(null)}
         onConfirm={confirmRemove}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pasteTarget)}
+        title="同名路由已存在"
+        danger
+        confirmText="覆盖"
+        busy={pasting}
+        description={
+          pasteTarget ? (
+            <>
+              监听器 <b className="mono">{listenerLabel(pasteTarget.listener)}</b> 下已有同名路由{' '}
+              <b>{pasteTarget.clip.name}</b>。粘贴会用剪贴板里的配置覆盖它——匹配条件、转发目标、
+              过滤器、认证和启停状态都会替换，不会新建第二条。
+              {pasteTarget.clip.source.gatewayName && (
+                <span className="mt-1.5 block text-ink-soft">
+                  剪贴板来源：{pasteTarget.clip.source.gatewayName}
+                  {pasteTarget.clip.source.listenerLabel
+                    ? ` · ${pasteTarget.clip.source.listenerLabel}`
+                    : ''}
+                </span>
+              )}
+            </>
+          ) : null
+        }
+        onCancel={() => {
+          if (!pasting) setPasteTarget(null)
+        }}
+        onConfirm={() => {
+          if (!pasteTarget) return
+          void applyClip(pasteTarget.listener, pasteTarget.clip, pasteTarget.existing)
+        }}
       />
     </div>
   )

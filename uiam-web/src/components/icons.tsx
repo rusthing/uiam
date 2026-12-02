@@ -215,6 +215,15 @@ export const IconCopy = (p: Props) => (
   </Svg>
 )
 
+/** 版本对比：两栏 + 中间箭头 */
+export const IconDiff = (p: Props) => (
+  <Svg {...p}>
+    <rect x="2.5" y="4" width="7" height="16" rx="1.5" />
+    <rect x="14.5" y="4" width="7" height="16" rx="1.5" />
+    <path d="M10 9h4M14 7l2 2-2 2M14 15h-4M10 13l-2 2 2 2" />
+  </Svg>
+)
+
 export const IconTerminal = (p: Props) => (
   <Svg {...p}>
     <rect x="2.5" y="4" width="19" height="16" rx="2" />

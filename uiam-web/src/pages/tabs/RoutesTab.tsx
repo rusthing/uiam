@@ -18,17 +18,24 @@ import { RouteForm } from '../../components/RouteForm'
 import { Switch } from '../../components/Switch'
 import { useToast } from '../../components/Toast'
 import { Badge, Empty, Section, Spinner } from '../../components/ui'
-import { IconEdit, IconPlus, IconTrash } from '../../components/icons'
+import { IconCopy, IconEdit, IconImport, IconPlus, IconTrash } from '../../components/icons'
 
 export function RoutesTab({
   listeners,
   routes,
   loading,
+  clipboardName,
+  onCopyRoute,
+  onPasteRoute,
   onChanged,
 }: {
   listeners: Listener[]
   routes: Route[]
   loading: boolean
+  /** 剪贴板里那条路由的名字；为空表示没复制过 */
+  clipboardName?: string | null
+  onCopyRoute: (route: Route) => void
+  onPasteRoute: (listenerId: string) => void
   onChanged: () => void
 }) {
   const toast = useToast()
@@ -115,9 +122,23 @@ export function RoutesTab({
             }
             description={`${rows.length} 条路由，按顺序匹配，先命中先生效`}
             actions={
-              <button className="btn btn-sm" onClick={() => openCreate(listener.id)}>
-                <IconPlus size={13} /> 新建路由
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  className="btn btn-sm"
+                  disabled={!clipboardName}
+                  onClick={() => onPasteRoute(listener.id)}
+                  title={
+                    clipboardName
+                      ? `把剪贴板里的「${clipboardName}」粘到这个监听器`
+                      : '剪贴板里还没有路由'
+                  }
+                >
+                  <IconImport size={13} /> 粘贴路由
+                </button>
+                <button className="btn btn-sm" onClick={() => openCreate(listener.id)}>
+                  <IconPlus size={13} /> 新建路由
+                </button>
+              </div>
             }
           >
             {rows.length === 0 ? (
@@ -182,6 +203,13 @@ export function RoutesTab({
                           </td>
                           <td className="col-sticky-right">
                             <div className="flex justify-end gap-1">
+                              <button
+                                className="btn btn-ghost btn-sm !px-1.5"
+                                onClick={() => onCopyRoute(route)}
+                                title="复制路由"
+                              >
+                                <IconCopy size={13} />
+                              </button>
                               <button
                                 className="btn btn-ghost btn-sm !px-1.5"
                                 onClick={() => openEdit(route)}

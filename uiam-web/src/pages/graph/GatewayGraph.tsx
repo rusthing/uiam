@@ -46,9 +46,11 @@ import {
   IconAlert,
   IconArrowDown,
   IconArrowUp,
+  IconCopy,
   IconEdit,
   IconFit,
   IconGrip,
+  IconImport,
   IconLink,
   IconMap,
   IconMinus,
@@ -299,17 +301,23 @@ function GripAct({
 function ListenerNode({
   lane,
   selected,
+  clipboardName,
   onSelect,
   onToggle,
   onEdit,
   onDelete,
+  onPaste,
 }: {
   lane: Lane
   selected: boolean
+  /** 剪贴板里那条路由的名字；为空时粘贴按钮不可用 */
+  clipboardName: string | null
   onSelect: () => void
   onToggle: () => void
   onEdit: () => void
   onDelete: () => void
+  /** 把剪贴板里的路由粘到这个监听器；同名时由上层弹覆盖确认 */
+  onPaste: () => void
 }) {
   const { listener } = lane
   const addrs = describeAddrs(listener.addrsJson)
@@ -323,6 +331,14 @@ function ListenerNode({
       className={cx('gnode-listener', !listener.enabled && 'off')}
       actions={
         <>
+          <Act
+            title={clipboardName ? `粘贴路由「${clipboardName}」` : '剪贴板里还没有路由'}
+            tip="粘贴路由"
+            onClick={onPaste}
+            disabled={!clipboardName}
+          >
+            <IconImport size={11} />
+          </Act>
           <Act title="编辑监听器" tip="编辑" onClick={onEdit}>
             <IconEdit size={11} />
           </Act>
@@ -359,6 +375,7 @@ function RouteNode({
   onToggle,
   onEdit,
   onDelete,
+  onCopy,
   onAddTarget,
   onMove,
   onGripDown,
@@ -374,6 +391,8 @@ function RouteNode({
   onToggle: () => void
   onEdit: () => void
   onDelete: () => void
+  /** 复制这条路由到剪贴板 */
+  onCopy: () => void
   onAddTarget: (at: { x: number; y: number }) => void
   /** 上移 / 下移一位：顺序就是匹配优先级，挪一格是最常用的一次调整 */
   onMove: (delta: -1 | 1) => void
@@ -409,6 +428,9 @@ function RouteNode({
           </Act>
           <Act title="编辑路由" tip="编辑" onClick={onEdit}>
             <IconEdit size={11} />
+          </Act>
+          <Act title="复制路由" tip="复制" onClick={onCopy}>
+            <IconCopy size={11} />
           </Act>
           <Act
             title="新建目标 / 连到已有目标"
@@ -667,6 +689,9 @@ export function GatewayGraph({
   onAddTarget,
   onMoveRoute,
   onReorderRoutes,
+  clipboardName,
+  onCopyRoute,
+  onPasteRoute,
 }: {
   gateway: Gateway
   listeners: Listener[]
@@ -688,6 +713,11 @@ export function GatewayGraph({
   onMoveRoute: (route: Route, delta: -1 | 1) => void
   /** 拖动后落定的整组顺序（含被拖的那条），`orderedIds` 是新顺序的完整列表 */
   onReorderRoutes: (listenerId: string, orderedIds: string[]) => void
+  /** 剪贴板里那条路由的名字；为空时各监听器的粘贴按钮不可用 */
+  clipboardName: string | null
+  onCopyRoute: (route: Route) => void
+  /** 把剪贴板里的路由粘到某个监听器；目标已有同名路由时由上层弹覆盖确认 */
+  onPasteRoute: (listenerId: string) => void
 }) {
   const model = useMemo(() => buildGraph(listeners, routes, balancers), [listeners, routes, balancers])
   const staticRoot = useMemo(() => {
@@ -1032,10 +1062,12 @@ export function GatewayGraph({
                       <ListenerNode
                         lane={lane}
                         selected={isSelected({ kind: 'listener', id: lane.listener.id })}
+                        clipboardName={clipboardName}
                         onSelect={() => onSelect({ kind: 'listener', id: lane.listener.id })}
                         onToggle={() => onToggleListener(lane.listener)}
                         onEdit={() => onEdit({ kind: 'listener', id: lane.listener.id })}
                         onDelete={() => onDelete({ kind: 'listener', id: lane.listener.id })}
+                        onPaste={() => onPasteRoute(lane.listener.id)}
                       />
                     </div>
 
@@ -1065,6 +1097,7 @@ export function GatewayGraph({
                           onToggle={() => onToggleRoute(route)}
                           onEdit={() => onEdit({ kind: 'route', id: route.id })}
                           onDelete={() => onDelete({ kind: 'route', id: route.id })}
+                          onCopy={() => onCopyRoute(route)}
                           onAddTarget={(at) => onAddTarget(route, at)}
                           onMove={(delta) => onMoveRoute(route, delta)}
                           onGripDown={(e) => onGripDown(lane.listener.id, route.id)(e)}
