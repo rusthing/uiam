@@ -5,8 +5,8 @@
  * React 组件，在 `apps/index.tsx` 里按 id 分发——外壳（Dock / 启动台 / 窗口）
  * 只依赖这份元数据，不会因为某个业务页面改结构而跟着动。
  *
- * 这里登记的是**真实存在**的应用：内置应用直接渲染组件，八个外部控制台
- * （msg / alarm / dbz / syn / adm / dtw / jobx / dcc）全部走 federation，在桌面窗口里
+ * 这里登记的是**真实存在**的应用：内置应用直接渲染组件，九个外部控制台
+ * （msg / alarm / dbz / syn / adm / dtw / jobx / dcc / iec）全部走 federation，在桌面窗口里
  * 以 React 单例方式加载。iframe / external 适配器保留作为降级与兜底手段，但当前
  * 没有应用使用；sandbox / webcomponent 尚未接入，不在这里伪装成可用应用。
  */
@@ -173,6 +173,19 @@ export const APPS: AppMeta[] = [
     mode: 'federation',
     url: webUrl('VITE_DCC_WEB_URL', '/dcc-web/'),
     route: '/check-items',
+  },
+  {
+    id: 'iec',
+    name: '导入导出中心',
+    desc: 'CSV/Excel/JSON 导入、导出与运行记录',
+    c1: '#ffc069',
+    c2: '#d46b08',
+    w: 1680,
+    h: 920,
+    mode: 'federation',
+    // url 只作为联邦加载失败时的「独立打开」出口
+    url: webUrl('VITE_IEC_WEB_URL', '/iec-web/'),
+    route: '/',
   },
   {
     id: 'jobx',

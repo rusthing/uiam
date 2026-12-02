@@ -13,11 +13,14 @@ uiam 管理面前端：**macOS 桌面式**外壳 + 网关配置的结构化编�
 React 19 + Vite 8 + Tailwind 4。没有 UI 组件库，也没有路由库——窗口是内存状态，
 关掉就没了，URL 里塞不下「三个窗口叠着、哪个在最上面」这种事。
 
+外部控制台通过 Module Federation 接入，当前包括 msg / alarm / dbz / syn / adm / dtw /
+jobx / dcc / iec；`iec` 的远程入口是 `iec-web`，开发端口 `5178`。
+
 ## 跑起来
 
 ```bash
 npm install
-npm run dev      # http://127.0.0.1:5180
+npm run dev      # http://127.0.0.1:5183
 ```
 
 开发服务器把 `/uiam` 反代到 `http://127.0.0.1:9002`（`vite.config.ts`），
