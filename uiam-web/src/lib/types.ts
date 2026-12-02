@@ -56,7 +56,7 @@ export interface Route extends Audit {
   matcherJson: string
   toJson: string
   logJson?: string | null
-  /** 响应过滤器（JSON 文本）：redirect / html-base / html-replace / login-sign */
+  /** 响应过滤器（JSON 文本）：redirect / html-base / html-replace */
   filtersJson?: string | null
   /** 上游超时覆盖（JSON 文本）：connect / total-connect / read / write / idle，空 = 全用全局默认 */
   timeoutJson?: string | null

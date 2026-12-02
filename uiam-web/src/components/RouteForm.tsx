@@ -37,14 +37,6 @@ const FILTER_TEMPLATES = [
   { label: '重定向', json: '{"redirect":{"location-prefix":"/kibana"}}' },
   { label: 'HTML base', json: '{"html-base":"/spa-svr/"}' },
   { label: 'HTML 替换', json: '{"html-replace":["/v1/:/consul/v1/"]}' },
-  {
-    label: '登录签名（写 body）',
-    json: '{"login-sign":{"path":"POST:^/api/login$","destinations":["body-extra"],"private-key-path":"/usr/local/myapp/jwt-es512.pem","issuer":"zbz"}}',
-  },
-  {
-    label: '登录签名（header+cookie+body）',
-    json: '{"login-sign":{"path":"POST:^/api/login$","destinations":["header","cookie","body-extra"],"private-key-path":"/usr/local/myapp/jwt-es512.pem","issuer":"zbz"}}',
-  },
 ]
 
 type TabKey = 'basic' | 'matcher' | 'to' | 'advanced'
@@ -367,7 +359,7 @@ export function RouteForm({
           <section className="df-sec">
             <h3 className="df-sec-t">响应过滤器（可选）</h3>
             <p className="df-sec-d">
-              留空不过滤。登录签名写 header/cookie 时，命中路径由网关自己转发一次；私钥推荐写容器内 PEM 路径。
+              留空不过滤。登录令牌由 adm-svr 签发，网关不再做登录签名。
             </p>
             <FiltersEditor
               value={form.filtersJson}

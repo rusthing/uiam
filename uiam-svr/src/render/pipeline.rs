@@ -303,8 +303,7 @@ mod tests {
     fn 响应过滤器能渲染并自检() {
         let mut input = sample_input();
         input.routes[0].filters_json = Some(
-            r#"{"login-sign":{"path":"POST:^/adm/login$","destinations":["body-extra"],"private-key":"/ignored"}}"#
-                .to_string(),
+            r#"{"redirect":{"location":"/spa-svr/"}}"#.to_string(),
         );
         let rendered = render(&input, None).expect("过滤器配置必须能被 gatex 自检接受");
         assert!(
@@ -312,7 +311,7 @@ mod tests {
             "{}",
             rendered.toml
         );
-        assert!(rendered.toml.contains("login-sign"), "{}", rendered.toml);
+        assert!(rendered.toml.contains("redirect"), "{}", rendered.toml);
     }
 
     #[test]

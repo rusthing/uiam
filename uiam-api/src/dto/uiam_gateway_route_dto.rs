@@ -9,7 +9,7 @@ use robotech::macros::crud_dto;
 ///
 /// `matcher_json` / `to_json` / `log_json` / `filters_json` 分别对应 gatex 的
 /// `RouteMatcherConfig`（5 种变体）/ `ToConfig`（N 种变体）/ `LogConfig` /
-/// `ResponseFilterConfig`（含 redirect、htmlBase、htmlReplace、loginSign）。
+/// `ResponseFilterConfig`（含 redirect、htmlBase、htmlReplace）。
 /// 变体太多，拆成列既写不完也跟不上上游，所以统一存 JSON 文本，
 /// 由 svc 层做合法性校验。
 #[crud_dto]

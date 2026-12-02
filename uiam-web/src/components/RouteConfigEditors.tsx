@@ -482,7 +482,6 @@ export function FiltersEditor({
 }) {
   const d = useMemo(() => asDict(parseJson(value)), [value])
   const redirect = asDict(d?.redirect)
-  const login = asDict(d?.['login-sign'])
   const htmlReplace = Array.isArray(d?.['html-replace']) ? d['html-replace'] : []
   const hasAny = Boolean(d && Object.keys(d).length)
 
@@ -516,20 +515,6 @@ export function FiltersEditor({
           />
           HTML 替换 html-replace
         </label>
-        <label className="df-inline-check">
-          <input
-            type="checkbox"
-            checked={Boolean(login)}
-            onChange={(e) =>
-              setSection(
-                'login-sign',
-                e.target.checked,
-                '{"login-sign":{"path":"POST:^/api/login$","destinations":["body-extra"],"private-key-path":"/usr/local/myapp/jwt-es512.pem"}}',
-              )
-            }
-          />
-          登录签名 login-sign
-        </label>
       </div>
       {redirect && (
         <Field label="重定向前缀（location-prefix）">
@@ -547,38 +532,6 @@ export function FiltersEditor({
             placeholder="/kibana"
           />
         </Field>
-      )}
-      {login && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="登录路径（path）" hint="方法:正则，如 POST:^/api/login$">
-            <input
-              className="input"
-              value={str(login.path)}
-              onChange={(e) =>
-                onChange(patchJson(value, (obj) => {
-                  const l = asDict(obj['login-sign']) ?? {}
-                  setIf(l, 'path', e.target.value)
-                  obj['login-sign'] = l
-                  return obj
-                }))
-              }
-            />
-          </Field>
-          <Field label="私钥路径" hint="容器内 PEM 路径，不贴私钥正文">
-            <input
-              className="input"
-              value={str(login['private-key-path'])}
-              onChange={(e) =>
-                onChange(patchJson(value, (obj) => {
-                  const l = asDict(obj['login-sign']) ?? {}
-                  setIf(l, 'private-key-path', e.target.value)
-                  obj['login-sign'] = l
-                  return obj
-                }))
-              }
-            />
-          </Field>
-        </div>
       )}
       {!hasAny && (
         <p className="df-hint">未启用任何过滤器。勾选上面的开关，或在原生 JSON 里手写。</p>

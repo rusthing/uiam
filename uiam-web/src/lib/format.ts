@@ -261,14 +261,7 @@ export function routeFlags(
   if (t.cacheControl) flags.push('缓存头')
   if (t.upstreamTls) flags.push('上游 TLS')
   if (logJson && logJson.trim() && logJson.trim() !== '{}') flags.push('独立日志')
-  if (filtersJson && filtersJson.trim() && filtersJson.trim() !== '{}') {
-    try {
-      const filters = JSON.parse(filtersJson)
-      flags.push(filters['login-sign'] ? '登录签名' : '响应过滤器')
-    } catch {
-      flags.push('响应过滤器')
-    }
-  }
+  if (filtersJson && filtersJson.trim() && filtersJson.trim() !== '{}') flags.push('响应过滤器')
   if (timeoutJson && timeoutJson.trim() && timeoutJson.trim() !== '{}') flags.push('自定义超时')
   return flags
 }
