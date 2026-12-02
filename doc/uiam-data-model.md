@@ -1,10 +1,11 @@
 # uiam 一期数据模型（网关配置）
 
-> **建模状态**：uiam 尚未建立 PowerDesigner 模型（`model/uiam.ldm` / `uiam-pgsql.pdm`）。
-> 本文件当前是逻辑模型的文字真源；补建 PowerDesigner 模型时以本文件回填。
-> 表结构变更必须先改逻辑模型，再改迁移。
+> **建模状态**：uiam 已建立 PowerDesigner 模型 `model/uiam.ldm`（逻辑）与
+> `model/uiam-pgsql.pdm`（物理），模型是唯一事实源。本文件只解释设计取舍，
+> 字段/约束以模型为准；表结构变更必须先改模型，再生成 `model/create-table-pgsql.sql`
+> 与增量迁移。`model/check_model.py` 会校验模型、基线 SQL、迁移三者一致。
 
-> **范围**：只覆盖 `uiam-plan.md` 第 1 步（网关管理面）的 5 张表。
+> **范围**：覆盖 `uiam-plan.md` 第 1 步（网关管理面）的 5 张表，加上桌面偏好 `uiam_user_pref`，共 6 张。
 > 认证、工作台的表等做到那一步再设计——现在写出来大概率要改。
 > 旧的完整草案（含已作废的「uiam 自己校验密码」假设）见 `uiam-data-model-v2-full.md`，仅作历史参考。
 
@@ -39,6 +40,7 @@ PostgreSQL 有 `jsonb`、MySQL 有 `json`，但三方言要保持 DDL 同构，�
 | ③ | `uiam_gateway_route` | `listeners[].routes` / `tcp-listeners[].routes` | 几十 |
 | ④ | `uiam_gateway_balancer` | `balancers` | 几个 |
 | ⑤ | `uiam_gateway_release` | 无（发布产物，含渲染出的完整 TOML） | 每次发布 +1 |
+| ⑥ | `uiam_user_pref` | 无（桌面布局等前端偏好） | 每用户每 key 一行 |
 
 **没有 `uiam_gateway_cert`**：证书在 `ListenerAddrConfig.tls` 里，是 listener 的一部分，不是独立实体。
 **没有 `uiam_gateway_ops` / `_static`**：各 2~3 个字段，独立成表是负资产。
@@ -62,6 +64,7 @@ PostgreSQL 有 `jsonb`、MySQL 有 `json`，但三方言要保持 DDL 同构，�
 | ops_json | text NULL | `OpsConfig`：`health_path` / `metrics_path` / `addrs` |
 | static_json | text NULL | `StaticConfig`：`root_dir` / `page_404_path` |
 | upstream_error_json | text NULL | `UpstreamErrorConfig` |
+| auth_json | text NULL | 实例级 `[auth]` 配置；null 表示沿用 `extra_toml` |
 | remark | varchar(200) NULL | |
 | enabled | bool | 停用的实例不参与发布 |
 | 审计字段 | | |
@@ -99,6 +102,9 @@ HTTP 与 TCP 的 listener 结构同构（都是 `addrs` + `routes`），用 `kin
 | to_json | text | `ToConfig` |
 | log_json | text NULL | `LogConfig`，为空时用默认 |
 | filters_json | text NULL | `ResponseFilterConfig`（redirect / html-base / html-replace），为空时不过滤 |
+| auth | bool NULL | 路由级认证三态：null 随实例默认，true 要求认证，false 显式放行 |
+| timeout_json | text NULL | `RouteTimeoutConfig`，为空时用全局默认 |
+| limit_json | text NULL | `RouteLimitConfig`，为空时不限流 |
 | enabled | bool | |
 | 审计字段 | | |
 
@@ -142,7 +148,29 @@ UK `(gateway_id, version)`，索引 `(gateway_id, create_ms desc)`。
 
 **发布 ≠ 生效**：`pushed=true` 只代表 KV 写成功。网关是否真的加载了，要看网关侧日志或运维端点。
 
+### 3.6 `uiam_user_pref` — 用户偏好
+
+按用户保存桌面布局、组件外观等前端偏好；key 由前端约定，value 是 JSON 文本。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | i64 PK | |
+| user_id | i64 | 用户 ID，来自 `X-User-Id` |
+| pref_key | varchar(64) | 偏好键，如 `uiam-desktop`、`uiam-site` |
+| pref_value | text | JSON 文本，结构由对应模块解释 |
+| 审计字段 | | |
+
+UK `(user_id, pref_key)`，索引 `(user_id)`。
+
 ---
+
+### 3.7 模型与迁移的硬约束
+
+1. 改表结构，先在 `model/uiam.ldm` 改逻辑模型（唯一性用 Identifier 表达）；
+2. 再更新 `model/uiam-pgsql.pdm`，补齐数据库类型、索引和约束；
+3. 由物理模型生成 `model/create-table-pgsql.sql`；
+4. 最后写 `uiam-svr/migrations/pgsql/` 的增量迁移，只用于把已经跑过的库收敛到新设计；
+5. 提交前跑 `python3 model/check_model.py`，CI 会再跑一遍。迁移改了而 `model/` 没改，直接失败。
 
 ## 4. 渲染规则（库 → TOML）
 
@@ -227,13 +255,14 @@ if let Some(extra) = gateway.extra_toml {
 
 ## 7. 删除策略
 
-应用层实现，不用数据库外键（与项目其它服务一致）。
+数据库外键 + 应用层校验，两者都要有。外键保证孤儿行不会留在库里，应用层保证
+删除前给出可读的拒绝理由。
 
 | 操作 | 策略 |
 |---|---|
-| 删 `uiam_gateway` | 级联删其 listener / route / balancer / release |
-| 删 `uiam_gateway_listener` | 级联删其 route |
-| 删 `uiam_gateway_balancer` | 被任何 route 的 `to_json.name` 引用则**拒绝** |
+| 删 `uiam_gateway` | 数据库对 listener / balancer / release 是 `restrict`：先显式删子资源 |
+| 删 `uiam_gateway_listener` | 数据库对 route 是 `cascade`：路由跟着监听器走 |
+| 删 `uiam_gateway_balancer` | 数据库 `restrict`；应用层再校验被 route 的 `to_json.name` 引用则拒绝 |
 | 删 `uiam_gateway_route` | 直接删，无引用方 |
 | 删 `uiam_gateway_release` | **禁止物理删**，只保留 |
 
@@ -253,7 +282,7 @@ if let Some(extra) = gateway.extra_toml {
 
 ## 9. 下一步
 
-1. 本设计评审通过 → 生成 `uiam/migrations/{pgsql,mysql,sqlite}` 三方言 DDL
+1. 模型评审通过 → 由 `uiam-pgsql.pdm` 生成 `model/create-table-pgsql.sql`，再写增量迁移
 2. 建工程骨架（规划第 0 步）
-3. 按表实现 5 个实体 × 8 文件
+3. 按表实现 6 个实体 × 8 文件
 4. 实现渲染器 + 发布流水线

@@ -9,7 +9,7 @@
 | 步 | 内容 | 状态 |
 |---|---|---|
 | 0 | 工程骨架：`uiam-api` / `uiam-api-client` / `uiam-svr` + migrations | 已完成 |
-| 1 | 网关管理面：5 表 CRUD + 发布流水线 + 版本回滚 + 管理界面 | 已完成 |
+| 1 | 网关管理面：6 表 CRUD + 发布流水线 + 版本回滚 + 管理界面 | 已完成 |
 | 2 | 统一身份认证（SSO） | 未开始 |
 | 3 | 工作台 / 应用平台 | 未开始 |
 
@@ -30,12 +30,13 @@ uiam/
 ├── uiam-api-client/  feign 客户端
 ├── uiam-svr/         服务端（配置 / dao / svc / web / migrations）
 ├── uiam-web/         前端（原型在 prototype/）
+├── model/            PowerDesigner 模型（.ldm / .pdm）与建库基线
 └── doc/
     ├── uiam-plan.md         边界与分期
-    └── uiam-data-model.md   一期 5 表与发布流水线
+    └── uiam-data-model.md   设计取舍（字段以 model/ 为准）
 ```
 
-## 一期 5 张表
+## 一期 6 张表
 
 | 表 | 对应 `AppConfig` |
 |---|---|
@@ -44,6 +45,7 @@ uiam/
 | `uiam_gateway_route` | `listeners[].routes` |
 | `uiam_gateway_balancer` | `balancers` |
 | `uiam_gateway_release` | 发布产物，`content` 存渲染出的完整 TOML |
+| `uiam_user_pref` | 桌面布局等前端偏好，按用户 + key 存 JSON |
 
 ## 运行
 

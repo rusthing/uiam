@@ -1,7 +1,7 @@
 -- 发布记录增加备注列（兼容已初始化的库）
 --
--- 设计来源：doc/uiam-data-model.md §3.5（uiam 的 PowerDesigner 模型尚未补建，
--- 建好后需把该字段回填到 .ldm/.pdm，再由模型生成建库脚本）。
+-- 设计来源：model/uiam.ldm / model/uiam-pgsql.pdm 的 uiam_gateway_release.remark。
+-- 本文件只负责把已跑过的库收敛到模型；新库直接按 model/create-table-pgsql.sql 初始化。
 -- 发布时允许填一句「这次改了什么」，回看历史时不用只靠 diff 猜。
 -- 200 字与实例的 remark 列保持一致，足够写清一次变更的来由。
 alter table uiam_gateway_release add column if not exists remark VARCHAR(200) null;
