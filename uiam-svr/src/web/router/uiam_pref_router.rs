@@ -9,6 +9,7 @@
 use robotech::macros::router;
 
 #[router(routes [
-    ("/uiam/preferences", get(get_prefs_handler).put(save_prefs_handler))
+    ("/uiam/preferences", get(get_prefs_handler)),
+    ("/uiam/preferences", put(save_prefs_handler))
 ])]
 struct UiamPrefRouter;

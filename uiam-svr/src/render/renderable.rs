@@ -213,6 +213,11 @@ impl RenderInput {
                             // 只有「要求认证」才写 `auth = true`：默认不认证，
                             // 所以 false 整行不写，渲染出来的配置里只会看到受保护的路由。
                             auth: route.auth,
+                            // 身份头透传三态：uiam 管理面尚未提供逐路由配置，
+                            // 保持 None，让 gatex 沿用实例级默认。
+                            pass_identity_headers: None,
+                            pass_identity_reason: None,
+                            pass_identity_expires_ms: None,
                             // 超时与限流：库里为 null 就不写，让 gatex 用全局默认值。
                             // 写死默认值等于把 gatex 的默认值冻结在管理面里。
                             timeout: parse_opt_json::<RouteTimeoutConfig>(
