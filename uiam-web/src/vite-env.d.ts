@@ -14,6 +14,13 @@ interface ImportMetaEnv {
    * - 生产：`/uiam-svr` —— 网关按服务名分流，剥掉第一段后转发给 uiam-svr
    */
   readonly VITE_API_BASE?: string
+  /**
+   * adm 的「服务名段」前缀，应用目录（`/adm/app/directory`）走它。
+   *
+   * - 开发：留空 —— vite 把 `/adm` 反代到本机 adm-svr
+   * - 生产：`/adm-rs-svr` —— 与 `VITE_AUTH_BASE` 同一个服务前缀，但不带 `/adm`
+   */
+  readonly VITE_ADM_API_BASE?: string
   /** 顶部站点标题；留空用 `统一身份认证平台` */
   readonly VITE_SITE_NAME?: string
   /** 顶部站点图标：内置预设 id（gateway/grid/pulse/layers）或图片 URL */

@@ -17,6 +17,12 @@ export type AppMode =
   | 'federation'
   | 'sandbox'
   | 'webcomponent'
+  /**
+   * 目录里有、前端没有对应渲染器：既不是内置组件，也没登记联邦远程模块，
+   * 连 `homeUrl` 都没填。开着窗口只会说「没接入」，但留在启动台里能看见、
+   * 能搜到，比直接消失更容易让人发现是 adm 那边配漏了。
+   */
+  | 'pending'
 
 export interface AppCaps {
   theme: boolean
@@ -32,6 +38,7 @@ export const DEFAULT_CAPS: Record<AppMode, AppCaps> = {
   federation: { theme: true, title: true, route: true, toast: true },
   sandbox: { theme: true, title: true, route: true, toast: true },
   webcomponent: { theme: true, title: false, route: true, toast: true },
+  pending: { theme: false, title: false, route: false, toast: false },
 }
 
 export type AppComponent =

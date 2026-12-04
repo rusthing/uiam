@@ -15,6 +15,8 @@ import {
   useSiteConfig,
 } from '../lib/site'
 import { APP_MAP } from './meta'
+import { CustomAppsSection } from './CustomAppsSection'
+import { DirectorySection } from './DirectorySection'
 import { useToast } from '../components/Toast'
 import { useShell } from '../shell/state'
 import {
@@ -284,6 +286,10 @@ export function SettingsApp() {
           布局存于 {backend.label}。
         </span>
       </div>
+
+      <DirectorySection />
+
+      <CustomAppsSection />
 
       <div className="sec-label">窗口</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

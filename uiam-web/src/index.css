@@ -1899,6 +1899,13 @@ body.editing .wg-add {
   grid-template-columns: repeat(auto-fit, 136px);
   gap: 28px 12px;
   justify-content: center;
+  /* width:100% 是必需的：启动台是列向 flex + align-items:center，不写这一行
+     网格只按 max-content 撑、被 max-width 截成 888px，窄窗口下比视口还宽，
+     列数按 888 算出来之后首列会被推到视口左边外（表现为「第一个应用不见了」）。
+     flex:none 同理：列向 flex 的子项默认可收缩，内容会被压回容器高度，
+     看起来「塞不下」却滚不动，最后一行被 Dock 盖住。 */
+  width: 100%;
+  flex: none;
   max-width: 888px;
 }
 .lp-app {
@@ -1944,6 +1951,88 @@ body.editing .wg-add {
   font-weight: 500;
   color: #fff;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+/* 按端类型分组：只在目录里同时有多种端时出现。
+   整块可滚动——分组后行数会超过一屏，滚动条留给启动台自己，不裁网格。
+   底部留出 Dock 的高度：内容多于一行时最后一行会落在 Dock 底下，点不到。 */
+.launchpad {
+  overflow-y: auto;
+  padding-bottom: 96px;
+}
+.lp-group {
+  width: 100%;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.lp-group + .lp-group {
+  margin-top: 26px;
+}
+.lp-group-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.68);
+}
+.lp-group-count {
+  padding: 0 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, 0.8);
+}
+/* 目录没生效时的说明条：贴着搜索框下面，不抢应用的视觉重心。
+   搜索框自带 44px 下边距，说明条插在中间时把那 44px 收掉（:has 只在支持的
+   浏览器生效，不支持的只是多留一点空白，不影响可用性）。 */
+.lp-search:has(+ .lp-notice) {
+  margin-bottom: 14px;
+}
+.lp-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 620px;
+  margin-bottom: 26px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(255, 196, 92, 0.14);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 196, 92, 0.34);
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255, 236, 200, 0.94);
+}
+.lp-notice-btn {
+  flex: none;
+  padding: 3px 10px;
+  border: none;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.lp-notice-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.3);
+}
+.lp-notice-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.lp-empty {
+  padding: 30px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
 }
 
 /* ============================================================
@@ -2034,6 +2123,114 @@ body.editing .wg-add {
   display: block;
   position: relative;
   z-index: 1;
+}
+/* 自定义应用的图片图标：等比缩到和内置矢量图标同样的视觉重量。
+   图片自带底色时不再叠渐变，`object-fit: contain` 保证不被裁切。 */
+.tile-img {
+  width: 62%;
+  height: 62%;
+  object-fit: contain;
+  display: block;
+  position: relative;
+  z-index: 1;
+}
+/* 自定义应用没配图标：用名字首字。磁贴尺寸由各容器决定（Dock 50 / 启动台 68 /
+   组件 34 或 44），百分比字号跟的是父级字号而不是磁贴，所以这里按容器各给一档。 */
+.tile-letter {
+  position: relative;
+  z-index: 1;
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 600;
+  font-family: var(--font-display);
+  color: #fff;
+}
+.dock-item .tile .tile-letter {
+  font-size: 24px;
+}
+.lp-app .tile .tile-letter {
+  font-size: 32px;
+}
+.wg-app .tile .tile-letter {
+  font-size: 15px;
+}
+@container (min-width: 360px) {
+  .wg-app .tile .tile-letter {
+    font-size: 19px;
+  }
+}
+
+/* ============================================================
+   设置页：自定义应用（列表 + 行内表单）
+   ============================================================ */
+.ca-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 620px;
+}
+.ca-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.035);
+}
+.ca-tile {
+  width: 30px;
+  height: 30px;
+  border-radius: 26%;
+  flex: none;
+}
+.ca-tile .tile-letter {
+  font-size: 14px;
+}
+.ca-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ca-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--t1);
+}
+.ca-sub {
+  font-size: 11.5px;
+  color: var(--t3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ca-ops {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+.ca-form {
+  margin-top: 10px;
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(128, 128, 128, 0.035);
+}
+.ca-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 10px;
+}
+.ca-error {
+  margin: 0;
+  font-size: 12px;
+  color: #d4380d;
+}
+[data-theme='dark'] .ca-error {
+  color: #ff9c6e;
 }
 
 /* ============================================================

@@ -54,6 +54,18 @@ const OPERATOR_KEY = 'uiam-operator-id'
  */
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/+$/, '')
 
+/**
+ * adm 的服务名前缀：应用目录、验签公钥这些「别家服务」的接口走它。
+ *
+ * 生产 `VITE_ADM_API_BASE=/adm-rs-svr`（与 `VITE_AUTH_BASE` 同一个服务前缀，
+ * 只是这里不带 `/adm`——目录自己的路径就是 `/adm/app/directory`）；
+ * 开发留空，vite 把 `/adm` 反代到本机 adm-svr（9007）。
+ *
+ * 与 `API_BASE` 分开是因为它们指向**不同的服务**：混用一个变量，改 uiam 的
+ * 前缀会顺手把 adm 的请求打错地方。
+ */
+export const ADM_API_BASE = (import.meta.env.VITE_ADM_API_BASE ?? '').replace(/\/+$/, '')
+
 /** 前缀 + 服务内部路径。`path` 一定以 `/` 开头。 */
 function withBase(path: string): string {
   return `${API_BASE}${path}`

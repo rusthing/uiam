@@ -11,7 +11,7 @@
  * 位置固定，不参与固定栏的拖拽重排。
  */
 import { useEffect, useState } from 'react'
-import { APPS, APP_MAP } from '../apps/meta'
+import { APPS, APP_MAP, useRegistryVersion } from '../apps/meta'
 import { AppTile } from '../apps/AppTile'
 import { useToast } from '../components/Toast'
 import { cx } from '../components/ui'
@@ -50,6 +50,9 @@ const DESK_ICON = (
 export function Dock() {
   const shell = useShell()
   const toast = useToast()
+  // 目录到位、快捷方式增删都会原地重建 `APP_MAP`：不订阅这份信号，
+  // Dock 就会留着已经从 adm 目录里删掉的图标（或漏掉新加的应用）
+  useRegistryVersion()
   const [ctx, setCtx] = useState<{ id: string; x: number; y: number } | null>(null)
   /** 正在被拖的固定项。拖拽过程中经过别的图标就即时换位，松手不用再算落点 */
   const [dragId, setDragId] = useState<string | null>(null)

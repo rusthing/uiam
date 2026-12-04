@@ -7,6 +7,10 @@ import { attachStorageSync, initPreferences } from './lib/preferences'
 import { initSite } from './lib/site'
 import { syncOperatorFromSession } from './lib/session'
 import { initAppearance } from './shell/widgetAppearance'
+// 副作用导入：把偏好里的个人快捷方式在首次渲染前并进应用注册表，
+// 否则 Dock 的固定项、窗口几何这些启动时就读表的逻辑会先按「内置应用」筛一遍。
+import './apps/custom-apps'
+import { loadDirectory } from './apps/directory'
 
 // 主题的初值已经由 index.html 里的内联脚本写进 <html data-theme>，
 // 这里只是把模块内状态对齐过去，避免首次切换时判断错方向。
@@ -18,6 +22,9 @@ syncOperatorFromSession()
 initAppearance()
 attachStorageSync()
 void initPreferences()
+// 应用目录（adm 定义）：拿到后重建注册表，Dock / 启动台 / 窗口标题自动跟上。
+// 失败（未登录、无权限、后台不可用）只记状态、回落内置清单，不抛也不阻塞渲染。
+void loadDirectory()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root 不存在')

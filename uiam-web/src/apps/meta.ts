@@ -1,18 +1,33 @@
 /**
- * 应用注册表（元数据）。
+ * 应用注册表。
  *
- * 只放「桌面上要用的」信息：名字、图标渐变、默认窗口尺寸。真正的窗口内容是
- * React 组件，在 `apps/index.tsx` 里按 id 分发——外壳（Dock / 启动台 / 窗口）
- * 只依赖这份元数据，不会因为某个业务页面改结构而跟着动。
+ * ## 谁定义应用
  *
- * 这里登记的是**真实存在**的应用：内置应用直接渲染组件，九个外部控制台
- * （msg / alarm / dbz / syn / adm / dtw / jobx / dcc / iec）全部走 federation，在桌面窗口里
- * 以 React 单例方式加载。iframe / external 适配器保留作为降级与兜底手段，但当前
- * 没有应用使用；sandbox / webcomponent 尚未接入，不在这里伪装成可用应用。
+ * **adm 定义，uiam 渲染。**
+ *
+ * - `adm_app` 是唯一来源：叫什么、属于哪一端、点开去哪个地址、图标、排序、启停。
+ *   运行期由 `directory.ts` 从 `GET /adm/app/directory` 拉下来，`applyDirectory`
+ *   在这里合并。
+ * - uiam 只保留**渲染器**：`code` → 怎么活（内置 React 组件 / 联邦远程模块 /
+ *   站内 iframe / 新标签页）。这部分是代码，改不了也不能从后台配，所以留在这里。
+ * - 拉不到目录（没登录、没权限、网络断、后台还没跑迁移）时回落 `BUILTIN_APPS`：
+ *   桌面不能因为后台不可用就变空。`BUILTIN_APPS` 同时充当**外观参考表**——
+ *   渐变配色、默认窗口尺寸、初始路由这些属于端上的呈现，不进数据库。
+ *
+ * 外壳（Dock / 启动台 / 窗口）只依赖 `APPS` / `APP_MAP` 这两个同步表，不 import
+ * 任何业务组件；`APP_MAP` 是原地重建的，订阅 `useRegistryVersion()` 拿新引用。
+ *
+ * ## 一条硬规则
+ *
+ * `id` 就是 adm 的 `code`，窗口、偏好、打开次数、Dock 固定项全按它索引。
+ * 内置面板（gateway / api / settings / life / about）的 `code` 改了，前端就
+ * 找不到组件，那个应用在桌面上变成「没接入」——这是改 code 的唯一代价。
  */
+import { useSyncExternalStore } from 'react'
 import type { AppCaps, AppMode } from './runtime'
 
 export interface AppMeta {
+  /** 应用编码 = adm `adm_app.code`；内置应用沿用原来的 id */
   id: string
   name: string
   desc: string
@@ -22,14 +37,38 @@ export interface AppMeta {
   /** 默认窗口尺寸，实际开窗时会按视口裁一下 */
   w: number
   h: number
-  /** 嵌入模式；不填按 internal 处理（兼容原有四个内置应用） */
+  /** 渲染方式；不填按 internal 处理 */
   mode?: AppMode
-  /** iframe / external 的目标地址；开发期可用 VITE_XXX_WEB_URL 覆盖 */
+  /** iframe / external / 联邦失败时的独立出口地址 */
   url?: string
   /** iframe 打开后希望子应用定位到的初始路由 */
   route?: string
   /** 显式覆盖的能力；不填由模式推断 */
   caps?: Partial<AppCaps>
+  /** 图标图片地址（http(s) 或站点相对路径）；内置应用靠 `AppIcon` 的矢量图，不填 */
+  icon?: string
+  /**
+   * 运行期给个人挂的快捷方式（偏好 `uiam-apps`），不是应用定义。
+   * 只允许 `iframe` / `external` 两种模式。
+   */
+  custom?: boolean
+  /** 端类型：1-web、2-移动端、3-平板端、4-桌面客户端；来自 adm 目录 */
+  clientType?: number
+  /** 名字 / 简介 / 入口 / 图标 / 排序来自 adm 目录，不是前端写死的 */
+  managed?: boolean
+}
+
+/** 端类型文案；与 `adm-api/src/dic/client_type.rs` 一一对应 */
+export const CLIENT_TYPE_LABELS: Record<number, string> = {
+  1: 'Web',
+  2: '移动端',
+  3: '平板端',
+  4: '桌面客户端',
+}
+
+export function clientTypeLabel(type: number | undefined): string {
+  const value = type ?? 1
+  return CLIENT_TYPE_LABELS[value] ?? `端 ${value}`
 }
 
 /** 开发联调时允许把子应用指到别处；生产走同源前缀 */
@@ -37,7 +76,13 @@ function webUrl(key: string, fallback: string): string {
   return (import.meta.env[key] as string | undefined)?.trim() || fallback
 }
 
-export const APPS: AppMeta[] = [
+/**
+ * 内置应用：**渲染器 + 外观参考 + 离线兜底**。
+ *
+ * 这里的 `mode` / `w` / `h` / `c1` / `c2` / `route` 是前端的事实；`name` / `desc` /
+ * `url` 在目录可用时会被 adm 下发的值覆盖（`url` 只作联邦失败的独立出口）。
+ */
+export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'gateway',
     name: '网关配置',
@@ -134,7 +179,6 @@ export const APPS: AppMeta[] = [
     w: 1680,
     h: 920,
     mode: 'federation',
-    // url 只作为联邦加载失败时的「独立打开」出口
     url: webUrl('VITE_SYN_WEB_URL', '/syn-web/'),
     route: '/',
   },
@@ -183,7 +227,6 @@ export const APPS: AppMeta[] = [
     w: 1680,
     h: 920,
     mode: 'federation',
-    // url 只作为联邦加载失败时的「独立打开」出口
     url: webUrl('VITE_IEC_WEB_URL', '/iec-web/'),
     route: '/',
   },
@@ -201,9 +244,147 @@ export const APPS: AppMeta[] = [
   },
 ]
 
-export const APP_MAP: Record<string, AppMeta> = Object.fromEntries(
-  APPS.map((a) => [a.id, a]),
+const BUILTIN_MAP: Record<string, AppMeta> = Object.fromEntries(
+  BUILTIN_APPS.map((app) => [app.id, app]),
 )
+
+/** 没有登记外观的应用按编码取一组渐变：同一个编码每次颜色都一样，不会闪 */
+const FALLBACK_GRADIENTS: [string, string][] = [
+  ['#6f8cf7', '#2f4bc0'],
+  ['#2ad1d6', '#0a8a99'],
+  ['#ff9c6e', '#d4380d'],
+  ['#9254de', '#531dab'],
+  ['#95de64', '#237804'],
+  ['#ffc53d', '#ad4e00'],
+  ['#69c0ff', '#0958d9'],
+  ['#ff85c0', '#a8071a'],
+]
+
+function hashText(text: string): number {
+  let h = 0
+  for (let i = 0; i < text.length; i += 1) h = (h * 31 + text.charCodeAt(i)) | 0
+  return Math.abs(h)
+}
+
+/** 按种子取一组渐变（自定义快捷方式与目录新应用共用） */
+export function gradientOf(seed: string): [string, string] {
+  return FALLBACK_GRADIENTS[hashText(seed) % FALLBACK_GRADIENTS.length]
+}
+
+/** adm 目录下发的一行（`GET /adm/app/directory` 的 `extra[i]`） */
+export interface DirectoryRow {
+  code: string
+  name: string
+  clientType: number
+  homeUrl?: string | null
+  icon?: string | null
+  sortOrder: number
+  remark?: string | null
+}
+
+/**
+ * 目录行 → 桌面应用。
+ *
+ * 优先级：**渲染器 > 入口地址 > 待接入**。
+ * 有联邦远程模块的（msg / syn / …）永远走联邦——`homeUrl` 只当「独立打开」出口，
+ * 后台把地址改错也不会把窗口打回 iframe。没有渲染器的（财务、人事这类纯页面）
+ * 才按 `homeUrl` 决定 iframe（站内 `/…`）还是新标签页（完整 http(s)）。
+ */
+function fromRow(row: DirectoryRow): AppMeta {
+  const look = BUILTIN_MAP[row.code]
+  const homeUrl = row.homeUrl?.trim() || ''
+  const url = homeUrl || look?.url
+  const lookMode = look?.mode
+  const mode: AppMode =
+    lookMode === 'federation' || lookMode === 'internal'
+      ? lookMode
+      : url
+        ? url.startsWith('/')
+          ? 'iframe'
+          : 'external'
+        : 'pending'
+  const [c1, c2] = look ? [look.c1, look.c2] : gradientOf(row.code)
+  return {
+    id: row.code,
+    name: row.name || look?.name || row.code,
+    // 简介以 adm 的备注为准；没填就沿用内置描述，别让磁贴下面空白
+    desc: row.remark?.trim() || look?.desc || '',
+    c1,
+    c2,
+    w: look?.w ?? 1200,
+    h: look?.h ?? 760,
+    mode,
+    // 内置面板（internal）没有地址，别把 undefined 塞进 url
+    url: mode === 'internal' ? undefined : url,
+    route: look?.route,
+    caps: look?.caps,
+    icon: row.icon?.trim() || look?.icon,
+    clientType: row.clientType,
+    managed: true,
+  }
+}
+
+/**
+ * 全量应用表（目录 + 个人快捷方式；目录为空时是内置清单）。
+ *
+ * 故意用可变数组 / 对象：`state.tsx`、`app-usage.ts`、窗口标题这些地方都是**同步**
+ * 查表，改成每次取一份新对象会把订阅责任散到十几个调用点。目录或快捷方式变化时
+ * 由 `rebuild` 原地重建，组件通过 `useRegistryVersion()` 拿到新引用后重渲染。
+ */
+export const APPS: AppMeta[] = []
+export const APP_MAP: Record<string, AppMeta> = {}
+
+let directoryRows: DirectoryRow[] = []
+let customApps: AppMeta[] = []
+let version = 0
+const listeners = new Set<() => void>()
+
+function rebuild(): void {
+  const base: AppMeta[] = directoryRows.length
+    ? directoryRows.map(fromRow)
+    : BUILTIN_APPS.slice()
+  const taken = new Set(base.map((app) => app.id))
+  // 个人快捷方式不能占用目录里的编码：那是应用定义，不是偏好
+  const extra = customApps.filter((app) => !taken.has(app.id))
+  APPS.length = 0
+  APPS.push(...base, ...extra)
+  for (const key of Object.keys(APP_MAP)) delete APP_MAP[key]
+  for (const app of APPS) APP_MAP[app.id] = app
+  version += 1
+  listeners.forEach((fn) => fn())
+}
+
+/** 应用目录到位（空数组 = 没拉到，回落内置清单） */
+export function applyDirectory(rows: DirectoryRow[]): void {
+  directoryRows = rows
+  rebuild()
+}
+
+/** 个人快捷方式（偏好 `uiam-apps`）变化 */
+export function applyCustomApps(custom: AppMeta[]): void {
+  customApps = custom
+  rebuild()
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+const getVersion = () => version
+
+/**
+ * 订阅注册表版本号。
+ *
+ * `APPS` / `APP_MAP` 是原地重建的，引用不变；靠一个自增版本号让
+ * `useSyncExternalStore` 看见变化，再让调用方重新读表。
+ */
+export function useRegistryVersion(): number {
+  return useSyncExternalStore(subscribe, getVersion, getVersion)
+}
+
+// 首次求值：还没有目录、也没有快捷方式，桌面就是内置清单
+rebuild()
 
 /** Dock 固定栏的默认成员；用户可以右键改，存在 localStorage */
 export const DEFAULT_PINNED = [
