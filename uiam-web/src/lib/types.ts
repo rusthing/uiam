@@ -155,8 +155,8 @@ export interface BatchPublishResult {
 export interface GatewayReceipt {
   instance: string
   version: string
-  checksum: string | null
-  loadedChecksum: string | null
+  /** 正在服务的那一份配置的原文摘要（与 releaseChecksum 同源，可直接比） */
+  contentChecksum: string | null
   appliedAtMs: number
   reportedAtMs: number
   /** 回执年龄（毫秒），服务端算好，避免两边时钟不一致时前端减出负数 */

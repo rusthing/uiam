@@ -27,10 +27,12 @@ pub struct UiamGatewayReceiptVo {
     pub instance: String,
     /// 网关版本（回执里自报的，不是管理面猜的）
     pub version: String,
-    /// **正在服务**的那一份配置的语义摘要
-    pub checksum: Option<String>,
-    /// 最近一次从配置源读到的摘要
-    pub loaded_checksum: Option<String>,
+    /// **正在服务**的那一份配置的**原文**摘要（`sha256`，与发布记录的 `checksum` 同源）
+    ///
+    /// 它与 [`UiamGatewayReceiptsVo::release_checksum`] 直接可比：相等就是「这一份」。
+    /// 不再暴露网关内部的「语义摘要」——那个值依赖两侧编译进去的配置结构体逐字段
+    /// 相同，跨版本不可比，放在这里只会让人误以为是同一把尺子。
+    pub content_checksum: Option<String>,
     /// 当前配置生效时间（Unix 毫秒）
     pub applied_at_ms: u64,
     /// 回执上报时间（Unix 毫秒）
@@ -73,7 +75,11 @@ pub struct UiamGatewayReceiptsVo {
     pub consul_key: String,
     /// 线上版本号；从没发布过时为 `None`
     pub release_version: Option<i32>,
-    /// 线上版本的摘要；比对回执就靠它
+    /// 线上版本的**原文**摘要（`sha256(渲染出的 TOML)`，与 KV 里那串字节一致）
+    ///
+    /// 比对回执就靠它。注意它是字节摘要，不是「解析后结构体的摘要」：
+    /// 后者要求两侧的配置结构体定义完全一致，网关加一个字段就会永久误判
+    /// 「没生效」。
     pub release_checksum: Option<String>,
     /// 汇总结论：`all` / `partial` / `none`
     pub summary: String,

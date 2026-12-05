@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "gatex-svr"
-version = "2.0.17"
+version = "2.0.18"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1758,6 +1758,7 @@ dependencies = [
  "bytes",
  "clap",
  "config",
+ "futures-util",
  "hickory-resolver",
  "http",
  "httpdate",
@@ -4298,6 +4299,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
+ "serde_yaml",
  "socket2",
  "sqlx",
  "thiserror 2.0.21",

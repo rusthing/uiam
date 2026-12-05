@@ -26,10 +26,21 @@
 //! 做成后台定时刷新就得有生命周期管理、还要处理「网关卡住时任务堆积」，
 //! 收益是把一次几十毫秒的读换成前端少点一下。前端按需刷新即可。
 
+//! ## 比对的是「原文摘要」，不是「语义摘要」
+//!
+//! 网关上报的是它从配置中心读到的那串字节的 `sha256`，管理面比的是发布记录里
+//! `content` 的 `sha256`（也就是 `uiam_gateway_release.checksum` 存的同一个值）。
+//! 两边算的是同一串字节，因此跨版本、跨结构体定义都成立。
+//!
+//! **不要再改回「把发布记录解析成 `AppConfig` 再算摘要」**。那条路 2026-12-04 出过
+//! 事故：网关给配置结构加了两个字段并重新部署，管理面的二进制还是旧结构体，摘要
+//! 里凭空多了十几个键，于是每个副本都被判成「还在跑旧配置」——而它们跑的就是刚发
+//! 的那一份。结构体漂移只表现为两个字符串不相等，与「真的没生效」长得一模一样。
+
 use crate::kv::{KvError, get_consul_kv};
 use crate::mo::uiam_gateway::Entity as GatewayEntity;
+use crate::render::checksum;
 use crate::svc::load_latest_release;
-use gatex_svr::config::{AppConfig, config_checksum};
 use robotech::dao::DaoError;
 use robotech::db::get_db_conn;
 use robotech::svc::SvcError;
@@ -56,14 +67,19 @@ const RECEIPT_KEY_SUFFIX: &str = ".applied";
 /// 与 `gatex` 的 `ReceiptReport` 逐字段对齐（kebab-case）。这里不复用 gatex 的
 /// 结构体：那会把管理面的编译绑到网关的内部上报格式上，而回执只是一份跨进程
 /// 契约，适合在接收侧独立定义一次，字段对不上时按「解析失败」处理而不是编译失败。
+///
+/// 只取用得上的字段。网关那边还有「语义摘要」之类的调试信息，管理面既然不用它
+/// 判断任何事，就不要引进契约里——多一个字段就多一处要解释「这个值代表什么」。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct ReceiptPayload {
     instance: String,
     version: String,
-    checksum: Option<String>,
+    /// **正在服务**的那一份配置的原文摘要（`sha256`），比对就靠它
+    ///
+    /// 2.0.18 之前的网关没有这个字段，按 `None` 处理并明确告知无法核对。
     #[serde(default)]
-    loaded_checksum: Option<String>,
+    content_checksum: Option<String>,
     #[serde(default)]
     applied_at_ms: u64,
     #[serde(default)]
@@ -123,24 +139,14 @@ where
 
     let latest = load_latest_release(db, gateway_id).await?;
     let release_version = latest.as_ref().map(|release| release.version);
-    // 比对的必须是**语义摘要**，不是 `release.checksum`。后者是渲染文本的
-    // SHA-256，网关上报的是「解析后配置结构」的摘要——两套算法，直接比永远
-    // 不相等，界面上会永远显示「还在跑旧的配置」。
-    let mut warnings_for_checksum = Vec::new();
-    let release_checksum = latest.as_ref().map(|release| {
-        match semantic_checksum(&release.content) {
-            Some(checksum) => checksum,
-            None => {
-                // 历史内容解析不了时退回文本摘要：比不出来也总比 500 好，
-                // 但要说出来，否则用户会以为「摘要对不上 = 网关没生效」
-                warnings_for_checksum.push(format!(
-                    "发布记录 v{} 的内容解析不了，摘要比对退化为文本摘要，可能误报不一致",
-                    release.version
-                ));
-                release.checksum.clone()
-            }
-        }
-    });
+    // 比对的必须是**原文摘要**，而且两边算的是同一串字节：发布记录里的
+    // `checksum` 就是写进 KV 的那份 `content` 的 `sha256`（见 `render::checksum` 与
+    // 发布前的自检），网关算的是它从 KV 读回来的同一个值。于是「是不是这一份」
+    // 在跨版本、跨结构体定义时依然成立。
+    //
+    // **不要再把它换成「解析成 AppConfig 再算语义摘要」**：那要求两侧编译进去的
+    // 结构体逐字段相同，一侧先发版就永久误判（2026-12-04 的事故，见模块文档）。
+    let release_checksum = latest.as_ref().map(|release| release.checksum.clone());
 
     let kv = get_consul_kv().map_err(kv_err)?;
     let prefix = format!("{}{RECEIPT_KEY_SUFFIX}", gateway.consul_key);
@@ -150,9 +156,9 @@ where
     // 配置中心里**现在**是哪一份：网关只可能加载它，所以「网关 vs 发布记录」
     // 对不上时，先看配置中心站在哪一边，才知道该等还是该重发。
     // 读不到不影响结论，只是少一种更具体的话术。
-    let mut warnings = warnings_for_checksum;
+    let mut warnings = Vec::new();
     let kv_checksum = match kv.get(&gateway.consul_key).await {
-        Ok(Some(read)) => semantic_checksum(&read.content),
+        Ok(Some(read)) => Some(checksum(&read.content)),
         Ok(None) => {
             warnings.push(format!(
                 "配置中心里没有 {}：网关要么没发布过，要么 key 被删了",
@@ -231,33 +237,12 @@ where
     })
 }
 
-/// # 语义摘要：与网关上报的那一份同源
-///
-/// `release.checksum` 是**渲染文本**的 SHA-256；网关上报的是它把配置解析成
-/// `AppConfig` 之后再序列化算出的 SHA-256（见 gatex 的 `config_checksum`）。
-/// 两者算法不同，直接比永远不会相等。
-///
-/// 这里把发布时存下来的 TOML 原文重新解析成 gatex 的 `AppConfig` 再算一次摘要，
-/// 于是「管理面期望的那一份」与「网关正在服务的那一份」用的是同一个函数。
-/// 语义摘要的好处正在于此：同一份语义在任何进程、任何格式下都得到同一个值。
-///
-/// ## 参数
-/// - `content`：发布记录里的 TOML 原文
-///
-/// ## 返回值
-/// 解析成功时返回语义摘要；内容解析不了时返回 `None`（由调用方决定怎么退让）
-fn semantic_checksum(content: &str) -> Option<String> {
-    toml::from_str::<AppConfig>(content)
-        .ok()
-        .map(|config| config_checksum(&config))
-}
-
 /// # 把一条回执归类
 ///
 /// ## 参数
 /// - `payload`：网关写回来的原文
-/// - `release_checksum`：最新那一版发布的摘要（没发布过时为 `None`）
-/// - `kv_checksum`：配置中心里**现在**那一份的摘要（读不到时为 `None`）
+/// - `release_checksum`：最新那一版发布的**原文**摘要（没发布过时为 `None`）
+/// - `kv_checksum`：配置中心里**现在**那一份的原文摘要（读不到时为 `None`）
 /// - `now`：当前时间（Unix 毫秒）
 ///
 /// ## 返回值
@@ -299,12 +284,23 @@ fn classify(
             "mismatched",
             "还没发布过任何版本，但收到了回执（历史遗留？）".to_string(),
         ),
-        () if payload.checksum.as_deref() == release_checksum => {
+        // 老网关（2.0.18 之前）上报的是结构体摘要，与发布记录的字节摘要不可比。
+        // 明说「无法核对」，不要拿两个不可比的值比出「没生效」——那正是这个功能
+        // 上一次失效的形态：界面上天天报没生效，实际每个副本跑的都是新版。
+        () if payload.content_checksum.is_none() => (
+            "mismatched",
+            format!(
+                "副本 {} 没上报配置原文摘要（网关版本早于 2.0.18），无法核对是不是这一份；\
+                 把它重启到新版本后就能判断",
+                payload.version
+            ),
+        ),
+        () if payload.content_checksum.as_deref() == release_checksum => {
             ("applied", "正在服务的就是这次发布的这一份".to_string())
         }
         () => (
             "mismatched",
-            match payload.checksum.as_deref() {
+            match payload.content_checksum.as_deref() {
                 Some(actual) => {
                     let base = format!(
                         "还在跑旧的配置（当前 {}，期望 {}）",
@@ -326,7 +322,8 @@ fn classify(
                         None => format!("{base}，网关可能还没轮询到"),
                     }
                 }
-                None => "网关还没记录生效配置（可能刚启动）".to_string(),
+                // 上面已经拦掉 None，这里只是让 match 完整，不会走到
+                None => "网关没上报配置原文摘要".to_string(),
             },
         ),
     };
@@ -334,8 +331,7 @@ fn classify(
     UiamGatewayReceiptVo {
         instance: payload.instance,
         version: payload.version,
-        checksum: payload.checksum,
-        loaded_checksum: payload.loaded_checksum,
+        content_checksum: payload.content_checksum,
         applied_at_ms: payload.applied_at_ms,
         reported_at_ms: payload.reported_at_ms,
         age_ms,
@@ -418,12 +414,11 @@ fn kv_err(err: KvError) -> SvcError {
 mod tests {
     use super::*;
 
-    fn payload(checksum: Option<&str>, reported_at_ms: u64) -> ReceiptPayload {
+    fn payload(content_checksum: Option<&str>, reported_at_ms: u64) -> ReceiptPayload {
         ReceiptPayload {
             instance: "gatex-rs-svr01-7c9f4d".to_string(),
-            version: "2.0.17".to_string(),
-            checksum: checksum.map(str::to_string),
-            loaded_checksum: None,
+            version: "2.0.18".to_string(),
+            content_checksum: content_checksum.map(str::to_string),
             applied_at_ms: 1_700_000_000_000,
             reported_at_ms,
             pending: false,
@@ -536,11 +531,25 @@ mod tests {
     }
 
     #[test]
-    fn 还没生效配置的副本单独说明() {
+    fn 老网关没上报原文摘要时明说无法核对() {
+        // 2.0.18 之前的网关只报结构体摘要。那个值与发布记录的字节摘要不可比，
+        // 必须明说「无法核对」——不能拿两个不可比的值比出「没生效」，
+        // 那正是这个功能上一次失效的形态：界面天天报没生效，实际跑的都是新版。
         let now = 1_700_000_010_000;
-        let item = classify(payload(None, now), Some("new22222"), None, now);
-        assert_eq!(item.status, "mismatched");
-        assert!(item.detail.contains("刚启动"), "{}", item.detail);
+        let mut item = payload(None, now);
+        item.version = "2.0.17".to_string();
+        let classified = classify(item, Some("new22222"), None, now);
+        assert_eq!(classified.status, "mismatched");
+        assert!(
+            classified.detail.contains("无法核对"),
+            "{}",
+            classified.detail
+        );
+        assert!(
+            classified.detail.contains("2.0.17"),
+            "要说清是哪个版本，用户才知道该升级哪一个：{}",
+            classified.detail
+        );
     }
 
     #[test]
@@ -619,9 +628,8 @@ mod stale_tests {
     fn receipt(instance: &str, reported_at_ms: u64) -> ReceiptPayload {
         ReceiptPayload {
             instance: instance.to_string(),
-            version: "2.0.17".to_string(),
-            checksum: Some("aaaa".to_string()),
-            loaded_checksum: Some("aaaa".to_string()),
+            version: "2.0.18".to_string(),
+            content_checksum: Some("aaaa".to_string()),
             applied_at_ms: reported_at_ms,
             reported_at_ms,
             pending: false,
@@ -656,42 +664,43 @@ mod stale_tests {
 
 #[cfg(test)]
 mod checksum_tests {
-    use super::*;
-
+    /// # 发布记录的摘要必须与网关上报的原文摘要同算法
+    ///
+    /// 这是整条回执链路上唯一的跨进程约定，而且它**错了不报错**：两侧算出的
+    /// 字符串都「看起来像 sha256」，只是永远不相等，于是每个副本都被判成
+    /// 「还在跑旧配置」。因此这里直接拿网关那边的实现比一遍，而不是各写一份
+    /// 再靠人眼保证它们相同。
+    ///
+    /// 只在测试里引用 `gatex_svr`：生产代码不依赖网关的任何类型，网关改了配置
+    /// 结构体不会影响管理面判定。
     #[test]
-    fn 语义摘要不受注释和空格影响() {
-        // 这就是它必须独立存在的原因：`release.checksum` 是渲染文本的
-        // SHA-256，改一行注释就变；而网关上报的是结构摘要。两者直接比
-        // 永远对不上，界面上会永远显示「还在跑旧的配置」
-        let plain = "auto-options = true\n";
-        let noisy = "# 渲染器加的注释\nauto-options   =   true\n";
-
-        assert_ne!(
-            crate::render::checksum(plain),
-            crate::render::checksum(noisy),
-            "文本摘要本来就该跟着文本变"
-        );
-        assert_eq!(
-            semantic_checksum(plain),
-            semantic_checksum(noisy),
-            "语义一样就必须得到同一个摘要"
-        );
-        assert!(semantic_checksum(plain).is_some());
+    fn 与网关的原文摘要逐字节一致() {
+        for sample in [
+            "",
+            "a",
+            "auto-options = true\n",
+            "[auth]\ndefault-access-policy = \"public\"\n",
+            "# 注释也算字节\nkey = \"中文\"\n",
+        ] {
+            assert_eq!(
+                crate::render::checksum(sample),
+                gatex_svr::config::content_checksum(sample),
+                "同一串字节在两侧必须得到同一个摘要：{sample:?}"
+            );
+        }
     }
 
     #[test]
-    fn 解析不了的内容返回_none_交给调用方退让() {
-        // 不在这里 panic 也不返回空串：摘要为空会让每条回执都「不一致」，
-        // 于是所有实例都被误报成没生效
-        assert_eq!(semantic_checksum("this is = = not toml"), None);
-    }
-
-    #[test]
-    fn 省略默认值和写全默认值是同一个摘要() {
-        assert_eq!(
-            semantic_checksum(""),
-            semantic_checksum("auto-options = true\n"),
-            "管理面渲染时省略了默认值，网关读回来是补全后的结构，语义相同"
-        );
+    fn 摘要就是_kv_里那串字节的摘要() {
+        // 发布时 `uiam_gateway_release.checksum` 存的就是 `render::checksum(content)`，
+        // KV 里写的也是同一个 `content`。所以网关读回来的字节算出的摘要能直接与
+        // `release.checksum` 比。
+        let content = "listeners = []\n";
+        let digest = crate::render::checksum(content);
+        // 已知答案：编码必须是「64 位小写十六进制、不带前缀」，网关那边同样如此
+        assert_eq!(digest.len(), 64);
+        assert!(digest.chars().all(|ch| ch.is_ascii_digit() || ch.is_ascii_lowercase()));
+        // 字节不同就是不同：不做规范化，也不忽略末尾换行
+        assert_ne!(crate::render::checksum("listeners = []"), digest);
     }
 }
