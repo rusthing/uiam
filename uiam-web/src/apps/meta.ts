@@ -242,6 +242,18 @@ export const BUILTIN_APPS: AppMeta[] = [
     url: webUrl('VITE_JOBX_WEB_URL', '/jobx-web/'),
     route: '/',
   },
+  {
+    id: 'oss',
+    name: '对象存储',
+    desc: '存储桶、文件引用与上传下载',
+    c1: '#6ea8ff',
+    c2: '#1b2b4a',
+    w: 1680,
+    h: 920,
+    mode: 'federation',
+    url: webUrl('VITE_OSS_WEB_URL', '/oss-web/'),
+    route: '/',
+  },
 ]
 
 const BUILTIN_MAP: Record<string, AppMeta> = Object.fromEntries(

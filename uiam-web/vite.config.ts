@@ -76,6 +76,12 @@ export default defineConfig(({ command, mode }) => {
             entry: remoteEntry('/jobx-web/remoteEntry.js', 'VITE_JOBX_REMOTE_ENTRY', 'http://localhost:5180/remoteEntry.js'),
             shareScope: 'default',
           },
+          'oss-web': {
+            type: 'module',
+            name: 'oss-web',
+            entry: remoteEntry('/oss-web/remoteEntry.js', 'VITE_OSS_REMOTE_ENTRY', 'http://localhost:5179/remoteEntry.js'),
+            shareScope: 'default',
+          },
           'dcc-web': {
             type: 'module',
             name: 'dcc-web',
@@ -118,6 +124,19 @@ export default defineConfig(({ command, mode }) => {
         // 这里把它反代给 ieh-svr；生产由网关的 /ieh-svr 前缀接管。
         '^/ieh/': {
           target: env.VITE_IEH_PROXY_TARGET?.trim() || 'http://127.0.0.1:9014',
+          changeOrigin: true,
+        },
+        // 联邦窗口里 oss-web 的请求落在宿主源（uiam），开发态没有网关：
+        // 它与生产一样带服务名前缀 /oss-svr，这里剥掉后转给 oss-svr（9840）。
+        // 不用 /api：adm / syn 的 dev 也在用， Federated 下会互相抢反代。
+        '/oss-svr': {
+          target: env.VITE_OSS_PROXY_TARGET?.trim() || 'http://127.0.0.1:9840',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/oss-svr/, ''),
+        },
+        // /oss/* 原样反代，便于直接调试后端路由。
+        '/oss': {
+          target: env.VITE_OSS_PROXY_TARGET?.trim() || 'http://127.0.0.1:9840',
           changeOrigin: true,
         },
         // 「从 adm 拉取验签公钥」：开发态没有网关，直接反代 adm-svr（9007）。

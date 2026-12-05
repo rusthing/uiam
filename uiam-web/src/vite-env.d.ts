@@ -103,6 +103,12 @@ declare module 'jobx-web/jobx-app' {
   export default App
 }
 
+declare module 'oss-web/oss-app' {
+  import type { ComponentType } from 'react'
+  const App: ComponentType<FederatedAppProps>
+  export default App
+}
+
 declare module 'dcc-web/dcc-app' {
   import type { ComponentType } from 'react'
   const App: ComponentType<FederatedAppProps>
