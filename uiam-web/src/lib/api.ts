@@ -190,7 +190,13 @@ export const api = {
       request<RenderPreview>('GET', `/uiam/gateway/render-preview/${gatewayId}`),
     publish: (
       gatewayId: string,
-      opts: { force: boolean; confirmRestart: boolean; remark?: string | null },
+      opts: {
+        force: boolean
+        confirmRestart: boolean
+        /** 已确认 KV 里有手工改动、这次按库里的配置覆盖（服务端默认拒绝） */
+        allowKvDrift: boolean
+        remark?: string | null
+      },
     ) => request<PublishResult>('POST', `/uiam/gateway/publish/${gatewayId}`, opts),
     rollback: (releaseId: string, opts: { confirmRestart: boolean }) =>
       request<PublishResult>('POST', `/uiam/gateway/rollback/${releaseId}`, opts),
@@ -214,6 +220,8 @@ export const api = {
       dryRun: boolean
       force: boolean
       confirmRestart: boolean
+      /** 已确认某些实例的 KV 有手工改动、本批按库里的配置覆盖 */
+      allowKvDrift: boolean
       remark?: string | null
     }) => request<BatchPublishResult>('POST', '/uiam/gateway/publish-batch', opts),
   },

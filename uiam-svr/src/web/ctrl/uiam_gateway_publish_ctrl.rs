@@ -70,7 +70,7 @@ pub async fn render_preview_handler(
 ///
 /// ## 请求体
 /// * `UiamGatewayPublishDto` - `force`（内容没变也推）、`confirmRestart`（已确认重启）、
-///   `remark`（可选发布备注，最多 200 字）
+///   `allowKvDrift`（已确认覆盖手工改动的 KV）、`remark`（可选发布备注，最多 200 字）
 ///
 /// ## 请求头
 /// * `X-User-Id` - 操作者 ID，记进发布记录的 `creater_id`，必需
@@ -78,6 +78,7 @@ pub async fn render_preview_handler(
 /// ## 返回值
 /// * `Ro<UiamGatewayPublishVo>` - 新版本号、摘要、是否真的推了、`ModifyIndex`、告警
 /// * 有结构性变更但没带 `confirmRestart` 返回 400，`msg` 说明为什么要重启
+/// * KV 里有手工内容且没带 `allowKvDrift` 返回 400，`msg` 说明如何同步或确认覆盖
 /// * Consul 写失败返回 500，`detail` 说明「记录已生成、状态未推送」
 #[utoipa::path(
     post,
@@ -98,6 +99,7 @@ pub async fn publish_handler(
         operator_id,
         force: dto.force,
         confirm_restart: dto.confirm_restart,
+        allow_kv_drift: dto.allow_kv_drift,
         remark: dto.remark,
     };
 
@@ -240,6 +242,7 @@ pub async fn publish_batch_handler(
         dry_run: dto.dry_run,
         force: dto.force,
         confirm_restart: dto.confirm_restart,
+        allow_kv_drift: dto.allow_kv_drift,
         remark: dto.remark,
     };
 

@@ -137,6 +137,7 @@ export function GatewayApp() {
   const doPublish = async (opts: {
     force: boolean
     confirmRestart: boolean
+    allowKvDrift: boolean
     remark?: string | null
   }) => {
     if (!gatewayId) return

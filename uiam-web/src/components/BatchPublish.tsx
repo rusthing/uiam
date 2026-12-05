@@ -73,6 +73,8 @@ export function BatchPublishDialog({
   const [phase, setPhase] = useState<'select' | 'preview' | 'done'>('select')
   const [selected, setSelected] = useState<string[]>(currentId ? [currentId] : [])
   const [confirmRestart, setConfirmRestart] = useState(false)
+  /** 已确认某些实例的 KV 有手工改动、本批按库里的配置覆盖 */
+  const [allowKvDrift, setAllowKvDrift] = useState(false)
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<BatchPublishResult | null>(null)
   const [result, setResult] = useState<BatchPublishResult | null>(null)
@@ -83,6 +85,14 @@ export function BatchPublishDialog({
     () => (preview?.items ?? []).filter((item) => item.status === 'would-restart'),
     [preview],
   )
+  /** 预检被「KV 有手工改动」挡下的实例；服务端把 allowKvDrift 写进了提示语 */
+  const driftBlocked = useMemo(
+    () =>
+      (preview?.items ?? []).filter(
+        (item) => item.status === 'failed' && item.message.includes('allowKvDrift'),
+      ),
+    [preview],
+  )
 
   /** 关窗时把状态清干净：下一次打开应该是全新的一轮，而不是上次的残留 */
   const close = () => {
@@ -91,6 +101,7 @@ export function BatchPublishDialog({
     setPreview(null)
     setResult(null)
     setConfirmRestart(false)
+    setAllowKvDrift(false)
     setRemark('')
     setSelected(currentId ? [currentId] : [])
   }
@@ -99,10 +110,11 @@ export function BatchPublishDialog({
     setSelected((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]))
     // 改动选择就作废上次的预检结果：拿旧结论去发新一批是最容易出错的地方
     setPreview(null)
+    setAllowKvDrift(false)
     setPhase('select')
   }
 
-  const runPreview = async () => {
+  const runPreview = async (override?: boolean) => {
     setBusy(true)
     try {
       const data = await api.publish.publishBatch({
@@ -110,6 +122,7 @@ export function BatchPublishDialog({
         dryRun: true,
         force: false,
         confirmRestart: false,
+        allowKvDrift: override ?? allowKvDrift,
       })
       setPreview(data)
       setPhase('preview')
@@ -130,6 +143,7 @@ export function BatchPublishDialog({
         dryRun: false,
         force: false,
         confirmRestart,
+        allowKvDrift,
         remark: remark.trim() || null,
       })
       setResult(data)
@@ -179,7 +193,7 @@ export function BatchPublishDialog({
           {phase === 'select' && (
             <button
               className="btn btn-primary btn-sm"
-              onClick={runPreview}
+              onClick={() => runPreview()}
               disabled={busy || selected.length === 0}
             >
               {busy ? <Spinner size={12} /> : <IconRefresh size={13} />} 预检
@@ -189,7 +203,11 @@ export function BatchPublishDialog({
             <button
               className="btn btn-primary btn-sm"
               onClick={runPublish}
-              disabled={busy || (restarting.length > 0 && !confirmRestart)}
+              disabled={
+                busy ||
+                (restarting.length > 0 && !confirmRestart) ||
+                (driftBlocked.length > 0 && !allowKvDrift)
+              }
             >
               {busy ? <Spinner size={12} /> : <IconUpload size={13} />} 确认发布
             </button>
@@ -265,6 +283,27 @@ export function BatchPublishDialog({
               <span>{note}</span>
             </div>
           ))}
+
+          {phase === 'preview' && driftBlocked.length > 0 && (
+            <label className="bp-confirm">
+              <input
+                type="checkbox"
+                checked={allowKvDrift}
+                onChange={(e) => {
+                  const next = e.target.checked
+                  setAllowKvDrift(next)
+                  // 带着标记重新预检，让列表如实反映「放行后会怎样」，
+                  // 否则界面会一边显示「失败」一边让人点确认发布
+                  void runPreview(next)
+                }}
+              />
+              <span>
+                我已确认这 {driftBlocked.length} 个实例的 Consul KV 有手工改动
+                （{driftBlocked.map((item) => item.name).join('、')}），本批按库里的配置覆盖。
+                <b>更安全的做法</b>是先把 KV 改动同步回数据库。
+              </span>
+            </label>
+          )}
 
           {phase === 'preview' && restarting.length > 0 && (
             <label className="bp-confirm">

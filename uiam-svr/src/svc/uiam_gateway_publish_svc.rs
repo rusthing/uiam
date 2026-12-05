@@ -31,15 +31,16 @@
 //! 1. 读整棵子树 → 渲染 → 自检 → 试装配 → 与上一版做结构比对
 //! 2. 内容没变且已推送 → 直接返回「已跳过」，**不产生新版本**
 //! 3. 有结构性变更但没确认 → 拒绝，让用户先看明白为什么要重启
-//! 4. 分配版本号 → 落库（`pushed = false`）
-//! 5. PUT Consul KV
-//! 6. 回填 `pushed = true` / `pushed_ms`
+//! 4. KV 里有一份不是本系统发出去的内容 → 拒绝，先同步回库或显式确认覆盖
+//! 5. 分配版本号 → 落库（`pushed = false`）
+//! 6. PUT Consul KV
+//! 7. 回填 `pushed = true` / `pushed_ms`
 //!
-//! 第 4 步在第 5 步之前，是刻意的：**先落库再推送**，推失败了库里留下一条
+//! 第 5 步在第 6 步之前，是刻意的：**先落库再推送**，推失败了库里留下一条
 //! 「未推送」的记录，能看见「这一版生成过、但没发出去」。反过来先推后落库，
 //! 推成功而落库失败的话，KV 里有一份没有任何记录对应的配置——那才是真的失控。
 //!
-//! 第 6 步失败不会把整个发布判失败：KV 已经写成功了，配置就是生效了，
+//! 第 7 步失败不会把整个发布判失败：KV 已经写成功了，配置就是生效了，
 //! 这时候报错等于让用户以为没发出去、再点一次。所以降级为告警。
 //!
 //! ## 回滚为什么不重新渲染
@@ -99,6 +100,8 @@ pub struct PublishOptions {
     pub force: bool,
     /// 已确认本次发布允许重启网关
     pub confirm_restart: bool,
+    /// 已确认 KV 有手工改动、按库里的配置覆盖（默认拒绝）
+    pub allow_kv_drift: bool,
     /// 发布备注（可选，服务端会 trim 并限制 200 字）
     pub remark: Option<String>,
 }
@@ -116,6 +119,8 @@ pub struct BatchPublishOptions {
     pub force: bool,
     /// 已确认本批允许重启
     pub confirm_restart: bool,
+    /// 已确认某些实例的 KV 有手工改动、按库里的配置覆盖（默认拒绝）
+    pub allow_kv_drift: bool,
     /// 本批统一的发布备注（写进每个实例的发布记录）
     pub remark: Option<String>,
 }
@@ -219,6 +224,9 @@ where
 {
     let input = load_render_input(db, gateway_id).await?;
     let latest = load_latest_release(db, gateway_id).await?;
+    // 漂移判定要跟「线上基线」比，而基线未必就是最新一条记录：上一次推送成功、
+    // 但回填 pushed 失败时，KV 里是最新版本而库里那条还是 unpushed。
+    let pushed_baseline = load_latest_pushed_release(db, gateway_id).await?;
     let previous = latest.as_ref().map(to_previous);
     let rendered = render(&input, previous.as_ref()).map_err(render_err)?;
     let remark = normalize_remark(options.remark.as_deref())?;
@@ -260,13 +268,28 @@ where
         options.confirm_restart,
     )?;
 
-    // ---- 三、KV 现状与数据库不一致时说清楚（只告警，不拦）----
-    if let Some(note) = drift_note(
+    // ---- 三、KV 有手工内容就硬拦，除非显式确认覆盖 ----
+    // 「只告警不拦」在这里等价于「没人看」：发布是拿库覆盖线上，盖掉手工配置
+    // 不会有任何报错，等发现时已经找不回来了。信息不足（读不到 / key 不存在）
+    // 仍只提示——那两种情况本来就没有东西可被盖掉。
+    let drift = classify_kv_drift(
         &kv_state,
         &resolve_consul_key(&input.gateway.consul_key),
         latest.as_ref(),
-    ) {
+        pushed_baseline.as_ref(),
+    );
+    if let Some(note) = drift.notice() {
         warnings.push(note);
+    }
+    if let Some(reason) = drift.rejection()
+        && !options.allow_kv_drift
+    {
+        return Err(SvcError::Validation(
+            validator::ValidationError::new("allowKvDrift").with_message(Cow::Owned(reason)),
+        ));
+    }
+    if drift.rejection().is_some() {
+        warnings.push("已显式确认覆盖手工改动的 KV；建议把改动同步回数据库".to_string());
     }
 
     // ---- 四到六、落库 → 推送 → 回填 ----
@@ -352,7 +375,7 @@ where
     // ---- 一、逐个预检。预检只读，可以放心把每一个都跑一遍 ----
     let mut plans = Vec::with_capacity(options.ids.len());
     for gateway_id in &options.ids {
-        plans.push(preflight(db, *gateway_id, options.force).await);
+        plans.push(preflight(db, *gateway_id, options.force, options.allow_kv_drift).await);
     }
 
     let failed_plans: Vec<&GatewayPlan> =
@@ -470,6 +493,7 @@ where
                 operator_id: options.operator_id,
                 force: options.force,
                 confirm_restart: options.confirm_restart,
+                allow_kv_drift: options.allow_kv_drift,
                 remark: remark.clone(),
             },
         )
@@ -632,7 +656,7 @@ impl GatewayPlan {
 /// - `db`：数据库连接
 /// - `gateway_id`：网关实例 id
 /// - `force`：强制推送（预检里表现为「不算已是最新」）
-async fn preflight<C>(db: &C, gateway_id: u64, force: bool) -> GatewayPlan
+async fn preflight<C>(db: &C, gateway_id: u64, force: bool, allow_kv_drift: bool) -> GatewayPlan
 where
     C: ConnectionTrait + Sync,
 {
@@ -662,6 +686,17 @@ where
             };
         }
     };
+    let pushed_baseline = match load_latest_pushed_release(db, gateway_id).await {
+        Ok(baseline) => baseline,
+        Err(err) => {
+            return GatewayPlan {
+                gateway_id,
+                name,
+                consul_key,
+                action: Err(format!("读取线上基线失败：{err}")),
+            };
+        }
+    };
     let previous = latest.as_ref().map(to_previous);
     let rendered = match render(&input, previous.as_ref()) {
         Ok(rendered) => rendered,
@@ -675,6 +710,27 @@ where
         }
     };
 
+    // 预检阶段就回读 KV：批量是「先全部预检，再逐个发」。如果漂移留到逐个发布
+    // 时才被 publish_with_db 发现，就会出现「前几台发完了、最后一台拒绝」——
+    // 正是批量设计要避免的半成品状态。
+    let kv_state = read_kv(&consul_key).await;
+    let drift = classify_kv_drift(
+        &kv_state,
+        &resolve_consul_key(&consul_key),
+        latest.as_ref(),
+        pushed_baseline.as_ref(),
+    );
+    if let Some(reason) = drift.rejection()
+        && !allow_kv_drift
+    {
+        return GatewayPlan {
+            gateway_id,
+            name,
+            consul_key,
+            action: Err(reason),
+        };
+    }
+
     // 与发布阶段同一套「要不要跳过」判定，包含回读 KV 确认线上真是这一份
     let mut up_to_date = false;
     let mut online_version = None;
@@ -682,7 +738,6 @@ where
         && latest.checksum == rendered.checksum
         && latest.pushed
     {
-        let kv_state = read_kv(&consul_key).await;
         let kv_same = matches!(
             &kv_state,
             KvState::Present { content, .. } if checksum(content) == rendered.checksum
@@ -968,6 +1023,34 @@ where
 
     ReleaseEntity::find()
         .filter(crate::mo::uiam_gateway_release::Column::GatewayId.eq(gateway_id_i64))
+        .order_by_desc(crate::mo::uiam_gateway_release::Column::Version)
+        .limit(1)
+        .one(db)
+        .await
+        .map_err(db_err)
+}
+
+/// # 线上基线：版本号最大的那条「已推送」发布记录
+///
+/// 漂移判定不能用「最新一条记录」当唯一基准。上一次 PUT 成功、回填 `pushed`
+/// 失败时，库里最新那条还是 `pushed = false`，而 KV 里已经是它的内容；
+/// 反过来，正常改了库里的配置、还没发布时，KV 也仍然是上一版的内容。
+/// 这两种都不是「有人手工改了 KV」，拿最新记录硬比会误伤。
+// 与同文件其余查询函数同一个既有告警：SvcError 的 Err 变体过大（rustc 1.98 新 lint），
+// 这里不单独引入 Box 破坏调用侧的一致性
+#[allow(clippy::result_large_err)]
+pub async fn load_latest_pushed_release<C>(
+    db: &C,
+    gateway_id: u64,
+) -> Result<Option<ReleaseModel>, SvcError>
+where
+    C: ConnectionTrait + Sync,
+{
+    let gateway_id_i64 = to_i64(gateway_id)?;
+
+    ReleaseEntity::find()
+        .filter(crate::mo::uiam_gateway_release::Column::GatewayId.eq(gateway_id_i64))
+        .filter(crate::mo::uiam_gateway_release::Column::Pushed.eq(true))
         .order_by_desc(crate::mo::uiam_gateway_release::Column::Version)
         .limit(1)
         .one(db)
@@ -1325,53 +1408,122 @@ async fn read_kv(consul_key: &str) -> KvState {
     }
 }
 
-/// # KV 现状与数据库不一致时的那句话
+/// # KV 现状相对数据库发布记录的偏差分级
 ///
-/// 数据库记录的「上一版」和 KV 里真实内容可能对不上——有人手工改过 KV、
-/// 从别的环境导入过配置、或者 key 被删了。这种情况下发布照样能成，但用户
-/// 应该知道「我这一下会盖掉一份不是从这套系统发出去的东西」。
+/// 以前这里只有一个 `drift_note`，把「KV 有手工改动」和「KV 读不到/key 不存在」
+/// 混成同一句告警。问题是前者是**真的会盖掉东西**，后者只是信息不足；
+/// 一条告警在界面上和另外几条提示长得一样，点过一次就再也没人看。
+/// 发布是「用库覆盖线上」，所以这里必须按后果分级：确认存在手工内容就**硬拦**，
+/// 只有显式确认过才放行。
+#[derive(Debug, PartialEq, Eq)]
+enum KvDrift {
+    /// KV 与最新发布记录一致（或本来就没有可比对的内容）
+    Clean,
+    /// 信息不足：读不到、或 key 不存在。只提示，不拦（发布本来就会写它）
+    Notice(String),
+    /// KV 里确实有一份不是这套系统发出去的内容。默认拒绝覆盖
+    Conflict(String),
+}
+
+impl KvDrift {
+    /// 需要展示给用户的话（冲突也要展示，哪怕还没放行）
+    fn notice(&self) -> Option<String> {
+        match self {
+            KvDrift::Clean => None,
+            KvDrift::Notice(text) | KvDrift::Conflict(text) => Some(text.clone()),
+        }
+    }
+
+    /// 冲突时给出「怎么继续」的明确指令，而不是让人猜哪个开关能过
+    fn rejection(&self) -> Option<String> {
+        match self {
+            KvDrift::Conflict(text) => Some(format!(
+                "{text}；先把改动同步回数据库，再走正常发布；\
+                 确认要按库里的配置覆盖线上，请带 allowKvDrift=true 重试"
+            )),
+            KvDrift::Clean | KvDrift::Notice(_) => None,
+        }
+    }
+}
+
+/// # 回读 KV 并与数据库最新一版比对
 ///
-/// ## 参数
-/// - `state`：KV 现状
-/// - `full_key`：完整 KV key（含环境前缀），只用于提示语
-/// - `latest`：数据库里最新一版发布记录
-///
-/// ## 返回值
-/// 需要提醒时返回那句话；一致、或本来就什么都没有时返回 `None`
-fn drift_note(state: &KvState, full_key: &str, latest: Option<&ReleaseModel>) -> Option<String> {
+/// 摘要用的是 `checksum()`（`sha256(content)`）——与 `release.checksum` 同一口径。
+/// 不要在这里解析成配置结构体：跨平面只有原文可比（详见审计文档 §11）。
+fn classify_kv_drift(
+    state: &KvState,
+    full_key: &str,
+    latest: Option<&ReleaseModel>,
+    pushed_baseline: Option<&ReleaseModel>,
+) -> KvDrift {
+    classify_kv_drift_light(
+        state,
+        full_key,
+        latest.map(|m| (m.checksum.as_str(), m.pushed, m.version)),
+        pushed_baseline.map(|m| (m.checksum.as_str(), m.pushed, m.version)),
+    )
+}
+
+/// 可单测的轻量入口：判定只需要「摘要 / 推没推 / 版本号」三件事，
+/// 没必要为了造一个 `ReleaseModel` 把整个 ORM 模型拖进来。
+fn classify_kv_drift_light(
+    state: &KvState,
+    full_key: &str,
+    latest: Option<(&str, bool, i32)>,
+    pushed_baseline: Option<(&str, bool, i32)>,
+) -> KvDrift {
     match state {
-        // 读不到就必须说：这次是「闭着眼睛推」
-        KvState::Unknown(reason) => Some(format!(
+        // 读不到就必须说：这次是「闭着眼睛推」。但真正执行 PUT 时同样会失败，
+        // 不必在预检阶段额外拦一道，否则 Consul 抖动时连正常发布都做不了
+        KvState::Unknown(reason) => KvDrift::Notice(format!(
             "无法读取 Consul KV [{full_key}] 的现状（{reason}），本次发布将直接覆盖"
         )),
-        // KV 里没有，但库说推过 —— 这是最该修的状态：网关那边可能一直在用
-        // 本地兜底配置跑，而管理面以为配置早就下发过了
-        KvState::Missing => latest.filter(|latest| latest.pushed).map(|latest| {
-            format!(
-                "数据库记录显示 v{} 已推送，但 Consul KV [{full_key}] 里没有这个 key\
-                 （被删了或换了 Consul？）——本次发布会重新写入",
-                latest.version
-            )
-        }),
+        // KV 里没有，但库说推过 —— 网关可能在用本地兜底跑，管理面却以为下发过了
+        KvState::Missing => pushed_baseline
+            .map(|(_, _, version)| {
+                KvDrift::Notice(format!(
+                    "数据库记录显示 v{} 已推送，但 Consul KV [{full_key}] 里没有这个 key\
+                     （被删了或换了 Consul？）——本次发布会重新写入",
+                    version
+                ))
+            })
+            .unwrap_or(KvDrift::Clean),
         KvState::Present {
             content,
             modify_index,
         } => {
             let current = checksum(content);
-            match latest {
-                None => Some(format!(
+            // 与「这套系统发出去过的版本」比，而不是只与最新记录比：
+            // 最新记录可能是改了库还没发，也可能是 PUT 成功但回填 pushed 失败。
+            let from_us = [latest, pushed_baseline]
+                .into_iter()
+                .flatten()
+                .any(|(sum, _, _)| sum == current);
+            if from_us {
+                return KvDrift::Clean;
+            }
+            match pushed_baseline.or(latest) {
+                None => KvDrift::Conflict(format!(
                     "Consul KV [{full_key}] 里已有内容（ModifyIndex {modify_index}），\
-                     但数据库没有任何发布记录——可能是手工写入或从别处导入的，本次发布会覆盖它"
+                     但数据库没有任何已发布记录——可能是手工写入或从别处导入的，本次发布会覆盖它"
                 )),
-                Some(latest) if latest.checksum == current => None,
-                Some(latest) => Some(format!(
-                    "Consul KV [{full_key}] 的内容与数据库最新一版（v{}）不一致\
+                Some((_, _, version)) => KvDrift::Conflict(format!(
+                    "Consul KV [{full_key}] 的内容与数据库已发布版本（v{}）不一致\
                      （ModifyIndex {modify_index}）——可能有人手工改过，本次发布会覆盖它",
-                    latest.version
+                    version
                 )),
             }
         }
     }
+}
+
+/// # 保留给回滚的纯告警视图
+///
+/// 紧急回滚不该被漂移挡住，所以回滚仍只要那句话，不需要硬闸门。
+fn drift_note(state: &KvState, full_key: &str, latest: Option<&ReleaseModel>) -> Option<String> {
+    // 回滚是紧急动作，只借这套分级拿提示语；它没有独立的「线上基线」查询，
+    // 拿同一条记录填两个位置即可（反正不会被 rejection 拦住）
+    classify_kv_drift(state, full_key, latest, latest).notice()
 }
 
 /// # 比对历史内容与当前线上版本的结构差异
@@ -1635,5 +1787,108 @@ mod tests {
         assert!(normalize_remark(Some(&too_long)).is_err());
         let just_fit = "备".repeat(200);
         assert!(normalize_remark(Some(&just_fit)).is_ok());
+    }
+
+    #[test]
+    fn kv与发布记录不同必须拒发并说清怎么放行() {
+        // 「只告警不拦」在这里等于没人看：发布是拿库覆盖线上，
+        // 盖掉手工配置不会报错，等发现已经被覆盖掉了
+        let kv = KvState::Present {
+            content: "a = 1\n".to_string(),
+            modify_index: 7,
+        };
+        let released = checksum("b = 2\n");
+        let drift = classify_kv_drift_light(
+            &kv,
+            "gatex.toml",
+            Some((&released, true, 4)),
+            Some((&released, true, 4)),
+        );
+        assert!(matches!(drift, KvDrift::Conflict(_)));
+        let reason = drift.rejection().unwrap();
+        assert!(reason.contains("allowKvDrift=true"), "{reason}");
+        assert!(reason.contains("v4"), "{reason}");
+        assert!(drift.notice().is_some(), "冲突也要在界面上显示原因");
+    }
+
+    #[test]
+    fn 同一份原文不算漂移() {
+        // 比的是 sha256(bytes)，不是重新解析出来的结构体
+        let content = "[db]\nurl = \"x\"\n".to_string();
+        let sum = checksum(&content);
+        let drift = classify_kv_drift_light(
+            &KvState::Present {
+                content: content.clone(),
+                modify_index: 9,
+            },
+            "gatex.toml",
+            Some((&sum, true, 4)),
+            Some((&sum, true, 4)),
+        );
+        assert_eq!(drift, KvDrift::Clean);
+        assert!(drift.rejection().is_none());
+    }
+
+    #[test]
+    fn 读不到与key不存在只提示不拦() {
+        // Consul 抖动不该让正常发布整体失败；这两种情况本来也没有内容可被盖掉
+        let unknown = classify_kv_drift_light(&KvState::Unknown("timeout".into()), "k", None, None);
+        assert!(unknown.rejection().is_none());
+        assert!(unknown.notice().unwrap().contains("timeout"));
+
+        let missing = classify_kv_drift_light(&KvState::Missing, "k", None, Some(("x", true, 3)));
+        assert!(missing.rejection().is_none());
+        assert!(missing.notice().unwrap().contains("v3"));
+
+        let never_pushed = classify_kv_drift_light(&KvState::Missing, "k", None, None);
+        assert_eq!(never_pushed, KvDrift::Clean);
+    }
+
+    #[test]
+    fn kv有内容但数据库没有发布记录也算冲突() {
+        // 手工写入或从别处导入的配置：库里无从判断它是什么，不能默默盖掉
+        let drift = classify_kv_drift_light(
+            &KvState::Present {
+                content: "手工写的\n".to_string(),
+                modify_index: 11,
+            },
+            "k",
+            None,
+            None,
+        );
+        assert!(matches!(drift, KvDrift::Conflict(_)));
+        assert!(drift.rejection().is_some());
+    }
+
+    #[test]
+    fn 线上还停在上一版不算漂移() {
+        // 正常改了库里的配置还没发，KV 当然还是上一版；
+        // 或上一次 PUT 成功但回填 pushed 失败，KV 是最新那条 unpushed 的内容。
+        // 这两种都不是「有人手工改了 KV」，不能把发布卡住。
+        let content = "上一版\n".to_string();
+        let old = checksum(&content);
+        let kv = KvState::Present {
+            content: content.clone(),
+            modify_index: 3,
+        };
+
+        let edited_db = classify_kv_drift_light(
+            &kv,
+            "k",
+            Some((&checksum("新配置\n"), false, 5)),
+            Some((&old, true, 4)),
+        );
+        assert_eq!(edited_db, KvDrift::Clean);
+
+        let backfill_failed = classify_kv_drift_light(
+            &KvState::Present {
+                content: "新配置\n".to_string(),
+                modify_index: 4,
+            },
+            "k",
+            Some((&checksum("新配置\n"), false, 5)),
+            Some((&old, true, 4)),
+        );
+        assert_eq!(backfill_failed, KvDrift::Clean);
     }
 }

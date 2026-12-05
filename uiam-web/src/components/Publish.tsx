@@ -155,6 +155,7 @@ export function PublishDialog({
   onConfirm: (opts: {
     force: boolean
     confirmRestart: boolean
+    allowKvDrift: boolean
     remark?: string | null
   }) => void
 }) {
@@ -168,12 +169,15 @@ export function PublishDialog({
   const [kvChecksum, setKvChecksum] = useState<string | null>(null)
   const [kvHashDone, setKvHashDone] = useState(false)
   const [overwriteOk, setOverwriteOk] = useState(false)
+  /** 浏览器没读到 KV、但服务端回读发现漂移时用：不能让用户卡在「唯一入口读不到」上 */
+  const [serverDriftOk, setServerDriftOk] = useState(false)
 
   useEffect(() => {
     if (open) {
       setForce(false)
       setConfirmed(false)
       setOverwriteOk(false)
+      setServerDriftOk(false)
       setRemark('')
     }
   }, [open])
@@ -237,6 +241,7 @@ export function PublishDialog({
   const kvDrift = Boolean(kv?.found && preview && kvChecksum && kvChecksum !== preview.checksum)
   const kvUnverified = Boolean(kv?.found && preview && kvHashDone && !kvChecksum)
   const kvReady = !kvBusy && (!kv?.found || kvHashDone)
+  const serverDrift = Boolean(error?.includes('allowKvDrift'))
   /** 库里没有上一版可比对时，服务端给不出 structuralChange；覆盖一份现有 KV 不能冒充「只热更新」 */
   const structureUnknown = Boolean((kvDrift || kvUnverified) && !structural)
   const canSubmit =
@@ -245,7 +250,8 @@ export function PublishDialog({
     !previewError &&
     kvReady &&
     (!needConfirm || confirmed) &&
-    ((!kvDrift && !kvUnverified) || overwriteOk)
+    ((!kvDrift && !kvUnverified) || overwriteOk) &&
+    (!serverDrift || serverDriftOk)
 
   return (
     <Modal
@@ -261,8 +267,13 @@ export function PublishDialog({
           </button>
           <button
             className="btn btn-primary"
-            onClick={() =>
-              onConfirm({ force, confirmRestart: confirmed, remark: remark.trim() || null })
+              onClick={() =>
+              onConfirm({
+                force,
+                confirmRestart: confirmed,
+                allowKvDrift: overwriteOk || serverDriftOk,
+                remark: remark.trim() || null,
+              })
             }
             disabled={!canSubmit}
           >
@@ -415,6 +426,22 @@ export function PublishDialog({
           <div className="rounded-xl border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-danger-soft px-3 py-2.5 text-[12.5px] leading-relaxed text-danger">
             {error}
           </div>
+        )}
+        {serverDrift && (
+          <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[color-mix(in_srgb,var(--warn)_45%,transparent)] bg-warn-soft px-3 py-2.5">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[var(--warn)]"
+              checked={serverDriftOk}
+              onChange={(e) => setServerDriftOk(e.target.checked)}
+            />
+            <span className="text-[12.5px] leading-relaxed text-ink">
+              我已确认服务端读到的 KV 有手工改动，本次按库里的配置覆盖。
+              <span className="mt-0.5 block text-ink-soft">
+                更安全的做法是先把 KV 改动同步回数据库，再走正常发布。
+              </span>
+            </span>
+          </label>
         )}
       </div>
     </Modal>
