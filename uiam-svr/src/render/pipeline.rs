@@ -489,28 +489,63 @@ mod tests {
         );
     }
 
+    /// 渲染结果里有没有**路由级**的 `access-policy`
+    ///
+    /// 不能用 `toml.contains("access-policy")`：实例级 `[auth]` 里还有
+    /// `default-access-policy`，会被一起命中，断言就变成永远为真。
+    fn route_policy_lines(toml: &str) -> Vec<&str> {
+        toml.lines()
+            .filter(|line| line.trim_start().starts_with("access-policy"))
+            .collect()
+    }
+
     #[test]
-    fn 显式不认证的路由写出_auth_false() {
+    fn 显式不认证的路由写出_access_policy_public() {
         // 三态里的 false 不能省：实例默认要求认证时，这条就是那个「开口子」，
         // 省略掉它会被实例默认吃掉，静态站/登录页立刻 401。
         let mut input = sample_input();
         input.routes[0].auth = Some(false);
         let rendered = render(&input, None).expect("应当渲染成功");
-        assert!(
-            rendered.toml.contains("auth = false"),
+        assert_eq!(
+            route_policy_lines(&rendered.toml),
+            vec![r#"access-policy = "public""#],
             "显式不认证必须写进配置：{}",
             rendered.toml
         );
     }
 
     #[test]
-    fn 要求认证的路由渲染出_auth() {
+    fn 要求认证的路由渲染出_access_policy_authz() {
         let mut input = sample_input();
         input.routes[0].auth = Some(true);
         let rendered = render(&input, None).expect("应当渲染成功");
-        assert!(
-            rendered.toml.contains("auth = true"),
+        // `authz` 而不是 `authn`：管理面的布尔口径对齐网关旧 `auth = true` 的语义
+        // （验签 + 按 `authz-mode` 判权）。映射成 `authn` 会在 authz 切成 enforce
+        // 的那天把这些路由悄悄降级成「只要求登录」。
+        assert_eq!(
+            route_policy_lines(&rendered.toml),
+            vec![r#"access-policy = "authz""#],
             "要求认证必须真的写进配置，否则该保护的路由在裸奔：{}",
+            rendered.toml
+        );
+        // 已废弃的 `auth` 不许再写：两个键表达同一件事，迟早有人只改一个
+        assert!(
+            !rendered.toml.contains("auth = true"),
+            "不应再渲染已废弃的 auth 字段：{}",
+            rendered.toml
+        );
+    }
+
+    #[test]
+    fn 不写三态时不渲染访问策略() {
+        // None = 随实例 `[auth] default-access-policy`。写死 `public` 等于把
+        // 实例默认值冻结在渲染结果里，实例上改默认值就再也不起作用。
+        let mut input = sample_input();
+        input.routes[0].auth = None;
+        let rendered = render(&input, None).expect("应当渲染成功");
+        assert!(
+            route_policy_lines(&rendered.toml).is_empty(),
+            "没配就不该写：{}",
             rendered.toml
         );
     }

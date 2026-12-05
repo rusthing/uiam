@@ -21,6 +21,7 @@ use gatex_svr::config::{
     ResponseFilterConfig, RouteConfig, RouteLimitConfig, RouteMatcherConfig, RouteTimeoutConfig,
     StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig, UpstreamErrorConfig,
 };
+use robotech::web::route_policy::AccessPolicy;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use uiam_api::dic::ListenerKind;
@@ -210,9 +211,25 @@ impl RenderInput {
                                 route.id.0,
                                 "filters_json",
                             )?,
-                            // 只有「要求认证」才写 `auth = true`：默认不认证，
-                            // 所以 false 整行不写，渲染出来的配置里只会看到受保护的路由。
-                            auth: route.auth,
+                            // 访问策略：管理面这里只有一个布尔「要不要认证」，网关那边是
+                            // 五档。三态映射，语义对齐 gatex 对旧 `auth` 的定义：
+                            // - `Some(true)`  → `authz`（验签 + 按 `authz-mode` 判权）
+                            // - `Some(false)` → `public`（显式开口子，压过实例默认）
+                            // - `None`        → 不写，随实例 `[auth] default-access-policy`
+                            //
+                            // 为什么不映射成 `authn`：`authz-mode` 试点跑完会切 `enforce`，
+                            // 旧 `auth = true` 的路由届时是要判权的；映射成 `authn` 等于
+                            // 在那一天悄悄把它们降级成「只要求登录」。要 `authn` 这一档得
+                            // 等管理面真的把五档做出来，而不是在这里猜。
+                            access_policy: match route.auth {
+                                Some(true) => Some(AccessPolicy::Authz),
+                                Some(false) => Some(AccessPolicy::Public),
+                                None => None,
+                            },
+                            // 不再写已废弃的 `auth`：两种写法同时出现虽然网关按
+                            // 「`access-policy` 优先」处理，但配置里留两个互相表达的键，
+                            // 迟早有人只改其中一个，然后「看着改对了、实际没变」。
+                            auth: None,
                             // 身份头透传三态：uiam 管理面尚未提供逐路由配置，
                             // 保持 None，让 gatex 沿用实例级默认。
                             pass_identity_headers: None,
