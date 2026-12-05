@@ -36,7 +36,7 @@ const REMOTE_LOADERS: Record<string, () => Promise<{ default: ComponentType<any>
   dtw: () => import('dtw-web/dtw-app'),
   jobx: () => import('jobx-web/jobx-app'),
   dcc: () => import('dcc-web/dcc-app'),
-  iec: () => import('iec-web/iec-app'),
+  ieh: () => import('ieh-web/ieh-app'),
 }
 
 interface BoundaryState {

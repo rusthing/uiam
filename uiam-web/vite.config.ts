@@ -82,10 +82,10 @@ export default defineConfig(({ command, mode }) => {
             entry: remoteEntry('/dcc-web/remoteEntry.js', 'VITE_DCC_REMOTE_ENTRY', 'http://localhost:5177/remoteEntry.js'),
             shareScope: 'default',
           },
-          'iec-web': {
+          'ieh-web': {
             type: 'module',
-            name: 'iec-web',
-            entry: remoteEntry('/iec-web/remoteEntry.js', 'VITE_IEC_REMOTE_ENTRY', 'http://localhost:5178/remoteEntry.js'),
+            name: 'ieh-web',
+            entry: remoteEntry('/ieh-web/remoteEntry.js', 'VITE_IEH_REMOTE_ENTRY', 'http://localhost:5178/remoteEntry.js'),
             shareScope: 'default',
           },
         },
@@ -114,10 +114,10 @@ export default defineConfig(({ command, mode }) => {
           target: env.VITE_DCC_PROXY_TARGET?.trim() || 'http://127.0.0.1:9013',
           changeOrigin: true,
         },
-        // 联邦窗口里 iec-web 的请求落在宿主源（uiam），开发态没有网关，
-        // 这里把它反代给 iec-svr；生产由网关的 /iec-svr 前缀接管。
-        '^/iec/': {
-          target: env.VITE_IEC_PROXY_TARGET?.trim() || 'http://127.0.0.1:9014',
+        // 联邦窗口里 ieh-web 的请求落在宿主源（uiam），开发态没有网关，
+        // 这里把它反代给 ieh-svr；生产由网关的 /ieh-svr 前缀接管。
+        '^/ieh/': {
+          target: env.VITE_IEH_PROXY_TARGET?.trim() || 'http://127.0.0.1:9014',
           changeOrigin: true,
         },
         // 「从 adm 拉取验签公钥」：开发态没有网关，直接反代 adm-svr（9007）。

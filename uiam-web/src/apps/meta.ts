@@ -219,7 +219,7 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/check-items',
   },
   {
-    id: 'iec',
+    id: 'ieh',
     name: '导入导出中心',
     desc: 'CSV/Excel/JSON 导入、导出与运行记录',
     c1: '#ffc069',
@@ -227,7 +227,7 @@ export const BUILTIN_APPS: AppMeta[] = [
     w: 1680,
     h: 920,
     mode: 'federation',
-    url: webUrl('VITE_IEC_WEB_URL', '/iec-web/'),
+    url: webUrl('VITE_IEH_WEB_URL', '/ieh-web/'),
     route: '/',
   },
   {

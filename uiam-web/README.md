@@ -14,7 +14,7 @@ React 19 + Vite 8 + Tailwind 4。没有 UI 组件库，也没有路由库——�
 关掉就没了，URL 里塞不下「三个窗口叠着、哪个在最上面」这种事。
 
 外部控制台通过 Module Federation 接入，当前包括 msg / alarm / dbz / syn / adm / dtw /
-jobx / dcc / iec；`iec` 的远程入口是 `iec-web`，开发端口 `5178`。
+jobx / dcc / ieh；`ieh` 的远程入口是 `ieh-web`，开发端口 `5178`。
 
 ## 跑起来
 
