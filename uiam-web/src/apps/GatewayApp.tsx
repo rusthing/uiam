@@ -17,6 +17,7 @@ import { describeAddrs, relativeTime } from '../lib/format'
 import type { PublishResult, Release, RenderPreview } from '../lib/types'
 import { useGatewayList } from '../state/GatewayList'
 import { useGatewayTree } from '../state/useGatewayTree'
+import { onWindowRefresh } from '../shell/refresh'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ExportDialog } from '../components/ExportDialog'
 import { GatewayForm } from '../components/GatewayForm'
@@ -69,6 +70,21 @@ export function GatewayApp() {
     [gateways, currentId],
   )
   const tree = useGatewayTree(gateway?.id)
+
+  /**
+   * 标题栏右上角的刷新：实例列表和整棵子树一起重取。
+   *
+   * 这里刻意不让外壳把窗口整个重挂——那会把当前标签页、展开的路由、正在填的
+   * 表单全清掉。刷新只该换数据，不该丢位置。
+   */
+  useEffect(
+    () =>
+      onWindowRefresh('gateway', () => {
+        reloadList()
+        tree.reload()
+      }),
+    [reloadList, tree.reload],
+  )
 
   // 存着的 id 可能已经被删了：落到第一个实例上，别让窗口空着
   useEffect(() => {

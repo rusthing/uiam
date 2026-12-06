@@ -643,8 +643,10 @@ code,
   min-width: 0;
 }
 /* 图标按钮，尺寸对齐 44px 标题栏里的其它小控件；用颜色而不是底色表达可点，
-   悬停才浮出一块极浅的底，避免一排实心块把标题栏压得很重 */
-.win-open {
+   悬停才浮出一块极浅的底，避免一排实心块把标题栏压得很重。刷新与「在新页面
+   打开」同一套尺寸和悬停，只是分处标题栏两端：入口在左，动作在右。 */
+.win-open,
+.win-refresh {
   width: 20px;
   height: 20px;
   display: grid;
@@ -660,21 +662,39 @@ code,
     background 0.14s,
     color 0.14s;
 }
-.win-open svg {
+.win-open svg,
+.win-refresh svg {
   width: 12px;
   height: 12px;
   display: block;
 }
-.win-open:hover {
+.win-open:hover,
+.win-refresh:hover {
   background: rgba(0, 0, 0, 0.06);
   color: var(--t1);
 }
-[data-theme='dark'] .win-open:hover {
+[data-theme='dark'] .win-open:hover,
+[data-theme='dark'] .win-refresh:hover {
   background: rgba(255, 255, 255, 0.1);
 }
 /* 没聚焦的窗口不该抢注意力，和交通灯一起淡下去（但保留可点性） */
-.window:not(.focus) .win-open {
+.window:not(.focus) .win-open,
+.window:not(.focus) .win-refresh {
   color: rgba(140, 140, 148, 0.75);
+}
+/* 按下之后转一圈：应用什么时候加载完宿主并不知道，所以只给 0.6s 的「收到」，
+   不做「转到接口返回为止」的假进度。写成 infinite 是为了连点时不用重启动画——
+   状态一延长，箭头接着转，第二下不会看着像没反应。 */
+.win-refresh.busy svg {
+  animation: winReload 0.6s linear infinite;
+}
+@keyframes winReload {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .traffic {

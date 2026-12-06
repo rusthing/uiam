@@ -1,5 +1,5 @@
 /**
- * 窗口框：交通灯 + 「在新页面打开」+ 可拖拽标题栏 + 八向改大小 + 内容区。
+ * 窗口框：交通灯 + 「在新页面打开」+ 可拖拽标题栏 + 右上角刷新 + 八向改大小 + 内容区。
  *
  * 拖动用 Pointer Events 而不是 mousemove：指针捕获之后即使鼠标划过 iframe 或
  * 窗口外也不会丢事件，这是原型的 `makeDraggable` 想做但做不到的事。起始位置在
@@ -18,11 +18,12 @@
  * 内容区在组件内部渲染并 memo 化：父级（桌面）因为窗口开关/聚焦重渲染时，
  * 已经打开的应用不会跟着重渲染整棵树。
  */
-import { memo, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { AppBody } from '../apps'
 import { APP_MAP, type AppMeta } from '../apps/meta'
 import { AppIcon } from '../apps/AppIcon'
 import { useShellActions, type WinState } from './state'
+import { emitWindowRefresh } from './refresh'
 import { cx } from '../components/ui'
 
 const MIN_W = 460
@@ -66,6 +67,26 @@ const TL_OPEN = (
     <path d="M9.2 6.8V9a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1h2.2" />
   </svg>
 )
+/**
+ * 「刷新」：一圈带缺口的箭头，和浏览器里的刷新同一套语汇。
+ *
+ * 几何直接沿用 `components/icons.tsx` 的 `IconRefresh`（24 视框的 lucide 路径）：
+ * 12px 上箭头腿必须够长才看得出方向，12 视框画不出这个比例。描边降到 2.4，
+ * 实际约 1.2px，和旁边「在新页面打开」的 1.3 一样重。
+ */
+const TL_RELOAD = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.4"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M21 12a9 9 0 1 1-3-6.7" />
+    <path d="M21 3v6h-6" />
+  </svg>
+)
 
 /**
  * 把窗口里的应用还原成它在浏览器里的独立地址。
@@ -107,6 +128,30 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
   /** 能独立打开才给按钮：内置应用没有浏览器里的独立地址 */
   const openHref = app ? standaloneUrl(app, path) : null
   /**
+   * 刷新按钮只给「窗内真有一个文档 / 组件」的应用：external 是在新标签页跑的，
+   * pending 连渲染器都没有，给它们一个刷新按钮等于给一个空动作。
+   */
+  const canRefresh = !!app && app.mode !== 'external' && app.mode !== 'pending'
+  /**
+   * 应用不接管刷新时的兜底：改 key 把内容区整块重挂。
+   *
+   * 重挂只重置窗内这棵组件树，窗口本身（位置、尺寸、层叠、标题栏）一动不动，
+   * 所以看起来是「重新取一次数据」而不是「重新开一次窗口」。
+   */
+  const [rev, setRev] = useState(0)
+  /** 刷新的一圈转动；只做「收到了」的反馈，不假装知道应用什么时候加载完 */
+  const [refreshing, setRefreshing] = useState(false)
+  const spinTimer = useRef(0)
+  /** 窗口卸载时清掉定时器：否则 620ms 后还会往一棵已经没了的树上 setState */
+  useEffect(() => () => window.clearTimeout(spinTimer.current), [])
+  const refresh = () => {
+    if (!emitWindowRefresh(win.id)) setRev((v) => v + 1)
+    setRefreshing(true)
+    // 连点时重新计时（动画本身是无限循环，延长即可，不用重启）
+    window.clearTimeout(spinTimer.current)
+    spinTimer.current = window.setTimeout(() => setRefreshing(false), 620)
+  }
+  /**
    * 拖动 / 改大小的过程中要关掉几何过渡（`.live`）。开着过渡的话，每帧新坐标都
    * 被 0.24s 的缓动追着走，窗口会像拖着一根橡皮筋——拖拽必须是 1:1 跟手。
    */
@@ -128,8 +173,8 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
 
   const onBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
-    // 交通灯和「在新页面打开」上的点击不要被拖拽逻辑吞掉
-    if ((e.target as HTMLElement).closest('.tl, .win-open')) return
+    // 交通灯、「在新页面打开」和刷新上的点击不要被拖拽逻辑吞掉
+    if ((e.target as HTMLElement).closest('.tl, .win-open, .win-refresh')) return
     // 聚焦交给根节点的 pointerdown 统一处理，避免和冒泡重复调用（z 连跳两次）
     if (win.max) return
     // 不在这里 setLive：单击标题栏也会触发 pointerdown，进出 .live 会切
@@ -329,10 +374,24 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
           )}
           {title ?? app?.name ?? win.id}
         </div>
-        <div className="win-bar-extra" />
+        <div className="win-bar-extra">
+          {canRefresh && (
+            <button
+              className={cx('win-refresh', refreshing && 'busy')}
+              type="button"
+              title="刷新"
+              aria-label="刷新窗口内容"
+              onClick={refresh}
+              // 标题栏双击是「最大化」；在按钮上连点两下不该顺手把窗口拉全屏
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              {TL_RELOAD}
+            </button>
+          )}
+        </div>
       </div>
       <div className="win-body">
-        <AppBody id={win.id} />
+        <AppBody key={rev} id={win.id} />
       </div>
 
       {/* 八个把手贴着窗口边缘，最外 6px 是热区；最大化时不给，和 macOS 一致 */}

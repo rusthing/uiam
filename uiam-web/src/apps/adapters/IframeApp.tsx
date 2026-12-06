@@ -4,10 +4,11 @@
  * 这里的职责只有四件事：拼 URL、收发桥接消息、把子应用回报的标题写到窗口标题栏、
  * 把通知转发到宿主 Toast。业务数据一律不碰，避免宿主变成第二个网关。
  */
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useToast } from '../../components/Toast'
 import { SESSION_EXPIRED_EVENT } from '../../lib/session'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
+import { onWindowRefresh } from '../../shell/refresh'
 import { useShell } from '../../shell/state'
 import { envelope, isBridgeEnvelope, type HostMsgType } from '../bridge'
 import type { AppMeta } from '../meta'
@@ -97,8 +98,19 @@ export function IframeApp({ app }: { app: AppMeta }) {
     if (caps.theme) post('theme', { theme })
   }, [caps.theme, post, theme])
 
+  /**
+   * 标题栏右上角的刷新。
+   *
+   * 走改 key 重挂 iframe，而不是给子应用发 `refresh` 消息：桥接协议里的
+   * `refresh` 要子应用自己实现，没实现就变成「按了没反应」的按钮。重载文档是
+   * 浏览器的既有语义，任何站内页面都成立；代价是子应用会回到首页，和 F5 一样。
+   */
+  const [reloadKey, setReloadKey] = useState(0)
+  useEffect(() => onWindowRefresh(app.id, () => setReloadKey((v) => v + 1)), [app.id])
+
   return (
     <iframe
+      key={reloadKey}
       ref={ref}
       className="embed-frame"
       src={src}
