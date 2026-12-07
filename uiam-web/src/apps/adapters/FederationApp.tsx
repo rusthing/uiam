@@ -10,7 +10,9 @@ import {
   Suspense,
   lazy,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentType,
@@ -18,8 +20,17 @@ import {
   type ReactNode,
 } from 'react'
 import { currentTheme, subscribeTheme, type Theme } from '../../lib/theme'
+import { onWindowNav, recordRoute } from '../../shell/navigation'
 import { useShellActions, useShellRoutes } from '../../shell/state'
 import type { AppMeta } from '../meta'
+
+/**
+ * 远端应用交回来的导航入口。远端在自己的 MemoryRouter 里用 `useNavigate` 实现，
+ * 宿主拿到它就只换当前页，不重挂——窗口里的展开状态、表单草稿都还在。
+ */
+export interface FederatedNavApi {
+  go: (path: string) => void
+}
 
 // 静态 specifier 让联邦插件在构建期把它们登记成远程模块；真正的代码运行时才取。
 // 必须是字面量（不能 import(`./${name}`)），否则构建期扫描不到、运行时也解析不了。
@@ -103,11 +114,41 @@ export function FederationApp({ app }: { app: AppMeta }) {
   const onRoute = useCallback(
     (path: string, title: string) => {
       setWinTitle(app.id, title || app.name)
-      // 记下窗口内部路由：标题栏的「在新页面打开」要靠它把用户送到同一页，
-      // 否则点一下就被丢回应用首页
-      if (path) setWinPath(app.id, path)
+      // 记下窗口内部路由：「在新页面打开」用它把用户送到同一页，前进 / 后退历史也
+      // 靠它入栈——联邦应用的路由被关在它自己的 MemoryRouter 里，宿主拿不到任何
+      // 别的信号，不在这里回报就永远是「只有入口一条、两个按钮全灰」。
+      if (path) {
+        setWinPath(app.id, path)
+        recordRoute(app.id, path)
+      }
     },
     [app.id, app.name, setWinTitle, setWinPath],
+  )
+
+  /**
+   * 标题栏的前进 / 后退。
+   *
+   * 两条路，按远端的能力降级：
+   * 1. 远端通过 `navRef` 交了 `go(path)`（现在的入口都有）——直接让它在自己的
+   *    MemoryRouter 里换页，状态保留，和点应用内菜单是同一条路。
+   * 2. 拿不到（旧版本远端模块、或组件还没挂载）——用新 key 重挂远端组件、把
+   *    `initialEntries` 指到目标路径。MemoryRouter 只在挂载时读入口，只能这么来。
+   * key 用 history 给的全局序号，连点同一条路径也会真的重新挂载，不会因为 key 没变
+   * 而按了没反应。重挂后应用回报的同一路径会被 history 里的 expected 消费掉，
+   * 不会把栈撑长。
+   */
+  const navRef = useRef<FederatedNavApi | null>(null)
+  const [jump, setJump] = useState<{ path: string; seq: number } | null>(null)
+  useEffect(
+    () =>
+      onWindowNav(app.id, (_dir, path, seq) => {
+        if (navRef.current) {
+          navRef.current.go(path)
+          return
+        }
+        setJump({ path, seq })
+      }),
+    [app.id],
   )
 
   // retry 变化时重新 lazy()，生成 payload 干净的新组件：这样重试才会真正重新
@@ -139,7 +180,14 @@ export function FederationApp({ app }: { app: AppMeta }) {
             </div>
           }
         >
-          <RemoteApp theme={theme} initialPath={initialPath} onRoute={onRoute} />
+          <RemoteApp
+            // 前进 / 后退时靠 key 变化重挂远端组件，MemoryRouter 才会重新读入口
+            key={jump ? `nav-${jump.seq}` : 'entry'}
+            theme={theme}
+            initialPath={jump?.path ?? initialPath}
+            onRoute={onRoute}
+            navRef={navRef}
+          />
         </Suspense>
       </FederationBoundary>
     </div>

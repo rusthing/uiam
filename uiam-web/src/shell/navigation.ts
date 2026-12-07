@@ -8,6 +8,9 @@
  * 按 app.id 隔离，和刷新广播、titles/paths 同一口径——一个应用一扇窗。路径重复的
  * 回报（标题异步回来时 RouteReporter 会再报一次）不重复入栈；点击按钮造成的跳转
  * 先挪指针并记下 expected，应用随后回报同一路径时只消费、不把历史撑长。
+ *
+ * 入口那条记录先是「配置里的入口」，应用挂载后第一次回报才算确认（见 NavStack.confirmed）：
+ * 应用普遍会把 `/` replace 到真正的默认页，这不算一次可后退的跳转。
  */
 import { useCallback, useSyncExternalStore } from 'react'
 
@@ -23,6 +26,13 @@ interface NavStack {
   index: number
   /** 程序化导航后预期应用会回报的路由；命中就消费掉，不再入栈 */
   expected?: string
+  /**
+   * 入口路径是否已经被应用确认过。开窗时写进去的是配置里的入口（多半是 `/`），
+   * 应用挂载后常常 replace 重定向到真正的默认页（adm 的 `/` → 首个菜单），
+   * 这种「同一页的换名」不该算一次可后退的跳转，否则窗口一打开后退就可点、
+   * 点了却原地不动。第一次回报只校正入口，不入栈。
+   */
+  confirmed: boolean
 }
 
 type NavHandler = (dir: NavDirection, path: string, seq: number) => void
@@ -58,7 +68,7 @@ function publish(appId: string): void {
 function stackFor(appId: string, initial?: string): NavStack {
   let stack = stacks.get(appId)
   if (!stack) {
-    stack = { entries: [initial || '/'], index: 0 }
+    stack = { entries: [initial || '/'], index: 0, confirmed: false }
     stacks.set(appId, stack)
     publish(appId)
   }
@@ -73,7 +83,7 @@ export function resetNav(appId: string, initialPath: string): void {
     prev.expected = undefined
     return
   }
-  stacks.set(appId, { entries, index: 0 })
+  stacks.set(appId, { entries, index: 0, confirmed: false })
   publish(appId)
 }
 
@@ -88,6 +98,17 @@ export function clearNav(appId: string): void {
 export function recordRoute(appId: string, path: string): void {
   if (!path) return
   const stack = stackFor(appId, path)
+  // 开窗后的第一次回报只校正入口（应用 replace 到默认页），不当成一次跳转
+  if (!stack.confirmed) {
+    stack.confirmed = true
+    stack.expected = undefined
+    if (stack.entries.length === 1) {
+      stack.entries[0] = path
+      stack.index = 0
+    }
+    publish(appId)
+    return
+  }
   if (stack.expected !== undefined && stack.expected === path) {
     stack.expected = undefined
     return
