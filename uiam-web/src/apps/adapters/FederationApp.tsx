@@ -18,7 +18,7 @@ import {
   type ReactNode,
 } from 'react'
 import { currentTheme, subscribeTheme, type Theme } from '../../lib/theme'
-import { useShell } from '../../shell/state'
+import { useShellActions, useShellRoutes } from '../../shell/state'
 import type { AppMeta } from '../meta'
 
 // 静态 specifier 让联邦插件在构建期把它们登记成远程模块；真正的代码运行时才取。
@@ -93,7 +93,11 @@ class FederationBoundary extends Component<
 
 export function FederationApp({ app }: { app: AppMeta }) {
   const theme = useSyncExternalStore<Theme>(subscribeTheme, currentTheme, () => 'light')
-  const { setWinTitle, setWinPath, routes } = useShell()
+  // 只订阅稳定动作 + 低频路由表。整份 ShellContext 会在聚焦 / 改大小时每帧换新，
+  // 这里一旦订阅，每一扇已打开的联邦窗口都要把整棵远程应用重渲染一遍——这正是
+  // 「多开几个窗体就卡」的主要放大器。
+  const { setWinTitle, setWinPath } = useShellActions()
+  const routes = useShellRoutes()
   // openApp(id, route) 的覆盖（账户菜单「个人中心」跳 adm /profile）；没有则用 meta 默认。
   const initialPath = routes[app.id] ?? app.route ?? '/'
   const onRoute = useCallback(

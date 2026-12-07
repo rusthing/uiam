@@ -9,7 +9,7 @@ import { useToast } from '../../components/Toast'
 import { SESSION_EXPIRED_EVENT } from '../../lib/session'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
 import { onWindowRefresh } from '../../shell/refresh'
-import { useShell } from '../../shell/state'
+import { useShellActions } from '../../shell/state'
 import { envelope, isBridgeEnvelope, type HostMsgType } from '../bridge'
 import type { AppMeta } from '../meta'
 import { capsOf } from '../runtime'
@@ -32,7 +32,7 @@ function buildUrl(app: AppMeta): string {
 export function IframeApp({ app }: { app: AppMeta }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const toast = useToast()
-  const { setWinTitle } = useShell()
+  const { setWinTitle, setWinPath } = useShellActions()
   const theme = useSyncExternalStore(subscribeTheme, currentTheme)
   const caps = useMemo(() => capsOf(app), [app])
   const src = useMemo(() => buildUrl(app), [app])
@@ -83,16 +83,22 @@ export function IframeApp({ app }: { app: AppMeta }) {
           // 统一交给 SessionWatcher 弹提示，避免同源事件 + 桥接消息各弹一次
           window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
           break
-        case 'route':
-          // 路由回报留给后续做「跨应用跳转 / 面包屑」；当前窗口标题栏不展示路径
+        case 'route': {
+          // 子应用的路由同时喂给标题栏的「在新页面打开」和前进 / 后退历史
+          const path = msg.payload?.path
+          if (caps.route && typeof path === 'string' && path) {
+            setWinPath(app.id, path)
+            recordRoute(app.id, path)
+          }
           break
+        }
         default:
           break
       }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [app.id, app.route, caps, post, setWinTitle, targetOrigin, toast])
+  }, [app.id, app.route, caps, post, setWinPath, setWinTitle, targetOrigin, toast])
 
   useEffect(() => {
     if (caps.theme) post('theme', { theme })
@@ -107,6 +113,19 @@ export function IframeApp({ app }: { app: AppMeta }) {
    */
   const [reloadKey, setReloadKey] = useState(0)
   useEffect(() => onWindowRefresh(app.id, () => setReloadKey((v) => v + 1)), [app.id])
+
+  /**
+   * 标题栏的前进 / 后退。走 iframe 自己的 history：子应用是完整文档，浏览器原本
+   * 就替它记好了历史；宿主只把指针挪过去，随后子应用回报的 route 会被历史存储
+   * 消费掉，不会把栈撑长。
+   */
+  useEffect(
+    () =>
+      onWindowNav(app.id, (dir) => {
+        ref.current?.contentWindow?.history.go(dir === 'back' ? -1 : 1)
+      }),
+    [app.id],
+  )
 
   return (
     <iframe

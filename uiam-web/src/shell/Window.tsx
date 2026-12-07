@@ -22,7 +22,9 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { AppBody } from '../apps'
 import { APP_MAP, type AppMeta } from '../apps/meta'
 import { AppIcon } from '../apps/AppIcon'
-import { useShellActions, type WinState } from './state'
+import { capsOf } from '../apps/runtime'
+import { useShellActions, useShellRoutes, type WinState } from './state'
+import { emitWindowNav, resetNav, useNavSnapshot } from './navigation'
 import { emitWindowRefresh } from './refresh'
 import { cx } from '../components/ui'
 
@@ -87,6 +89,33 @@ const TL_RELOAD = (
     <path d="M21 3v6h-6" />
   </svg>
 )
+/** 后退 / 前进：浏览器同款箭头，放在刷新左边，共用 24 视框的 lucide 路径 */
+const TL_BACK = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.4"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M19 12H5" />
+    <path d="m12 19-7-7 7-7" />
+  </svg>
+)
+const TL_FORWARD = (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.4"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M5 12h14" />
+    <path d="m12 5 7 7-7 7" />
+  </svg>
+)
 
 /**
  * 把窗口里的应用还原成它在浏览器里的独立地址。
@@ -124,6 +153,8 @@ interface WindowFrameProps {
 
 export const WindowFrame = memo(function WindowFrame({ win, focused, title, path }: WindowFrameProps) {
   const { focusWin, closeWin, minimizeWin, toggleMax, moveWin, resizeWin } = useShellActions()
+  /** 低频表：刷新要把历史重置到应用入口，和联邦适配器的 initialPath 保持同一口径 */
+  const routes = useShellRoutes()
   const app = APP_MAP[win.id]
   /** 能独立打开才给按钮：内置应用没有浏览器里的独立地址 */
   const openHref = app ? standaloneUrl(app, path) : null
@@ -132,6 +163,14 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
    * pending 连渲染器都没有，给它们一个刷新按钮等于给一个空动作。
    */
   const canRefresh = !!app && app.mode !== 'external' && app.mode !== 'pending'
+  /**
+   * 前进 / 后退只给「窗内真有路由可走」的应用：联邦模块和 iframe 会回报路径，
+   * 内置面板（网关、设置等）用的是自己的 tab 状态，external / pending 连内容都没有。
+   */
+  const canNavigate =
+    !!app && capsOf(app).route && (app.mode === 'federation' || app.mode === 'iframe')
+  /** 只订阅历史可用性，不跟着 shell 的几何 / 焦点状态重渲染 */
+  const nav = useNavSnapshot(win.id)
   /**
    * 应用不接管刷新时的兜底：改 key 把内容区整块重挂。
    *
@@ -145,6 +184,8 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
   /** 窗口卸载时清掉定时器：否则 620ms 后还会往一棵已经没了的树上 setState */
   useEffect(() => () => window.clearTimeout(spinTimer.current), [])
   const refresh = () => {
+    // 刷新等价于回到应用入口：前进 / 后退历史里的旧路径不再有意义
+    resetNav(win.id, routes[win.id] ?? app?.route ?? '/')
     if (!emitWindowRefresh(win.id)) setRev((v) => v + 1)
     setRefreshing(true)
     // 连点时重新计时（动画本身是无限循环，延长即可，不用重启）
@@ -173,8 +214,8 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
 
   const onBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
-    // 交通灯、「在新页面打开」和刷新上的点击不要被拖拽逻辑吞掉
-    if ((e.target as HTMLElement).closest('.tl, .win-open, .win-refresh')) return
+    // 交通灯、「在新页面打开」、前进后退和刷新上的点击不要被拖拽逻辑吞掉
+    if ((e.target as HTMLElement).closest('.tl, .win-open, .win-nav, .win-refresh')) return
     // 聚焦交给根节点的 pointerdown 统一处理，避免和冒泡重复调用（z 连跳两次）
     if (win.max) return
     // 不在这里 setLive：单击标题栏也会触发 pointerdown，进出 .live 会切
@@ -375,6 +416,33 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
           {title ?? app?.name ?? win.id}
         </div>
         <div className="win-bar-extra">
+          {canNavigate && (
+            <>
+              <button
+                className="win-nav"
+                type="button"
+                title="后退"
+                aria-label="后退"
+                disabled={!nav.canBack}
+                onClick={() => emitWindowNav(win.id, 'back')}
+                // 标题栏双击是「最大化」；在按钮上连点两下不该顺手把窗口拉全屏
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {TL_BACK}
+              </button>
+              <button
+                className="win-nav"
+                type="button"
+                title="前进"
+                aria-label="前进"
+                disabled={!nav.canForward}
+                onClick={() => emitWindowNav(win.id, 'forward')}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {TL_FORWARD}
+              </button>
+            </>
+          )}
           {canRefresh && (
             <button
               className={cx('win-refresh', refreshing && 'busy')}

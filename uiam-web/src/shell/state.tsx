@@ -18,6 +18,7 @@ import {
 } from 'react'
 import { APP_MAP, DEFAULT_PINNED } from '../apps/meta'
 import { recordAppOpen } from '../lib/app-usage'
+import { clearNav, resetNav } from './navigation'
 
 export interface WinState {
   id: string
@@ -115,6 +116,15 @@ export type ShellActions = Pick<ShellApi, ShellActionKey>
 
 const ShellContext = createContext<ShellApi | null>(null)
 const ShellActionsContext = createContext<ShellActions | null>(null)
+/**
+ * 只装「开窗时指定的初始路由」。
+ *
+ * 联邦入口要在挂载时读一次它（账户菜单「个人中心」→ adm /profile），但它不该
+ * 为此订阅整份 ShellContext：wins 在聚焦、改大小时每帧都换，而 federated 窗口里
+ * 跑的是整棵远程应用，跟着重渲染一次就是几百个组件。routes 只在带 route 开窗时
+ * 才变，单独一层 context 让这些远程应用彻底不参与外壳的高频更新。
+ */
+const ShellRoutesContext = createContext<Record<string, string> | null>(null)
 
 const PIN_KEY = 'uiam-dock-pinned'
 const GEO_KEY = 'uiam-win-geo'
@@ -318,6 +328,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     zRef.current += 1
     const z = zRef.current
     cancelAnim(id)
+    // 新开一扇窗才重置前进 / 后退历史；已经开着的窗口保留用户当前所在页面
+    if (!winsRef.current.some((w) => w.id === id)) {
+      resetNav(id, route ?? app.route ?? '/')
+    }
     // 没固定的应用进临时栏；从「最近关掉」里重新拉起来的，位置不变，
     // 只把 closedAt 清掉——图标不会在栏里跳一下
     if (!pinnedRef.current.includes(id)) {
@@ -344,6 +358,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   /** 真正把窗口从桌面上拿掉（含标题与 Dock 收尾），关窗动画结束后才由定时器调用 */
   const unmountWin = useCallback((id: string) => {
+    clearNav(id)
     setWins((prev) => prev.filter((w) => w.id !== id))
     setTitles((prev) => {
       if (!(id in prev)) return prev
@@ -591,7 +606,9 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   return (
     <ShellActionsContext.Provider value={actions}>
-      <ShellContext.Provider value={value}>{children}</ShellContext.Provider>
+      <ShellRoutesContext.Provider value={routes}>
+        <ShellContext.Provider value={value}>{children}</ShellContext.Provider>
+      </ShellRoutesContext.Provider>
     </ShellActionsContext.Provider>
   )
 }
@@ -606,5 +623,15 @@ export function useShellActions(): ShellActions {
 export function useShell(): ShellApi {
   const ctx = useContext(ShellContext)
   if (!ctx) throw new Error('useShell 必须在 ShellProvider 内使用')
+  return ctx
+}
+
+/**
+ * 只取初始路由表。给联邦入口用：读得到 routes，但不会被 wins / titles 的高频
+ * 更新带着重渲染（远程应用的整棵树重渲染代价远高于外壳组件）。
+ */
+export function useShellRoutes(): Record<string, string> {
+  const ctx = useContext(ShellRoutesContext)
+  if (!ctx) throw new Error('useShellRoutes 必须在 ShellProvider 内使用')
   return ctx
 }
