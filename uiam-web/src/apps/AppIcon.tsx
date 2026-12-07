@@ -105,6 +105,15 @@ export function AppIcon({ id }: { id: string }) {
           <path d="M12 7v5.4l3.4 2" />
         </Glyph>
       )
+    case 'admin-web':
+      // 老后台：一栋带门厅的办公楼，区别于 adm 的盾牌（新平台管理）
+      return (
+        <Glyph>
+          <path d="M4 20V8.6L12 4l8 4.6V20" />
+          <path d="M9.4 20v-5.2h5.2V20" />
+          <path d="M8 10.6h.01M12 10.6h.01M16 10.6h.01M8 13.6h.01M16 13.6h.01" />
+        </Glyph>
+      )
     default:
       return (
         <Glyph>

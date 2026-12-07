@@ -75,11 +75,14 @@ function normalize(raw: unknown): DirectoryRow[] {
       typeof o.clientType === 'number' && o.clientType >= 1 && o.clientType <= 9
         ? Math.round(o.clientType)
         : 1
+    const kind =
+      typeof o.kind === 'number' && o.kind >= 1 && o.kind <= 9 ? Math.round(o.kind) : 1
     seen.add(code)
     rows.push({
       code,
       name,
       clientType,
+      kind,
       homeUrl: safeUrl(o.homeUrl) || null,
       icon: safeUrl(o.icon) || null,
       sortOrder: typeof o.sortOrder === 'number' && Number.isFinite(o.sortOrder) ? o.sortOrder : 0,

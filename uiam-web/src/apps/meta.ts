@@ -58,6 +58,9 @@ export interface AppMeta {
   managed?: boolean
 }
 
+/** `adm_app.kind`：1 独立应用、2 聚合应用、3 外部应用（平台之外的既有前端，共用 adm 单点会话，只按 homeUrl 打开） */
+const APP_KIND_EXTERNAL = 3
+
 /** 端类型文案；与 `adm-api/src/dic/client_type.rs` 一一对应 */
 export const CLIENT_TYPE_LABELS: Record<number, string> = {
   1: 'Web',
@@ -195,6 +198,22 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
+    // 老 admin-web（柳化控股）：平台之外的既有前端，没有联邦模块也没有 adm 菜单树，
+    // 只能按入口地址在窗口里开 iframe。登录和 adm-web 一样走 adm 单点——它调用的
+    // /adm-svr 认同一个 adm_auth_token Cookie，用户也已经同步，打开不用再登一次。
+    // appSource=uiam 是告诉 admin-web「你在 uiam 外壳里」，让它隐藏自己的退出入口。
+    id: 'admin-web',
+    name: '柳化控股',
+    desc: '老系统入口：生产、设备、能源等业务模块',
+    c1: '#5b8def',
+    c2: '#1f3f8f',
+    w: 1680,
+    h: 920,
+    mode: 'iframe',
+    url: webUrl('VITE_ADMIN_WEB_URL', '/admin-web/?appSource=uiam'),
+    route: '/',
+  },
+  {
     id: 'dtw',
     name: '人员定位',
     desc: '定位数据接入与报警联调',
@@ -288,6 +307,7 @@ export interface DirectoryRow {
   code: string
   name: string
   clientType: number
+  kind: number
   homeUrl?: string | null
   icon?: string | null
   sortOrder: number
@@ -297,24 +317,31 @@ export interface DirectoryRow {
 /**
  * 目录行 → 桌面应用。
  *
- * 优先级：**渲染器 > 入口地址 > 待接入**。
- * 有联邦远程模块的（msg / syn / …）永远走联邦——`homeUrl` 只当「独立打开」出口，
- * 后台把地址改错也不会把窗口打回 iframe。没有渲染器的（财务、人事这类纯页面）
- * 才按 `homeUrl` 决定 iframe（站内 `/…`）还是新标签页（完整 http(s)）。
+ * 优先级：
+ * 1. **外部应用**（`kind = 3`，老 admin-web 这类）：不认渲染器，只按 `homeUrl` 开——
+ *    站内 `/…` 开窗口 iframe，完整 http(s) 开新标签页；两者都没有就是 pending。
+ *    它的登录态来自同一个 adm 会话 Cookie，不需要前端换票。
+ * 2. **渲染器**：`code` 命中编译期注册的内置应用或联邦远程 → 在窗口里跑
+ *    （`internal` / `federation`）。这类应用即使填了 `homeUrl`，也只当「在新页面打开」
+ *    的出口，窗口内容仍由渲染器决定。
+ * 3. **入口地址**：没有渲染器但有 `homeUrl` → `/` 开头走窗口内 `iframe`，
+ *    `http(s)` 开头走新标签页（`external`）。
+ * 4. **pending**：两者都没有 → 启动台照样显示，点开说明缺什么。
  */
 function fromRow(row: DirectoryRow): AppMeta {
   const look = BUILTIN_MAP[row.code]
   const homeUrl = row.homeUrl?.trim() || ''
-  const url = homeUrl || look?.url
+  // 外部应用只认 adm 配的 home_url；站点没有可渲染的组件，不需要内置外观兜底地址
+  const url = row.kind === APP_KIND_EXTERNAL ? homeUrl : homeUrl || look?.url
   const lookMode = look?.mode
+  const byUrl: AppMode = url ? (url.startsWith('/') ? 'iframe' : 'external') : 'pending'
+  // 外部应用不认渲染器：后台把 code 起成内置面板同名，也不该在窗口里画 React
   const mode: AppMode =
-    lookMode === 'federation' || lookMode === 'internal'
-      ? lookMode
-      : url
-        ? url.startsWith('/')
-          ? 'iframe'
-          : 'external'
-        : 'pending'
+    row.kind === APP_KIND_EXTERNAL
+      ? byUrl
+      : lookMode === 'federation' || lookMode === 'internal'
+        ? lookMode
+        : byUrl
   const [c1, c2] = look ? [look.c1, look.c2] : gradientOf(row.code)
   return {
     id: row.code,
