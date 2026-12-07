@@ -18,7 +18,7 @@
  * 内容区在组件内部渲染并 memo 化：父级（桌面）因为窗口开关/聚焦重渲染时，
  * 已经打开的应用不会跟着重渲染整棵树。
  */
-import { memo, useEffect, useRef, useState } from 'react'
+import { Activity, memo, useEffect, useRef, useState } from 'react'
 import { AppBody } from '../apps'
 import { APP_MAP, type AppMeta } from '../apps/meta'
 import { AppIcon } from '../apps/AppIcon'
@@ -288,6 +288,19 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
     w: number
     h: number
   } | null>(null)
+  /**
+   * 改大小比拖动重：每一帧都要改 width/height（触发布局），四层 100px 阴影
+   * 跟着重算，还要写一次 wins。pointermove 比屏幕刷新快，所以和拖动一样攒到
+   * 下一帧只提交一次；松手时若有未提交的那帧，先冲掉再收尾。
+   */
+  const resizeFrame = useRef(0)
+  const pendingGeo = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
+  useEffect(
+    () => () => {
+      if (resizeFrame.current) cancelAnimationFrame(resizeFrame.current)
+    },
+    [],
+  )
 
   const onResizeDown = (dir: Dir) => (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -322,11 +335,26 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
         y = MIN_Y
       }
     }
-    resizeWin(win.id, { x, y, w, h })
+    pendingGeo.current = { x, y, w, h }
+    if (resizeFrame.current) return
+    resizeFrame.current = requestAnimationFrame(() => {
+      resizeFrame.current = 0
+      const geo = pendingGeo.current
+      pendingGeo.current = null
+      if (geo) resizeWin(win.id, geo)
+    })
   }
 
   const onResizeUp = (e: React.PointerEvent<HTMLDivElement>) => {
     setLive(false)
+    if (resizeFrame.current) {
+      cancelAnimationFrame(resizeFrame.current)
+      resizeFrame.current = 0
+    }
+    // 最后一帧还没提交就松手：补上，否则窗口会停在倒数第二帧的尺寸
+    const geo = pendingGeo.current
+    pendingGeo.current = null
+    if (geo) resizeWin(win.id, geo)
     if (!resize.current) return
     resize.current = null
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -459,7 +487,16 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
         </div>
       </div>
       <div className="win-body">
-        <AppBody key={rev} id={win.id} />
+        {/*
+         * 最小化的窗口仍挂在 DOM 上（`display:none`，为了还原时还在原位置），
+         * 但里面跑的是整棵联邦应用：React Query 轮询、session watch、秒级时钟、
+         * dtw 的 WebSocket 都在最小化的 200ms 后照样跑。Activity 的 hidden 会
+         * 销毁子树的所有 effect（保留组件状态），恢复可见时再重建——多开几扇窗、
+         * 「回到桌面」把窗口全收起来时，后台工作才真的停下来。
+         */}
+        <Activity mode={win.min ? 'hidden' : 'visible'} name={win.id}>
+          <AppBody key={rev} id={win.id} />
+        </Activity>
       </div>
 
       {/* 八个把手贴着窗口边缘，最外 6px 是热区；最大化时不给，和 macOS 一致 */}

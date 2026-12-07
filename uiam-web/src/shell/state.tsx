@@ -232,6 +232,9 @@ function placeWindow(id: string, cascade: number, saved?: Geo) {
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [wins, setWins] = useState<WinState[]>([])
   const [focusId, setFocusId] = useState<string | null>(null)
+  /** `focusId` 的镜像：点窗口内容时每次都会冒泡到 `focusWin`，同步读不到最新焦点 */
+  const focusRef = useRef<string | null>(focusId)
+  focusRef.current = focusId
   const [titles, setTitles] = useState<Record<string, string>>({})
   const [paths, setPaths] = useState<Record<string, string>>({})
   const [routes, setRoutes] = useState<Record<string, string>>({})
@@ -290,6 +293,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const focusWin = useCallback(
     (id: string) => {
+      // 窗口根节点的 onPointerDown 会在每次点击窗内内容时触发（包括联邦应用内部
+      // 的每一次点击、iframe 里的点击）。已经是焦点且 z 最高时直接返回，省掉
+      // 一遍 wins 数组重建 + 整棵桌面的重渲染——这是多窗口时最频繁的一次更新。
+      const cur = winsRef.current.find((w) => w.id === id)
+      if (cur && focusRef.current === id && cur.z === zRef.current && !cur.min && !cur.anim) {
+        return
+      }
       // 退场动画进行中被点到：这条命续上，作废的定时器不能再把它关掉
       cancelAnim(id)
       zRef.current += 1
