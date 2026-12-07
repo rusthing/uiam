@@ -43,6 +43,8 @@ import type {
   Route,
   RoutePayload,
 } from './types'
+import { readSession } from './auth-core'
+import { verifyAndLock } from './session-lock'
 
 const OPERATOR_KEY = 'uiam-operator-id'
 
@@ -93,6 +95,20 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * 会话已失效时抛的错：`message` 故意留空。
+ *
+ * 调用方清一色 `toast.error((e as ApiError).message)`，空消息被 Toast 直接丢弃，
+ * 于是锁屏的过程在界面上是安静的——这时候用户该看到的是锁屏，不是一条「登录已
+ * 过期」的浮层。真正的提示由锁屏本身承担。
+ */
+export class SessionExpiredError extends ApiError {
+  constructor() {
+    super('', 401)
+    this.name = 'SessionExpiredError'
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'X-User-Id': getOperatorId() }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -111,7 +127,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
 
   const text = await res.text()
-  let payload: (Ro<T> & { detail?: string }) | undefined
+  // `code` 是网关拒绝时给的原因码（`session_expired` / `invalid_token`），
+  // 只在这里读，不进 `Ro`：业务接口正常返回时没有这个字段
+  let payload: (Ro<T> & { detail?: string; code?: string }) | undefined
   if (text) {
     try {
       payload = JSON.parse(text)
@@ -119,6 +137,21 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       // 非 JSON（比如网关返回的 404 页面）：把原文截一段带出去，比「未知错误」有用
       throw new ApiError(text.slice(0, 200) || `HTTP ${res.status}`, res.status)
     }
+  }
+
+  // 401 / ADM00005 有两种可能：会话真的没了，或这条路由的访问策略配错了。
+  // 不自己猜——问网关那次只读的 TTL 探针，它是唯一真值；确认没了才锁屏。
+  if (res.status === 401 || payload?.code === 'ADM00005') {
+    await verifyAndLock(`HTTP ${res.status} ${method} ${path}`)
+    // 没锁上说明会话还在：按普通错误抛，让服务端的说法照常显示
+    if (readSession()) {
+      throw new ApiError(
+        payload?.msg || `没有访问权限（HTTP ${res.status}）`,
+        res.status,
+        payload?.detail,
+      )
+    }
+    throw new SessionExpiredError()
   }
 
   if (!res.ok) {

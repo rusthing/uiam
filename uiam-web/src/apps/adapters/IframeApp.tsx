@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useToast } from '../../components/Toast'
-import { SESSION_EXPIRED_EVENT } from '../../lib/session'
+import { verifyAndLock } from '../../lib/session-lock'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
 import { onWindowNav, recordRoute } from '../../shell/navigation'
 import { onWindowRefresh } from '../../shell/refresh'
@@ -81,8 +81,10 @@ export function IframeApp({ app }: { app: AppMeta }) {
           break
         }
         case 'session-expired':
-          // 统一交给 SessionWatcher 弹提示，避免同源事件 + 桥接消息各弹一次
-          window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+          // 子应用只知道自己那次请求被拒，不足以判定宿主会话已死（它的令牌可能
+          // 是自己的另一套）。先问网关的 TTL 探针复核，确认没了才锁整个桌面，
+          // 而不是让这个窗口把自己的登录页画在窗体内。
+          void verifyAndLock(`子应用 ${app.id} 报告会话失效`)
           break
         case 'route': {
           // 子应用的路由同时喂给标题栏的「在新页面打开」和前进 / 后退历史

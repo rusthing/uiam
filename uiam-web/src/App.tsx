@@ -6,10 +6,9 @@
  * 聚合数据）→ `Shell`（窗口与 Dock 状态）→ 桌面本体。反过来会让某个组件在挂载时
  * 拿不到 context 而抛错，且报错位置离真正的原因很远。
  */
-import { useEffect } from 'react'
-import { ToastProvider, useToast } from './components/Toast'
+import { ToastProvider } from './components/Toast'
 import { AuthProvider, useAuth } from './lib/auth-context'
-import { subscribeSessionExpired } from './lib/session'
+import { SessionLockWatcher } from './lib/session-watch'
 import { GatewayListProvider } from './state/GatewayList'
 import { OverviewProvider } from './shell/overview'
 import { ShellProvider } from './shell/state'
@@ -18,18 +17,6 @@ import { Dock } from './shell/Dock'
 import { Launchpad } from './shell/Launchpad'
 import { MenuBar } from './shell/MenuBar'
 import { LoginScreen } from './shell/LoginScreen'
-
-function SessionWatcher() {
-  const toast = useToast()
-  useEffect(
-    () =>
-      subscribeSessionExpired(() => {
-        toast.error('登录已过期，请重新登录后再操作')
-      }),
-    [toast],
-  )
-  return null
-}
 
 /** 已登录的桌面：这些 Provider 只在有会话时挂载，未登录时不发任何业务请求。 */
 function DesktopShell() {
@@ -64,7 +51,7 @@ export function App() {
   return (
     <ToastProvider>
       <AuthProvider>
-        <SessionWatcher />
+        <SessionLockWatcher />
         <AuthGate />
       </AuthProvider>
     </ToastProvider>

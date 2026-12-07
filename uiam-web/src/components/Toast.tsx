@@ -44,6 +44,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback(
     (kind: ToastKind, message: string) => {
+      // 空消息直接丢弃：会话失效时请求层抛的就是空消息，锁屏过程不该有浮层
+      if (!message.trim()) return
       const id = ++seq
       setItems((prev) => [...prev.slice(-3), { id, kind, message }])
       window.setTimeout(() => remove(id), kind === 'error' ? 7000 : 4200)
