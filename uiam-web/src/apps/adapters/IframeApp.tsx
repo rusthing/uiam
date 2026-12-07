@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useToast } from '../../components/Toast'
 import { SESSION_EXPIRED_EVENT } from '../../lib/session'
 import { currentTheme, subscribeTheme } from '../../lib/theme'
+import { onWindowNav, recordRoute } from '../../shell/navigation'
 import { onWindowRefresh } from '../../shell/refresh'
 import { useShellActions } from '../../shell/state'
 import { envelope, isBridgeEnvelope, type HostMsgType } from '../bridge'
