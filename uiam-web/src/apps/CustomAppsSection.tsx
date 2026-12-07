@@ -19,7 +19,8 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useToast } from '../components/Toast'
 import { cx } from '../components/ui'
-import { useShell } from '../shell/state'
+import { useShellActions, useShellUi } from '../shell/state'
+import { useWindowIds } from '../shell/window-store'
 
 const EMPTY: CustomAppDraft = {
   name: '',
@@ -32,7 +33,9 @@ const EMPTY: CustomAppDraft = {
 
 export function CustomAppsSection() {
   const apps = useCustomApps()
-  const shell = useShell()
+  const { pinned, togglePin } = useShellUi()
+  const { openApp, closeWin } = useShellActions()
+  const winIds = useWindowIds()
   const toast = useToast()
   const [draft, setDraft] = useState<CustomAppDraft | null>(null)
   const [error, setError] = useState('')
@@ -55,9 +58,9 @@ export function CustomAppsSection() {
     }
     const { app } = result
     // 编辑正在开着的应用：地址 / 模式变了也不会热更新窗口，直接收掉让用户重开
-    if (draft.id && shell.wins.some((w) => w.id === app.id)) shell.closeWin(app.id)
+    if (draft.id && winIds.includes(app.id)) closeWin(app.id)
     // 新增就顺手固定到 Dock，否则要去启动台里翻
-    if (!draft.id && !shell.pinned.includes(app.id)) shell.togglePin(app.id)
+    if (!draft.id && !pinned.includes(app.id)) togglePin(app.id)
     toast.success(draft.id ? `「${app.name}」已更新` : `「${app.name}」已添加`)
     setDraft(null)
     setError('')
@@ -65,7 +68,7 @@ export function CustomAppsSection() {
 
   const confirmDelete = () => {
     if (!pending) return
-    shell.closeWin(pending)
+    closeWin(pending)
     removeCustomApp(pending)
     toast.success('已删除快捷方式')
     setPending(null)
@@ -100,7 +103,7 @@ export function CustomAppsSection() {
                 </div>
               </div>
               <div className="ca-ops">
-                <button className="btn btn-sm" onClick={() => shell.openApp(app.id)}>
+                <button className="btn btn-sm" onClick={() => openApp(app.id)}>
                   打开
                 </button>
                 <button

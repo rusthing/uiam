@@ -654,14 +654,13 @@ export function Desktop() {
         </div>
 
         <div className="windows">
+          {/*
+           * 只把 id 传给窗口：几何 / 焦点 / 标题 / 路径由 WindowFrame 自己按 id
+           * 订阅（见 shell/window-store）。这样焦点切换只重渲两扇窗，不再让
+           * Desktop 重建数组、把所有联邦窗的内容区都带着重渲一遍。
+           */}
           {shell.wins.map((w) => (
-            <WindowFrame
-              key={w.id}
-              win={w}
-              focused={shell.focusId === w.id}
-              title={shell.titles[w.id]}
-              path={shell.paths[w.id]}
-            />
+            <WindowFrame key={w.id} id={w.id} />
           ))}
         </div>
       </div>

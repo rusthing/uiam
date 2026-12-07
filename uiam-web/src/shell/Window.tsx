@@ -24,7 +24,9 @@ import { APP_MAP, type AppMeta } from '../apps/meta'
 import { AppIcon } from '../apps/AppIcon'
 import { capsOf } from '../apps/runtime'
 import { useShellActions, useShellRoutes, type WinState } from './state'
+import { useWindowView, type WindowView } from './window-store'
 import { emitWindowNav, resetNav, useNavSnapshot } from './navigation'
+import { useOccluded } from './occlusion'
 import { emitWindowRefresh } from './refresh'
 import { cx } from '../components/ui'
 
@@ -32,6 +34,11 @@ const MIN_W = 460
 const MIN_H = 280
 /** 标题栏不能钻到菜单栏底下 */
 const MIN_Y = 26
+/** 快照缺失时的稳定占位：所有 hooks 照常跑，渲染一个不占位的隐藏窗口 */
+const EMPTY_VIEW: WindowView = {
+  win: { id: '', x: 0, y: 0, w: MIN_W, h: MIN_H, min: true, max: false, z: 0 } as WinState,
+  focused: false,
+}
 /** 和 state.tsx 的 moveWin 保持一致：窗口至少留 120px 在视口里 */
 const KEEP_X = 120
 const KEEP_Y = 60
@@ -142,16 +149,17 @@ function standaloneUrl(app: AppMeta, path?: string): string | null {
 }
 
 interface WindowFrameProps {
-  win: WinState
-  /** 由桌面算好传进来，窗口自己不订阅 shell 状态，memo 才不会失效 */
-  focused: boolean
-  /** 子应用回报的动态标题；没有时用 meta 里的名字 */
-  title?: string
-  /** 子应用当前所在的路由，只用于拼「在新页面打开」的地址 */
-  path?: string
+  /** 只传 id：几何 / 焦点 / 标题 / 路径自己按 id 订阅，避免被别的窗口重渲带着走 */
+  id: string
 }
 
-export const WindowFrame = memo(function WindowFrame({ win, focused, title, path }: WindowFrameProps) {
+export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
+  const view = useWindowView(id)
+  /**
+   * 窗口刚被关掉、快照已清空的那一帧桌面还没摘掉这个 key。给一份稳定的空壳，
+   * 让下面的 hooks 照常调用（hooks 不能放进条件分支）。
+   */
+  const { win, focused, title, path } = view ?? EMPTY_VIEW
   const { focusWin, closeWin, minimizeWin, toggleMax, moveWin, resizeWin } = useShellActions()
   /** 低频表：刷新要把历史重置到应用入口，和联邦适配器的 initialPath 保持同一口径 */
   const routes = useShellRoutes()
@@ -171,6 +179,12 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
     !!app && capsOf(app).route && (app.mode === 'federation' || app.mode === 'iframe')
   /** 只订阅历史可用性，不跟着 shell 的几何 / 焦点状态重渲染 */
   const nav = useNavSnapshot(win.id)
+  /**
+   * 被更高的窗完全盖住时，和最小化一样停掉子树 effect：联邦应用的秒级时钟、
+   * 轮询、WebSocket 都不该在看不见的时候继续烧主线程。只订阅自己这一位，
+   * 遮挡翻转时不会带着别的窗口重渲染。
+   */
+  const occluded = useOccluded(win.id)
   /**
    * 应用不接管刷新时的兜底：改 key 把内容区整块重挂。
    *
@@ -488,13 +502,15 @@ export const WindowFrame = memo(function WindowFrame({ win, focused, title, path
       </div>
       <div className="win-body">
         {/*
-         * 最小化的窗口仍挂在 DOM 上（`display:none`，为了还原时还在原位置），
-         * 但里面跑的是整棵联邦应用：React Query 轮询、session watch、秒级时钟、
-         * dtw 的 WebSocket 都在最小化的 200ms 后照样跑。Activity 的 hidden 会
-         * 销毁子树的所有 effect（保留组件状态），恢复可见时再重建——多开几扇窗、
-         * 「回到桌面」把窗口全收起来时，后台工作才真的停下来。
+         * 最小化、或被更高的窗完全盖住时，窗口仍挂在 DOM 上（前者由根节点
+         * `display:none`，后者视觉上本就看不见），但里面跑的是整棵联邦应用：
+         * React Query 轮询、session watch、秒级时钟、dtw 的 WebSocket 都会照样
+         * 烧主线程。浏览器只看 visibilityState，桌面窗被盖住时它仍是 visible，
+         * 所以这些后台任务不会自己停。Activity 的 hidden 会销毁子树的所有
+         * effect（保留组件状态），露出时再重建——多开几扇窗时，只有真正看得见
+         * 的那扇在跑后台。
          */}
-        <Activity mode={win.min ? 'hidden' : 'visible'} name={win.id}>
+        <Activity mode={win.min || occluded ? 'hidden' : 'visible'} name={win.id}>
           <AppBody key={rev} id={win.id} />
         </Activity>
       </div>

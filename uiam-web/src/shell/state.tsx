@@ -11,6 +11,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,8 @@ import {
 import { APP_MAP, DEFAULT_PINNED } from '../apps/meta'
 import { recordAppOpen } from '../lib/app-usage'
 import { clearNav, resetNav } from './navigation'
+import { cancelOcclusion, recomputeOcclusion } from './occlusion'
+import { publishWindows } from './window-store'
 
 export interface WinState {
   id: string
@@ -125,6 +128,26 @@ const ShellActionsContext = createContext<ShellActions | null>(null)
  * 才变，单独一层 context 让这些远程应用彻底不参与外壳的高频更新。
  */
 const ShellRoutesContext = createContext<Record<string, string> | null>(null)
+
+/**
+ * 低变化频率的面板开关与固定栏：`pinned` / `editing` / `launchpad`。
+ *
+ * 只有用户显式操作才会变，切焦点、拖窗口、开关窗都不会。之前「系统设置」
+ * 窗口直接用 `useShell()`，于是每次聚焦都跟着整份 ShellContext 重渲染一遍——
+ * 它自己就是一棵几百个节点的表单树，实测 60 次聚焦切出 6 秒脚本时间，
+ * 而且 `.win-body` 里 270 次 DOM 变更全部来自它。给它一条窄链路就够了。
+ */
+interface ShellUi {
+  pinned: string[]
+  togglePin: (id: string) => void
+  movePin: (id: string, to: number) => void
+  editing: boolean
+  setEditing: (v: boolean) => void
+  launchpad: boolean
+  setLaunchpad: (v: boolean) => void
+}
+
+const ShellUiContext = createContext<ShellUi | null>(null)
 
 const PIN_KEY = 'uiam-dock-pinned'
 const GEO_KEY = 'uiam-win-geo'
@@ -287,9 +310,41 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     () => () => {
       window.clearTimeout(geoTimer.current)
       Object.values(animTimers.current).forEach((t) => window.clearTimeout(t))
+      cancelOcclusion()
     },
     [],
   )
+
+  /**
+   * 遮挡关系随窗口位置 / 尺寸 / 层叠变化。重算本身有 120ms 防抖，拖窗口时
+   * 不会每帧都翻——松手稳定后才切 Activity，联邦应用的 effect 才不会反复挂载。
+   */
+  useEffect(() => {
+    recomputeOcclusion(wins)
+  }, [wins])
+
+  /**
+   * 最大化窗口的矩形是按视口算的（见 occlusion.ts rectOf），换分辨率 / 拉窗口
+   * 大小后遮挡关系可能变，但 wins 本身不会动，得单独补一次重算。
+   */
+  useEffect(() => {
+    const onResize = () => recomputeOcclusion(winsRef.current)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  /**
+   * 把每扇窗自己的快照发布出去。WindowFrame 只订阅自己那一份，焦点切换 /
+   * 拖拽时不会让别的联邦窗跟着重渲。titles/paths/focusId 也在依赖里，
+   * 子应用回报标题或路由时同样只影响对应那扇窗。
+   *
+   * 用 layout effect 发布：窗口刚开的那一帧，WindowFrame 已经在渲染里读过一次
+   * store 了（那时还没发布，只能渲染成隐藏占位）。放到 paint 之前同步补一次，
+   * 才不会有「窗口先空一帧再出现」的闪。
+   */
+  useLayoutEffect(() => {
+    publishWindows(wins, focusId, titles, paths)
+  }, [wins, focusId, titles, paths])
 
   const focusWin = useCallback(
     (id: string) => {
@@ -614,10 +669,26 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     [actions, wins, focusId, titles, paths, routes, pinned, temp, editing, launchpad],
   )
 
+  /** 面板开关与固定栏单独一层：只有用户显式操作才会换引用 */
+  const ui = useMemo<ShellUi>(
+    () => ({
+      pinned,
+      togglePin: actions.togglePin,
+      movePin: actions.movePin,
+      editing,
+      setEditing,
+      launchpad,
+      setLaunchpad,
+    }),
+    [actions, pinned, editing, launchpad],
+  )
+
   return (
     <ShellActionsContext.Provider value={actions}>
       <ShellRoutesContext.Provider value={routes}>
-        <ShellContext.Provider value={value}>{children}</ShellContext.Provider>
+        <ShellUiContext.Provider value={ui}>
+          <ShellContext.Provider value={value}>{children}</ShellContext.Provider>
+        </ShellUiContext.Provider>
       </ShellRoutesContext.Provider>
     </ShellActionsContext.Provider>
   )
@@ -627,6 +698,16 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 export function useShellActions(): ShellActions {
   const ctx = useContext(ShellActionsContext)
   if (!ctx) throw new Error('useShellActions 必须在 ShellProvider 内使用')
+  return ctx
+}
+
+/**
+ * 只取「面板开关 + 固定栏」：给设置面板这类只在用户显式操作时才需要变的组件用。
+ * 窗口开关、聚焦、拖拽都不会让它重渲染。
+ */
+export function useShellUi(): ShellUi {
+  const ctx = useContext(ShellUiContext)
+  if (!ctx) throw new Error('useShellUi 必须在 ShellProvider 内使用')
   return ctx
 }
 

@@ -18,7 +18,8 @@ import { APP_MAP } from './meta'
 import { CustomAppsSection } from './CustomAppsSection'
 import { DirectorySection } from './DirectorySection'
 import { useToast } from '../components/Toast'
-import { useShell } from '../shell/state'
+import { useShellActions, useShellUi } from '../shell/state'
+import { useWindowIds } from '../shell/window-store'
 import {
   resetAppearance,
   setAppearance,
@@ -37,7 +38,11 @@ export function SettingsApp() {
   const [operator, setOperator] = useState(getOperatorId)
   const [iconUrl, setIconUrl] = useState('')
   const toast = useToast()
-  const shell = useShell()
+  // 只订阅用得上的那几片：整份 useShell() 会在每次聚焦 / 拖拽时换引用，
+  // 把这一整棵表单树带着重渲染（实测是多窗体场景下最贵的一处）
+  const { editing, setEditing } = useShellUi()
+  const { focusWin, closeWin } = useShellActions()
+  const winIds = useWindowIds()
   const iconIsPreset = Boolean(SITE_ICONS[site.icon])
 
   const commitOperator = (value: string) => {
@@ -275,8 +280,8 @@ export function SettingsApp() {
 
       <div className="sec-label">桌面</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <button className="btn btn-sm" onClick={() => shell.setEditing(!shell.editing)}>
-          {shell.editing ? '完成编辑' : '编辑桌面'}
+        <button className="btn btn-sm" onClick={() => setEditing(!editing)}>
+          {editing ? '完成编辑' : '编辑桌面'}
         </button>
         <button className="btn btn-sm" onClick={resetLayout}>
           恢复默认布局
@@ -293,16 +298,16 @@ export function SettingsApp() {
 
       <div className="sec-label">窗口</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {shell.wins.length === 0 && <span className="hint">当前没有打开的窗口</span>}
-        {shell.wins.map((w) => (
-          <button key={w.id} className="btn btn-sm" onClick={() => shell.focusWin(w.id)}>
-            聚焦 {APP_MAP[w.id]?.name ?? w.id}
+        {winIds.length === 0 && <span className="hint">当前没有打开的窗口</span>}
+        {winIds.map((id) => (
+          <button key={id} className="btn btn-sm" onClick={() => focusWin(id)}>
+            聚焦 {APP_MAP[id]?.name ?? id}
           </button>
         ))}
-        {shell.wins.length > 0 && (
+        {winIds.length > 0 && (
           <button
             className="btn btn-sm"
-            onClick={() => shell.wins.forEach((w) => shell.closeWin(w.id))}
+            onClick={() => winIds.forEach((id) => closeWin(id))}
           >
             全部关闭
           </button>
