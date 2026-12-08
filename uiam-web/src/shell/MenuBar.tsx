@@ -16,7 +16,7 @@ import {
 } from '../lib/fullscreen'
 import { useToast } from '../components/Toast'
 import { useAuth } from '../lib/auth-context'
-import { siteIconPath, useSiteConfig } from '../lib/site'
+import { siteIconPath, siteIconSrc, useSiteConfig } from '../lib/site'
 import { cx } from '../components/ui'
 import { useShell } from './state'
 
@@ -285,7 +285,7 @@ export function MenuBar() {
               <path d={path} />
             </svg>
           ) : (
-            <img className="mb-brand-icon" src={site.icon} alt="" />
+            <img className="mb-brand-icon" src={siteIconSrc(site.icon)} alt="" />
           )}
           <span className="mb-brand-name">{site.name}</span>
         </button>

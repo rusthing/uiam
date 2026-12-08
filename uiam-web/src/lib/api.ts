@@ -42,8 +42,10 @@ import type {
   Ro,
   Route,
   RoutePayload,
+  SiteConfig,
+  SiteConfigRemote,
 } from './types'
-import { readSession } from './auth-core'
+import { readSession, authHeaders } from './auth-core'
 import { verifyAndLock } from './session-lock'
 
 const OPERATOR_KEY = 'uiam-operator-id'
@@ -67,6 +69,12 @@ export const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/+$/, ''
  * 前缀会顺手把 adm 的请求打错地方。
  */
 export const ADM_API_BASE = (import.meta.env.VITE_ADM_API_BASE ?? '').replace(/\/+$/, '')
+
+/**
+ * OSS 的服务名前缀。生产由网关路由 `/oss-rs-svr`；开发态 Vite 同时提供
+ * `/oss-svr`（剥前缀）与 `/oss`（原样）代理，默认用后者直连本机 9840。
+ */
+export const OSS_API_BASE = (import.meta.env.VITE_OSS_API_BASE ?? (import.meta.env.PROD ? '/oss-rs-svr' : '')).replace(/\/+$/, '')
 
 /** 前缀 + 服务内部路径。`path` 一定以 `/` 开头。 */
 function withBase(path: string): string {
@@ -163,6 +171,46 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return payload?.extra as T
 }
 
+/**
+ * 上传站点图标到 OSS 的 img 桶，返回不带服务前缀的规范预览路径。
+ * 文件 part 必须最后追加，这是 OSS 逐字段读取接口的约定。
+ */
+export async function uploadSiteIcon(file: File): Promise<string> {
+  const ext = /\.([A-Za-z0-9]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? ''
+  const form = new FormData()
+  form.append('fileName', ext ? `site-icon-${Date.now()}.${ext}` : `site-icon-${Date.now()}`)
+  form.append('file', file)
+
+  const headers = new Headers(authHeaders())
+  headers.set('X-User-Id', getOperatorId())
+
+  let res: Response
+  try {
+    res = await fetch(`${OSS_API_BASE}/oss/file/upload/img`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: form,
+    })
+  } catch (e) {
+    throw new ApiError(`连不上对象存储：${(e as Error).message}`, 0)
+  }
+
+  const text = await res.text()
+  let payload: { result?: number; msg?: string; extra?: { previewUrl?: string } } | undefined
+  try {
+    payload = text ? JSON.parse(text) : undefined
+  } catch {
+    throw new ApiError(text.slice(0, 200) || `HTTP ${res.status}`, res.status)
+  }
+  if (!res.ok || !payload || payload.result !== 1) {
+    throw new ApiError(payload?.msg || `图标上传失败（HTTP ${res.status}）`, res.status)
+  }
+  const preview = payload.extra?.previewUrl
+  if (!preview) throw new ApiError('图标已上传，但对象存储没有返回预览地址', res.status)
+  return preview
+}
+
 /** 列表类接口返回的 `extra` 就是数组本身 */
 function listOf<T>(path: string) {
   return request<T[] | null>('GET', path).then((data) => data ?? [])
@@ -179,6 +227,10 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 }
 
 export const api = {
+  site: {
+    get: () => request<SiteConfigRemote>('GET', '/uiam/site/public'),
+    save: (payload: SiteConfig) => request<SiteConfigRemote>('PUT', '/uiam/site', payload),
+  },
   gateway: {
     list: () => listOf<Gateway>('/uiam/gateway/list'),
     listEnabled: () => listOf<Gateway>('/uiam/gateway/list' + qs({ enabled: true })),

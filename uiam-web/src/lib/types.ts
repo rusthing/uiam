@@ -6,6 +6,17 @@
  * 所以 id / gatewayId / listenerId 一律是 `string`，不要当数字算。
  */
 
+export interface SiteConfig {
+  name: string
+  icon: string
+}
+
+/** 后端原始站点配置：null 表示对应 option 未配置，由前端应用部署兜底。 */
+export interface SiteConfigRemote {
+  name: string | null
+  icon: string | null
+}
+
 /** 统一响应信封：`result === 1` 才是成功 */
 export interface Ro<T> {
   result: number

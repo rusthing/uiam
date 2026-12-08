@@ -31,6 +31,7 @@ import {
 } from './auth-core'
 import { syncOperatorFromSession } from './session'
 import { rememberLoginAccount } from './login-accounts'
+import { refreshSiteConfig } from './site'
 
 interface AuthState {
   session: AuthSession | null
@@ -67,6 +68,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     rememberLoginAccount(account, { name: next.nickName || next.name, userId: next.userId, avatar: next.accountAvatar })
     // 登录成功后把 userId 回填给网关写接口的审计 ID（与独立站一致）
     syncOperatorFromSession()
+    // 若网关尚未公开 GET /uiam/site/public，登录前的请求会被拦截；
+    // 登录成功后补拉一次，让标题与图标无需刷新页面即可更新。
+    void refreshSiteConfig()
   }, [])
 
   const logout = useCallback(async () => {

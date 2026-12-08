@@ -1,20 +1,22 @@
 /**
- * 站点身份：顶部那个图标和标题，不再是硬编码的苹果标 + 假菜单。
+ * 全局站点身份：顶部图标、标题、登录页与 favicon 共用同一份配置。
  *
- * 两个来源，后者覆盖前者：
- *   1. 构建期 `VITE_SITE_NAME` / `VITE_SITE_ICON`（.env.*，部署时定品牌）
- *   2. 运行时「系统设置 → 站点」里改（走偏好存储，换浏览器/换设备跟随配置中心）
+ * 优先级：
+ *   1. `uiam_option` 的 site_title / site_icon（全局，所有用户一致）
+ *   2. 构建期 `VITE_SITE_NAME` / `VITE_SITE_ICON`（部署兜底）
+ *   3. 代码内置默认值
  *
- * `icon` 既可以是内置预设 id，也可以是一个图片 URL（含 data: / 相对路径）。
- * favicon 与 `document.title` 一并更新，别让标签页还写着旧名字。
+ * 数据库缺行、空值或公开接口暂不可用时保留构建默认值。这里不再读写
+ * `uiam-site` 个人偏好：某个用户的浏览器选择不能改变登录页和其他用户的站点。
+ *
+ * `icon` 可以是内置预设 id、图片 URL，也可以是 OSS 规范预览路径
+ * `/oss/file/preview/{refid}.{ext}`。
  */
 import { useSyncExternalStore } from 'react'
-import { readPref, subscribePrefs, writePref } from './preferences'
+import { API_BASE } from './api'
+import type { SiteConfig, SiteConfigRemote } from './types'
 
-export interface SiteConfig {
-  name: string
-  icon: string
-}
+export type { SiteConfig } from './types'
 
 /** 内置图标。刻意不放任何厂商 logo——这是站点自己的图标 */
 export const SITE_ICONS: Record<string, { label: string; path: string }> = {
@@ -41,8 +43,6 @@ const DEFAULT: SiteConfig = {
   icon: import.meta.env.VITE_SITE_ICON?.trim() || 'gateway',
 }
 
-const KEY = 'uiam-site'
-
 function normalize(value: unknown): SiteConfig {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<SiteConfig>
   return {
@@ -53,13 +53,26 @@ function normalize(value: unknown): SiteConfig {
 
 const listeners = new Set<() => void>()
 
-let current: SiteConfig = normalize(readPref<unknown>(KEY, DEFAULT))
+let current: SiteConfig = { ...DEFAULT }
+let requestSeq = 0
+
+function isOssIcon(icon: string): boolean {
+  return (
+    icon.startsWith('/oss/file/preview/') ||
+    icon.startsWith('/oss-rs-svr/oss/file/preview/') ||
+    icon.startsWith('/oss-svr/oss/file/preview/')
+  )
+}
 
 function faviconHref(config: SiteConfig): string {
   const preset = SITE_ICONS[config.icon]
-  if (!preset) return config.icon
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="%230a84ff"/><path d="${preset.path}" fill="white"/></svg>`
-  return `data:image/svg+xml,${svg}`
+  if (preset) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="%230a84ff"/><path d="${preset.path}" fill="white"/></svg>`
+    return `data:image/svg+xml,${svg}`
+  }
+  // 已保存的 OSS 图标走 uiam 公开出口，未登录的登录页与 favicon 也能读取。
+  if (isOssIcon(config.icon)) return `${API_BASE}/uiam/site/icon`
+  return config.icon
 }
 
 function applyDom(config: SiteConfig) {
@@ -74,39 +87,50 @@ function applyDom(config: SiteConfig) {
   link.href = faviconHref(config)
 }
 
-/** 首屏就叫，避免标题先显示 index.html 里的旧值 */
-export function initSite(): SiteConfig {
-  current = normalize(readPref<unknown>(KEY, DEFAULT))
+function applyConfig(next: SiteConfig) {
+  current = normalize(next)
   applyDom(current)
+  listeners.forEach((fn) => fn())
+}
+
+/** 首屏先用构建默认值，再异步以数据库中的全局配置覆盖。 */
+export function initSite(): SiteConfig {
+  applyDom(current)
+  void refreshSiteConfig()
   return current
+}
+
+/** 从 uiam-svr 拉取公开的全局站点配置；失败时保留当前兜底值。 */
+export async function refreshSiteConfig(): Promise<void> {
+  const seq = ++requestSeq
+  try {
+    const res = await fetch(`${API_BASE}/uiam/site/public`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok) return
+    const payload = (await res.json()) as {
+      result?: number
+      extra?: SiteConfigRemote | null
+    }
+    if (payload.result !== 1 || !payload.extra || seq !== requestSeq) return
+    applyConfig(normalize(payload.extra))
+  } catch {
+    // 后端尚未升级或网络不可用时，站点仍按构建默认值渲染，不阻塞桌面。
+  }
 }
 
 export function getSiteConfig(): SiteConfig {
   return current
 }
 
-export function setSiteConfig(patch: Partial<SiteConfig>) {
-  current = normalize({ ...current, ...patch })
-  applyDom(current)
-  writePref(KEY, current)
-  listeners.forEach((fn) => fn())
+/** 保存成功后由设置页调用；null 项回退到部署/内置默认值。 */
+export function applyRemoteSiteConfig(next: unknown): SiteConfig {
+  requestSeq += 1
+  applyConfig(normalize(next))
+  return current
 }
-
-export function resetSiteConfig() {
-  current = { ...DEFAULT }
-  applyDom(current)
-  writePref(KEY, current)
-  listeners.forEach((fn) => fn())
-}
-
-/** 远端 hydrate / 其它标签页改动后重读一次（useSyncExternalStore 要稳定引用） */
-subscribePrefs(() => {
-  const next = normalize(readPref<unknown>(KEY, DEFAULT))
-  if (next.name === current.name && next.icon === current.icon) return
-  current = next
-  applyDom(current)
-  listeners.forEach((fn) => fn())
-})
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
@@ -117,7 +141,21 @@ export function useSiteConfig(): SiteConfig {
   return useSyncExternalStore(subscribe, getSiteConfig, getSiteConfig)
 }
 
-/** 图标渲染用：预设返回 SVG path，自定义 URL 返回 null（由调用方渲染 img） */
+/** 图标渲染用：预设返回 SVG path，自定义 URL 返回 null（由调用方渲染 img）。 */
 export function siteIconPath(icon: string): string | null {
   return SITE_ICONS[icon]?.path ?? null
+}
+
+/**
+ * 页面上如何显示一个图标值。
+ *
+ * `draft` 用于设置页尚未保存的新上传图片：此时 `/uiam/site/icon` 仍指向旧图，
+ * 所以草稿必须直接请求 OSS；已保存的站点图标统一走 uiam 公开代理。
+ */
+export function siteIconSrc(icon: string, draft = false, ossBase = ''): string {
+  if (!isOssIcon(icon)) return icon
+  const canonical = icon
+    .replace(/^\/oss-rs-svr/, '')
+    .replace(/^\/oss-svr/, '')
+  return draft ? `${ossBase}${canonical}` : `${API_BASE}/uiam/site/icon`
 }

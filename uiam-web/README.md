@@ -302,18 +302,22 @@ hover 过渡、Dock 放大、时钟与数字跳动、刷新与登录的转圈。
 
 ## 站点身份与偏好存储
 
-- **站点图标 / 标题**：构建期 `VITE_SITE_NAME`、`VITE_SITE_ICON`（预设
-  `gateway` / `grid` / `pulse` / `layers` 或图片 URL），运行时在「系统设置 → 站点」里改；
-  两个来源都同步 `document.title` 与 favicon。标题默认「统一身份认证平台」，见 `src/lib/site.ts`。
+- **站点图标 / 标题**：全局配置存 `uiam_option` 的 `site_title` / `site_icon`，
+  在「系统设置 → 站点」保存，对登录页和所有用户一致；缺行时回退构建期
+  `VITE_SITE_NAME`、`VITE_SITE_ICON`，再回退「统一身份认证平台」/ `gateway`。
+  图标可从 OSS `img` 桶上传，也可用预设 `gateway` / `grid` / `pulse` / `layers`
+  或图片 URL；配置同步 `document.title` 与 favicon。公开读取路径为
+  `GET /uiam/site/public`、`GET /uiam/site/icon`，网关需允许这两个只读匿名入口，
+  保存接口 `PUT /uiam/site` 仍要求登录与操作人。
 - **统一登录**：生产构建（`VITE_AUTH_MODE=required`）未登录只显示仿 macOS 锁屏，
   账号密码由 adm-svr 校验（浏览器内先做 SM3），与其余六端共用 `adm.auth.session`；
   登录成功的账户记在 `uiam.login.accounts`，下次锁屏以头像列表直接选， hover 可移除。
   只记账号与展示名，不存密码或令牌。开发构建 `VITE_AUTH_MODE=disabled` 直接进桌面。
 - **偏好存储**：`src/lib/preferences.ts` 是可插拔读写口，默认 `localStorage`
-  （`uiam-desktop` / `uiam-widget-appearance` / `uiam-site` / `uiam-gallery`）。
-  ⚠️ `uiam-svr` 目前**没有偏好设置接口**，所以配了 `VITE_PREFERENCES_URL` 才会启用
-  远端：启动 GET 一份 JSON 快照、改动防抖 PUT（带 `X-User-Id`），连不上静默回退本地。
-  不配也不会假装跨设备同步。
+  （`uiam-desktop` / `uiam-widget-appearance` / `uiam-gallery`；站点身份已迁到全局配置，
+  不再属于个人偏好）。
+  默认走 `/uiam/preferences`，可用 `VITE_PREFERENCES_URL` 覆盖：启动 GET 一份 JSON 快照、
+  改动防抖 PUT（带 `X-User-Id`），连不上静默回退本地。
 - **旧布局迁移**：`uiam-desktop` 的 v1 数组（`{id,w,h}`）自动映射到尺寸族，
   用户摆好的桌面不会因升级被清空。
 

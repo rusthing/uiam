@@ -16,6 +16,7 @@ pub mod adm_client;
 pub mod config;
 pub mod dao;
 pub mod kv;
+pub mod oss_client;
 pub mod render;
 pub mod svc;
 pub mod web;

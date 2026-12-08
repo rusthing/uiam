@@ -21,6 +21,12 @@ type = "MicroSvc"
 svc-name = "adm-rs-svr"
 timeout = "2s"
 
+# 站点图标：只在读取当前 OSS 图标时由 uiam 内部访问，浏览器仍直传 OSS。
+[api.oss]
+type = "MicroSvc"
+svc-name = "oss-rs-svr"
+timeout = "5s"
+
 # 网关配置的下发目标。与上面的 [micro-svc.consul] 是两件事：
 # 上面是「uiam 自己注册到哪个 Consul」，这里是「网关的配置 TOML 写进哪个 Consul」。
 # 部署上通常指向同一个 agent，但可以分开（另一个数据中心 / 另一套 ACL token）。

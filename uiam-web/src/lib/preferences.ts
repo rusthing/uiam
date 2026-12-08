@@ -15,7 +15,6 @@ import { API_BASE, getOperatorId } from './api'
 export const PREF_KEYS = [
   'uiam-desktop',
   'uiam-widget-appearance',
-  'uiam-site',
   'uiam-gallery',
   'uiam-app-usage',
   // 运行期自定义应用（id / 名称 / 地址 / 打开方式），见 apps/custom-apps.ts

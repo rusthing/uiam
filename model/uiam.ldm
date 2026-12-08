@@ -2882,6 +2882,185 @@ role_id=0 为默认；用户自己的 uiam-desktop 偏好优先于这里</a:Comm
     </o:EntityAttribute>
   </c:Attributes>
 </o:Entity>
+<o:Entity Id="o234">
+<a:ObjectID>C5E1C2EB-C418-46A0-A6C0-26B4E3A59A23</a:ObjectID>
+<a:Name>全局选项</a:Name>
+<a:Code>uiam_option</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>全局选项
+一个 code 一行，保存站点标题、站点图标等平台级配置；缺失时由业务代码回退默认值</a:Comment>
+<a:GlobalObjectID/>
+<c:Identifiers>
+<o:Identifier Id="o235">
+<a:ObjectID>6F2560B9-5445-4AF3-9DF1-8E6D05A17E2D</a:ObjectID>
+<a:Name>Identifier_1</a:Name>
+<a:Code>Identifier_1</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:GlobalObjectID/>
+<c:Identifier.Attributes>
+<o:EntityAttribute Ref="o236"/>
+</c:Identifier.Attributes>
+</o:Identifier>
+<o:Identifier Id="o237">
+<a:ObjectID>EA2F6C1D-BDB5-4F70-B71F-27FC960DE7AF</a:ObjectID>
+<a:Name>AK_CODE_UIAM_OPTION</a:Name>
+<a:Code>AK_CODE_UIAM_OPTION</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:GlobalObjectID/>
+<c:Identifier.Attributes>
+<o:EntityAttribute Ref="o238"/>
+</c:Identifier.Attributes>
+</o:Identifier>
+</c:Identifiers>
+<c:PrimaryIdentifier>
+<o:Identifier Ref="o235"/>
+</c:PrimaryIdentifier>
+<c:Attributes>
+<o:EntityAttribute Id="o236">
+<a:ObjectID>373A0CDC-B362-43F7-85E6-E5C3C316CC70</a:ObjectID>
+<a:Name>ID</a:Name>
+<a:Code>id</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>主键
+代理键，由框架生成（雪花 ID），业务层不需要关心取值</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o238">
+<a:ObjectID>E6A21E09-20EE-4D16-A908-36EA27C17A4B</a:ObjectID>
+<a:Name>编码</a:Name>
+<a:Code>code</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>编码
+全局唯一（AK）
+@len 1..=50
+@check is_code</a:Comment>
+<a:DataType>VA50</a:DataType>
+<a:Length>50</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o239">
+<a:ObjectID>BA073F54-C0BB-4840-A776-B707670CF735</a:ObjectID>
+<a:Name>名称</a:Name>
+<a:Code>name</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>名称
+展示文案
+@len 1..=50</a:Comment>
+<a:DataType>VA50</a:DataType>
+<a:Length>50</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o240">
+<a:ObjectID>26BEC409-E686-495A-87A4-A0E36B582356</a:ObjectID>
+<a:Name>值</a:Name>
+<a:Code>value</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>选项值
+业务侧落库与判断时使用的值（字符串形式，如 "1"、"true"）；含义由所属 code 的约定决定
+Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 "1s"、"500ms"、"2m 3s"</a:Comment>
+<a:DataType>TXT</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o241">
+<a:ObjectID>70F4280E-C56E-43A5-AEF8-9208CD0CA837</a:ObjectID>
+<a:Name>备注</a:Name>
+<a:Code>remark</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>备注
+@len 0..=200</a:Comment>
+<a:DataType>VA200</a:DataType>
+<a:Length> 200</a:Length>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o242">
+<a:ObjectID>FAF9E57C-C93D-42CA-A1A9-811DB5E82519</a:ObjectID>
+<a:Name>创建者ID</a:Name>
+<a:Code>creater_id</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>创建人 ID
+由框架在 insert 时写入当前操作者；无登录态的系统任务写 0</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o243">
+<a:ObjectID>C72350B7-3A0E-4F49-B333-7AD69D07BC6D</a:ObjectID>
+<a:Name>创建时间戳</a:Name>
+<a:Code>create_ms</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>创建时间戳
+由框架在 insert 时写入服务端时间，不接受调用方传入
+@unit ms</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o244">
+<a:ObjectID>CA995D2C-7518-4CC1-B853-3A89297BEF94</a:ObjectID>
+<a:Name>更新者ID</a:Name>
+<a:Code>updater_id</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>最后修改人 ID
+由框架在 update 时写入当前操作者；无登录态的系统任务写 0</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o245">
+<a:ObjectID>EF820076-71A3-477E-A6E7-A95423DFEFDE</a:ObjectID>
+<a:Name>更新时间戳</a:Name>
+<a:Code>update_ms</a:Code>
+<a:CreationDate>1796748484</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796748484</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>最后修改时间戳
+由框架在 update 时写入服务端时间；间隔/窗口类判断以此为准，不用事件时间
+@unit ms</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+</c:Attributes>
+</o:Entity>
 </c:Entities>
 <c:Relationships>
 <o:Relationship Id="o189">

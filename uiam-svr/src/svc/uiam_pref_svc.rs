@@ -7,7 +7,9 @@
 //! ## 为什么 key 要白名单
 //!
 //! 这张表是通用的 text 存储，不能变成任意键值垃圾桶：只接受前端模块真正使用的
-//! 六个键，写错一个字符就 400，避免出现「写进去了但永远没人读」的脏数据。
+//! 偏好键，写错一个字符就 400，避免出现「写进去了但永远没人读」的脏数据。
+//! `uiam-site` 仅为兼容旧版前端保留：站点身份已迁移到全局 `uiam_option`，新代码
+//! 不再读写该个人键，但旧标签页滚动升级期间仍可能把它随偏好快照一起提交。
 
 use crate::dao::UiamUserPrefDao;
 use crate::mo::uiam_user_pref::{ActiveModel, Column, Entity};
@@ -28,9 +30,10 @@ use uiam_api::dto::UiamPrefMap;
 const ALLOWED_KEYS: &[&str] = &[
     "uiam-desktop",
     "uiam-widget-appearance",
-    "uiam-site",
     "uiam-gallery",
-    // 前端 snapshot() 一次 PUT 六个键；少一个就会整份 400，个人桌面永远同步不上去
+    // 旧版前端兼容键；站点配置已改走 /uiam/site，不再从这份个人偏好读取。
+    "uiam-site",
+    // 前端 snapshot() 一次提交整份快照；少一个正在使用的键就会整份 400。
     "uiam-app-usage",
     "uiam-apps",
 ];

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use uiam_svr::adm_client::setup_adm_client;
 use uiam_svr::config::AppConfig;
 use uiam_svr::kv::setup_consul_kv;
+use uiam_svr::oss_client::setup_oss_client;
 
 bootstrap!(AppConfig);
 
@@ -40,6 +41,7 @@ async fn setup(
     // 与其等用户点发布才发现，不如启动时就报。
     setup_consul_kv(&app_config.consul)?;
     setup_adm_client(&app_config.api).await;
+    setup_oss_client(&app_config.api).await;
     setup_web_server(app_config.web.clone(), port, old_pid, changed).await?;
 
     Ok(())

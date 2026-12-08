@@ -20,7 +20,7 @@ initTheme()
 // 流畅模式同理：档位写成 <html data-fx>，必须在任何元素挂载前落地，
 // 否则首次打开会先演一遍入场动画再跳成无动画
 initEffects()
-// 站点标题/图标先按本地或构建默认值落地，远端偏好 hydrate 后会通过订阅再覆盖一次。
+// 站点标题/图标先按构建默认值落地，再异步以 uiam_option 中的全局配置覆盖。
 initSite()
 // 统一登录态存在时，把 userId 回填给 uiam 的 X-User-Id；没登录则保留原降级行为
 syncOperatorFromSession()

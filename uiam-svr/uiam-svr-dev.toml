@@ -16,6 +16,11 @@ type = "Simple"
 base-url = "http://localhost:9007"
 timeout = "2s"
 
+[api.oss]
+type = "Simple"
+base-url = "http://localhost:9840"
+timeout = "5s"
+
 [consul]
 base-url = "http://localhost:8500"
 key-prefix = "dev/"

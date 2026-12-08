@@ -15,7 +15,7 @@
 import { useEffect, useState, type FormEvent, type MouseEvent } from 'react'
 import { useAuth } from '../lib/auth-context'
 import { forgetLoginAccount, useLoginAccounts, type LoginAccount } from '../lib/login-accounts'
-import { siteIconPath, useSiteConfig } from '../lib/site'
+import { siteIconPath, siteIconSrc, useSiteConfig } from '../lib/site'
 import { cx } from '../components/ui'
 import { IconEye, IconArrowUp, IconAlert, IconPlus, IconClose } from '../components/icons'
 
@@ -131,7 +131,7 @@ export function LoginScreen() {
                 <path d={iconPath} />
               </svg>
             ) : (
-              <img src={site.icon} alt="" />
+              <img src={siteIconSrc(site.icon)} alt="" />
             )}
           </div>
           <div className="login-greeting">{current ? `欢迎回来，${current.name}` : '欢迎回来'}</div>

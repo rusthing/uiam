@@ -5,13 +5,20 @@
  * 所以放在设置里而不是藏在某个表单里——一期没有登录，这是唯一能说明「谁改的」
  * 的东西。
  */
-import { useState, useSyncExternalStore } from 'react'
-import { getOperatorId, setOperatorId } from '../lib/api'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  api,
+  getOperatorId,
+  OSS_API_BASE,
+  setOperatorId,
+  uploadSiteIcon,
+} from '../lib/api'
 import { currentTheme, subscribeTheme, toggleTheme } from '../lib/theme'
 import {
-  resetSiteConfig,
-  setSiteConfig,
+  applyRemoteSiteConfig,
   SITE_ICONS,
+  siteIconPath,
+  siteIconSrc,
   useSiteConfig,
 } from '../lib/site'
 import { APP_MAP } from './meta'
@@ -35,15 +42,88 @@ export function SettingsApp() {
   const appearance = useAppearance()
   const backend = preferencesBackend()
   const site = useSiteConfig()
+  const [siteName, setSiteName] = useState(site.name)
+  const [siteIcon, setSiteIcon] = useState(site.icon)
+  const [siteSaving, setSiteSaving] = useState(false)
+  const [iconUploading, setIconUploading] = useState(false)
+  const iconFileRef = useRef<HTMLInputElement>(null)
+  const siteEditedRef = useRef(false)
   const [operator, setOperator] = useState(getOperatorId)
-  const [iconUrl, setIconUrl] = useState('')
   const toast = useToast()
   // 只订阅用得上的那几片：整份 useShell() 会在每次聚焦 / 拖拽时换引用，
   // 把这一整棵表单树带着重渲染（实测是多窗体场景下最贵的一处）
   const { editing, setEditing } = useShellUi()
   const { focusWin, closeWin } = useShellActions()
   const winIds = useWindowIds()
-  const iconIsPreset = Boolean(SITE_ICONS[site.icon])
+  const iconPath = siteIconPath(siteIcon)
+  const siteDirty = siteName !== site.name || siteIcon !== site.icon
+
+  // 全局配置异步 hydrate 或保存成功后同步草稿。site 在输入过程中保持同一引用，
+  // 所以这里不会因每次按键触发，也不会覆盖尚未保存的编辑。
+  useEffect(() => {
+    if (siteEditedRef.current) return
+    setSiteName(site.name)
+    setSiteIcon(site.icon)
+  }, [site.name, site.icon])
+
+  const markSiteEdited = () => {
+    siteEditedRef.current = true
+  }
+
+  const saveSite = async (
+    values: { name: string; icon: string },
+    successMessage: string,
+    resetToDefault = false,
+  ) => {
+    if (siteSaving) return
+    const name = values.name.trim()
+    if (!name && !resetToDefault) {
+      toast.error('站点标题不能为空；如需恢复默认，请点击“恢复默认站点”')
+      return
+    }
+    if (name.length > 40) {
+      toast.error('站点标题不能超过 40 个字符')
+      return
+    }
+    setSiteSaving(true)
+    try {
+      const saved = await api.site.save({ name, icon: values.icon.trim() })
+      siteEditedRef.current = false
+      const effective = applyRemoteSiteConfig(saved)
+      setSiteName(effective.name)
+      setSiteIcon(effective.icon)
+      toast.success(successMessage)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '保存站点配置失败'
+      if (message) toast.error(message)
+    } finally {
+      setSiteSaving(false)
+    }
+  }
+
+  const uploadIcon = async (file: File | undefined) => {
+    if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'].includes(file.type)) {
+      toast.error('仅支持 PNG / JPG / GIF / WebP / SVG 图片')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('站点图标不能超过 5 MB')
+      return
+    }
+    setIconUploading(true)
+    try {
+      const previewUrl = await uploadSiteIcon(file)
+      siteEditedRef.current = true
+      setSiteIcon(previewUrl)
+      toast.success('图标已上传，点击“保存站点”后对所有用户生效')
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : '图标上传失败')
+    } finally {
+      setIconUploading(false)
+      if (iconFileRef.current) iconFileRef.current.value = ''
+    }
+  }
 
   const commitOperator = (value: string) => {
     setOperator(value)
@@ -75,9 +155,13 @@ export function SettingsApp() {
         <input
           id="site-name"
           className="input"
-          value={site.name}
+          value={siteName}
           maxLength={40}
-          onChange={(e) => setSiteConfig({ name: e.target.value })}
+          disabled={siteSaving || iconUploading}
+          onChange={(e) => {
+            markSiteEdited()
+            setSiteName(e.target.value)
+          }}
           placeholder="显示在顶栏与浏览器标签上"
         />
         <label className="label" style={{ marginTop: 12 }}>
@@ -87,14 +171,16 @@ export function SettingsApp() {
           {Object.entries(SITE_ICONS).map(([id, meta]) => (
             <button
               key={id}
-              className={cx('site-icon-btn', site.icon === id && 'on')}
+              type="button"
+              className={cx('site-icon-btn', siteIcon === id && 'on')}
+              disabled={siteSaving || iconUploading}
               onClick={() => {
-                setIconUrl('')
-                setSiteConfig({ icon: id })
+                markSiteEdited()
+                setSiteIcon(id)
               }}
               title={meta.label}
               aria-label={`图标：${meta.label}`}
-              aria-pressed={site.icon === id}
+              aria-pressed={siteIcon === id}
             >
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d={meta.path} />
@@ -106,30 +192,63 @@ export function SettingsApp() {
         <input
           className="input"
           style={{ marginTop: 8 }}
-          value={iconIsPreset ? iconUrl : site.icon}
+          value={siteIconPath(siteIcon) ? '' : siteIcon}
+          disabled={siteSaving || iconUploading}
           onChange={(e) => {
-            setIconUrl(e.target.value)
-            if (e.target.value.trim()) setSiteConfig({ icon: e.target.value.trim() })
+            markSiteEdited()
+            setSiteIcon(e.target.value.trim())
           }}
           placeholder="或填图片 URL / 站点相对路径"
           aria-label="自定义站点图标地址"
         />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={iconUploading || siteSaving}
+            onClick={() => iconFileRef.current?.click()}
+          >
+            {iconUploading ? '上传中…' : '上传图片'}
+          </button>
+          <input
+            ref={iconFileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+            style={{ display: 'none' }}
+            onChange={(e) => void uploadIcon(e.target.files?.[0])}
+          />
+          {!iconPath && siteIcon && (
+            <img
+              src={siteIconSrc(siteIcon, siteIcon !== site.icon, OSS_API_BASE)}
+              alt="待保存图标预览"
+              style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 6 }}
+            />
+          )}
+        </div>
         <p className="hint" style={{ marginTop: 4 }}>
-          部署默认值来自 <span className="mono">VITE_SITE_NAME</span> /{' '}
-          <span className="mono">VITE_SITE_ICON</span>；这里改会覆盖，并同步浏览器标签标题与
-          favicon。
+          配置保存在 <span className="mono">uiam_option</span>，对登录页和所有用户生效；未配置时
+          回退到 <span className="mono">VITE_SITE_NAME</span> /{' '}
+          <span className="mono">VITE_SITE_ICON</span> 或内置默认值。上传的图片保存在 OSS 的
+          <span className="mono"> img </span>桶，保存后同步浏览器标签标题与 favicon。
         </p>
-        <button
-          className="btn btn-sm"
-          style={{ marginTop: 8 }}
-          onClick={() => {
-            setIconUrl('')
-            resetSiteConfig()
-            toast.success('站点身份已恢复默认')
-          }}
-        >
-          恢复默认站点
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={siteSaving || iconUploading || !siteDirty}
+            onClick={() => void saveSite({ name: siteName, icon: siteIcon }, '站点配置已保存')}
+          >
+            {siteSaving ? '保存中…' : '保存站点'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={siteSaving || iconUploading}
+            onClick={() => void saveSite({ name: '', icon: '' }, '站点身份已恢复默认', true)}
+          >
+            恢复默认站点
+          </button>
+        </div>
       </div>
 
       <div className="sec-label">外观</div>

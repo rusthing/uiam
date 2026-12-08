@@ -21,13 +21,15 @@ interface ImportMetaEnv {
    * - 生产：`/adm-rs-svr` —— 与 `VITE_AUTH_BASE` 同一个服务前缀，但不带 `/adm`
    */
   readonly VITE_ADM_API_BASE?: string
-  /** 顶部站点标题；留空用 `统一身份认证平台` */
+  /** OSS 服务名前缀；开发留空走 Vite 代理，生产默认 `/oss-rs-svr` */
+  readonly VITE_OSS_API_BASE?: string
+  /** 顶部站点标题的部署兜底；全局配置以 uiam_option 为准 */
   readonly VITE_SITE_NAME?: string
-  /** 顶部站点图标：内置预设 id（gateway/grid/pulse/layers）或图片 URL */
+  /** 顶部站点图标的部署兜底；全局配置以 uiam_option 为准 */
   readonly VITE_SITE_ICON?: string
   /**
-   * 偏好配置中心地址。**uiam-svr 目前没有这个接口**，留空即纯本地模式；
-   * 配了之后启动时 GET 快照、改动防抖 PUT，失败静默回退 localStorage。
+   * 偏好配置中心地址。留空使用 `${VITE_API_BASE}/uiam/preferences`；
+   * 启动时 GET 快照、改动防抖 PUT，失败静默回退 localStorage。
    */
   readonly VITE_PREFERENCES_URL?: string
   /** 天气接口地址；留空用 Open-Meteo 公共接口（免密钥） */
