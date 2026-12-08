@@ -10,14 +10,16 @@
 //! `X-User-Id` 决定数据归属；Cookie 只透传给 adm 取角色，不在 uiam 落盘。
 
 use crate::adm_client;
-use crate::svc::{effective_layout, list_widgets, register_widget, save_layout};
+use crate::svc::{effective_layout, list_widgets, managed_layout, register_widget, save_layout};
 use axum::debug_handler;
+use axum::extract::Query;
 use axum::http::HeaderMap;
 use axum::response::Json;
 use robotech::api::Ro;
 use robotech::macros::log_call;
 use robotech::web::ctrl_utils::get_current_user_id;
 use robotech::web::CtrlError;
+use serde::Deserialize;
 use uiam_api::dto::{UiamWidgetLayoutSaveDto, UiamWidgetRegisterDto};
 use uiam_api::vo::{UiamWidgetLayoutVo, UiamWidgetVo};
 
@@ -77,6 +79,35 @@ pub async fn get_layout_handler(
     let user_id = get_current_user_id(&headers)?.0;
     let data = effective_layout(user_id, adm_client::cookie_of(&headers)).await?;
     Ok(Json(Ro::success("获取桌面布局成功".to_string()).extra(Some(data))))
+}
+
+/// # 指定角色的原始布局（管理界面编辑用）
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedLayoutQuery {
+    /// `0` = 默认布局；非 0 = adm 角色 ID
+    pub role_id: u64,
+}
+
+/// # 指定角色的原始布局
+#[utoipa::path(
+    get,
+    path = "/uiam/widgets/layout/manage",
+    params(
+        ("X-User-Id" = String, Header, description = "用户 ID"),
+        ("roleId" = u64, Query, description = "0=默认布局，非0=adm 角色 ID"),
+    ),
+    responses((status = OK, body = Ro<Option<UiamWidgetLayoutVo>>))
+)]
+#[debug_handler]
+#[log_call]
+pub async fn get_managed_layout_handler(
+    headers: HeaderMap,
+    Query(query): Query<ManagedLayoutQuery>,
+) -> Result<Json<Ro<Option<UiamWidgetLayoutVo>>>, CtrlError> {
+    let _user_id = get_current_user_id(&headers)?.0;
+    let data = managed_layout(query.role_id).await?;
+    Ok(Json(Ro::success("获取布局成功".to_string()).extra(Some(data))))
 }
 
 /// # 保存默认/角色布局

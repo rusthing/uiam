@@ -10,16 +10,21 @@
  * 旧数据（v1 纯数组 / v2 `{ free, items }`）自动迁移成 v3：顺序保留，已有的
  * `x/y` 保留，缺失的按顺序补坐标，用户摆好的桌面不会因为升级被清空。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readPref, removePref, subscribePrefs, writePref } from '../lib/preferences'
 import {
+  fetchManagedLayout,
+  fetchRoleOptions,
   getRemoteCatalog,
   getRemoteLayout,
+  initWidgetCatalog,
   keyParts,
+  saveManagedLayout,
   subscribeWidgetCatalog,
   widgetKey,
   type CatalogLayout,
   type RenderType,
+  type RoleOption,
 } from '../lib/widgetCatalog'
 
 /**
@@ -80,6 +85,15 @@ interface LayoutState {
   version: number
   items: LayoutItem[]
 }
+
+/**
+ * 桌面编辑的作用域。个人配置即时写偏好；角色/默认布局是管理员配置，
+ * 编辑期间只改本地草稿、点保存才写 `uiam_widget_layout`，避免拖动一次就落库。
+ */
+export type LayoutScope =
+  | { kind: 'user' }
+  | { kind: 'role'; roleId: string; roleName: string }
+  | { kind: 'default' }
 
 /**
  * 布局版本。v4 补新组件；v5/v6/v7 调过生活卡尺寸；v8 定为时钟/日历 1×1；
@@ -517,6 +531,22 @@ function remoteState(): LayoutState {
   return remote ? layoutFromCatalog(remote) : DEFAULT_STATE
 }
 
+/**
+ * 读管理员维护的指定 roleId 布局（roleId=0 为默认）。
+ * 没配过时：角色布局以服务端默认布局为模板，默认布局用内置默认，
+ * 让管理员「基于现状改」而不是面对空桌面。
+ */
+async function loadManaged(roleId: number): Promise<LayoutState> {
+  applyCatalog()
+  const own = await fetchManagedLayout(roleId)
+  if (own) return layoutFromCatalog(own)
+  if (roleId !== 0) {
+    const def = await fetchManagedLayout(0)
+    if (def) return layoutFromCatalog(def)
+  }
+  return DEFAULT_STATE
+}
+
 function hasUserLayout(): boolean {
   const raw = readPref<unknown>(KEY, null)
   return raw !== null && raw !== undefined
@@ -549,14 +579,27 @@ function load(): LayoutState {
 
 export function useWidgetLayout() {
   const [state, setState] = useState<LayoutState>(load)
+  const [scope, setScope] = useState<LayoutScope>({ kind: 'user' })
+  const [roles, setRoles] = useState<RoleOption[]>([])
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
 
-  // 目录/布局是异步到的：到了以后重建 defs；用户没摆过才套用服务端布局。
+  // 角色列表只在编辑态的选择器里用；失败就只剩「个人 / 默认」两个作用域。
+  const refreshRoles = useCallback(() => {
+    void fetchRoleOptions().then(setRoles)
+  }, [])
+  useEffect(refreshRoles, [refreshRoles])
+
+  // 目录/布局是异步到的：到了以后重建 defs；只有个人作用域、且用户没摆过才套用服务端布局。
+  // 角色/默认作用域正在编辑草稿，目录刷新不能把草稿冲掉。
   useEffect(
     () =>
       subscribeWidgetCatalog(() => {
         applyCatalog()
+        if (scopeRef.current.kind !== 'user' || hasUserLayout()) return
         setState((prev) => {
-          if (hasUserLayout()) return { ...prev, items: [...prev.items] }
           const next = remoteState()
           return JSON.stringify(prev) === JSON.stringify(next) ? prev : next
         })
@@ -564,13 +607,65 @@ export function useWidgetLayout() {
     [],
   )
 
-  const update = useCallback((next: LayoutState | ((prev: LayoutState) => LayoutState)) => {
-    setState((prev) => {
-      const value = typeof next === 'function' ? next(prev) : next
-      writePref(KEY, serializeState(value))
-      return value
-    })
+  const update = useCallback(
+    (next: LayoutState | ((prev: LayoutState) => LayoutState)) => {
+      setState((prev) => {
+        const value = typeof next === 'function' ? next(prev) : next
+        if (scopeRef.current.kind === 'user') {
+          // 个人桌面保持原语义：一动就写偏好，个人配置始终优先。
+          writePref(KEY, serializeState(value))
+        } else {
+          // 角色/默认布局是管理员草稿，只改内存，点保存才落库。
+          setDirty(true)
+        }
+        return value
+      })
+    },
+    [],
+  )
+
+  /** 切换编辑作用域。个人回到自己的生效布局；角色/默认读服务端原始布局当草稿。 */
+  const selectScope = useCallback(async (next: LayoutScope) => {
+    if (next.kind === scopeRef.current.kind &&
+        (next.kind !== 'role' || scopeRef.current.kind !== 'role' ||
+         next.roleId === scopeRef.current.roleId)) return
+    if (next.kind === 'user') {
+      setScope(next)
+      setDirty(false)
+      setState(load())
+      return
+    }
+    const roleId = next.kind === 'role' ? Number(next.roleId) : 0
+    const draft = await loadManaged(roleId)
+    setScope(next)
+    setDirty(false)
+    setState(draft)
   }, [])
+
+  /** 保存当前角色/默认布局草稿；个人作用域由 `update` 即时落盘，无需保存。 */
+  const saveScope = useCallback(async () => {
+    const current = scopeRef.current
+    if (current.kind === 'user') return
+    setSaving(true)
+    try {
+      const roleId = current.kind === 'role' ? Number(current.roleId) : 0
+      await saveManagedLayout({
+        roleId,
+        roleName: current.kind === 'role' ? current.roleName : null,
+        name: current.kind === 'default' ? '默认桌面' : `${current.roleName}的桌面`,
+        items: serializeState(state).items,
+        version: 1,
+        enabled: true,
+        remark: '桌面编辑保存',
+      })
+      setDirty(false)
+      // 刷新生效布局缓存：退出编辑态、或别的标签页没有个人配置时会用到新布局。
+      // 当前作用域不是 user，目录刷新的订阅不会冲掉这份草稿。
+      void initWidgetCatalog()
+    } finally {
+      setSaving(false)
+    }
+  }, [state])
 
   /** 「添加」按钮：没有落点，按默认顺序找第一个空位 */
   const add = useCallback(
@@ -694,12 +789,21 @@ export function useWidgetLayout() {
   )
 
   /**
-   * 恢复默认 = 删掉自己的桌面配置，回到服务端下发的角色布局或默认布局。
-   * 直接写 DEFAULT_STATE 会留下个人偏好，反而永远压住管理员维护的布局。
+   * 放弃改动。个人作用域 = 删掉自己的桌面偏好，回到服务端下发的角色/默认布局；
+   * 角色/默认作用域 = 重新读服务端原始布局，丢掉未保存的草稿，不碰个人偏好。
    */
   const reset = useCallback(() => {
-    removePref(KEY)
-    setState(remoteState())
+    const current = scopeRef.current
+    if (current.kind === 'user') {
+      removePref(KEY)
+      setState(remoteState())
+      return
+    }
+    const roleId = current.kind === 'role' ? Number(current.roleId) : 0
+    void loadManaged(roleId).then((draft) => {
+      setState(draft)
+      setDirty(false)
+    })
   }, [])
 
   // 远端偏好 hydrate / 其它标签页改动后重读一次本地快照；
@@ -707,6 +811,8 @@ export function useWidgetLayout() {
   useEffect(
     () =>
       subscribePrefs(() => {
+        // 角色/默认作用域编辑的是布局表，与个人偏好无关，别被偏好变更冲掉草稿。
+        if (scopeRef.current.kind !== 'user') return
         const next = load()
         setState((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
       }),
@@ -726,6 +832,13 @@ export function useWidgetLayout() {
   return {
     layout: state.items,
     layoutSource,
+    scope,
+    roles,
+    dirty,
+    saving,
+    selectScope,
+    saveScope,
+    refreshRoles,
     add, addAt, remove, setSize, cycleSize, move, reset, rest,
   }
 }

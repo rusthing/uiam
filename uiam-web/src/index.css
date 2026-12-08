@@ -7074,3 +7074,72 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
   margin: 0;
   line-height: 1.5;
 }
+
+/* 桌面编辑作用域切换：个人 / 默认 / 角色 */
+.wg-edit-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 9400;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(760px, 92vw);
+  padding: 6px 10px;
+  border: 1px solid var(--line, rgba(127, 127, 127, .25));
+  border-radius: 14px;
+  background: var(--panel, rgba(255, 255, 255, .94));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .1);
+  color: var(--t2, #666);
+  font-size: 11.5px;
+}
+.wg-scope-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+.wg-scope-tab,
+.wg-scope-select {
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.wg-scope-tab:hover,
+.wg-scope-select:hover {
+  background: var(--soft, rgba(127, 127, 127, .12));
+}
+.wg-scope-tab.on {
+  background: var(--accent-soft, rgba(10, 132, 255, .14));
+  color: var(--accent, #0a84ff);
+  font-weight: 600;
+}
+.wg-scope-select {
+  max-width: 132px;
+  border: 1px solid var(--line, rgba(127, 127, 127, .25));
+}
+.wg-edit-tip {
+  line-height: 1.5;
+  min-width: 0;
+}
+.wg-scope-save {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 12px;
+  background: var(--accent, #0a84ff);
+  color: #fff;
+  font: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.wg-scope-save:disabled {
+  opacity: .45;
+  cursor: default;
+}

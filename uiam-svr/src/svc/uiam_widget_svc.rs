@@ -242,6 +242,29 @@ async fn effective_layout_with_context(
     })
 }
 
+/// # 指定 roleId 的原始布局（管理界面编辑用）
+///
+/// 与生效布局不同：这里不查用户偏好、不查 adm 角色，只按 `role_id` 取库里那份，
+/// 供管理员在桌面编辑里直接改。`role_id=0` 是默认布局；没配过返回 `None`，
+/// 前端会拿默认布局当新布局的模板。停用的布局也返回，管理员要能把它改回来。
+pub async fn managed_layout(role_id: u64) -> Result<Option<UiamWidgetLayoutVo>, SvcError> {
+    let db = get_db_conn()?;
+    let id = to_i64(role_id)?;
+    let row = LayoutEntity::find()
+        .filter(LayoutColumn::RoleId.eq(id))
+        .one(db.as_ref())
+        .await
+        .map_err(db_err)?;
+    Ok(row.map(|row| UiamWidgetLayoutVo {
+        source: if row.role_id == 0 { "default" } else { "role" }.to_string(),
+        role_id: row.role_id.to_string(),
+        role_name: row.role_name,
+        name: row.name,
+        version: row.version,
+        items: parse_stored_items(&row.items),
+    }))
+}
+
 /// # 保存默认/角色布局
 pub async fn save_layout(
     dto: UiamWidgetLayoutSaveDto,

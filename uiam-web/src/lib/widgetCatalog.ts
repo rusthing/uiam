@@ -7,7 +7,7 @@
  *
  * 取数失败不抛错：桌面仍用内置定义和 localStorage 布局，断网/后端未升级都能打开。
  */
-import { API_BASE, getOperatorId } from './api'
+import { ADM_API_BASE, API_BASE, getOperatorId } from './api'
 
 export type WidgetSize = 'small' | 'medium' | 'large' | 'xl'
 export type RenderType = 'builtin' | 'iframe' | 'data' | 'placeholder'
@@ -42,6 +42,23 @@ export interface CatalogLayout {
   name: string
   version: number
   items: CatalogLayoutItem[]
+}
+
+/** adm 角色（只取作用域切换需要的字段） */
+export interface RoleOption {
+  id: string
+  name: string
+}
+
+/** 保存默认/角色布局的载荷，字段与 UiamWidgetLayoutSaveDto 对齐 */
+export interface ManagedLayoutPayload {
+  roleId: number
+  roleName: string | null
+  name: string
+  items: CatalogLayoutItem[]
+  version: number
+  enabled: boolean
+  remark?: string | null
 }
 
 /** 内置组件用裸 code，应用组件用 `source:code`，避免不同来源撞编码 */
@@ -168,4 +185,56 @@ export async function initWidgetCatalog(): Promise<void> {
   }
   if (currentLayout) layout = normalizeLayout(currentLayout)
   notify()
+}
+
+/** 读 adm 角色列表，供桌面编辑的作用域切换使用；失败只返回空列表 */
+export async function fetchRoleOptions(): Promise<RoleOption[]> {
+  try {
+    const res = await fetch(`${ADM_API_BASE}/adm/role/list?enabled=true&_orderBy=sort_order:asc`, {
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'X-User-Id': getOperatorId() },
+    })
+    if (!res.ok) return []
+    const payload = (await res.json()) as { result?: number | string; extra?: unknown } | null
+    if (!payload || (payload.result !== 1 && payload.result !== '1')) return []
+    if (!Array.isArray(payload.extra)) return []
+    return payload.extra.flatMap((row): RoleOption[] => {
+      if (!row || typeof row !== 'object') return []
+      const r = row as Record<string, unknown>
+      if (typeof r.id !== 'string' || typeof r.name !== 'string') return []
+      return [{ id: r.id, name: r.name }]
+    })
+  } catch {
+    return []
+  }
+}
+
+/** 读指定 roleId 的原始布局（编辑用，不吃个人偏好与角色优先级）；没配过返回 null */
+export async function fetchManagedLayout(roleId: number): Promise<CatalogLayout | null> {
+  const raw = await getEnvelope<Record<string, unknown>>(
+    `/uiam/widgets/layout/manage?roleId=${encodeURIComponent(String(roleId))}`,
+  )
+  return raw ? normalizeLayout(raw) : null
+}
+
+/** 保存默认/角色布局；抛错交给调用方提示，不在这里吞掉 */
+export async function saveManagedLayout(payload: ManagedLayoutPayload): Promise<void> {
+  const res = await fetch(url('/uiam/widgets/layout'), {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-User-Id': getOperatorId() },
+    body: JSON.stringify(payload),
+  })
+  const text = await res.text()
+  let payloadBody: { result?: number | string; msg?: string } | undefined
+  if (text) {
+    try {
+      payloadBody = JSON.parse(text)
+    } catch {
+      // 非 JSON 响应：用 HTTP 状态兜底
+    }
+  }
+  if (!res.ok || (payloadBody && payloadBody.result !== 1 && payloadBody.result !== '1')) {
+    throw new Error(payloadBody?.msg || `保存布局失败（HTTP ${res.status}）`)
+  }
 }

@@ -284,8 +284,21 @@ const DesktopWidget = memo(function DesktopWidget({
 
 export function Desktop() {
   const shell = useShell()
-  const { layout, layoutSource, add, addAt, remove, setSize, cycleSize, move, reset, rest } = useWidgetLayout()
+  const {
+    layout, layoutSource, scope, roles, dirty, saving,
+    selectScope, saveScope, add, addAt, remove, setSize, cycleSize, move, reset, rest,
+  } = useWidgetLayout()
   const [galleryOpen, setGalleryOpen] = useState(false)
+
+  // 角色/默认布局有未保存草稿时，切作用域要先确认，别让白拖一场。
+  const switchScope = useCallback(
+    (next: Parameters<typeof selectScope>[0]) => {
+      if (dirty && !window.confirm('当前布局有未保存的改动，切换后将丢失。确定切换吗？')) return
+      return selectScope(next)
+    },
+    [dirty, selectScope],
+  )
+
   const [dropHint, setDropHint] = useState<{
     x: number
     y: number
@@ -666,12 +679,58 @@ export function Desktop() {
       </div>
 
       {shell.editing && (
-        <div className="wg-edit-hint" role="status">
-          {layoutSource === 'user'
-            ? '正在编辑个人桌面：改动只影响你自己。'
-            : layoutSource === 'role'
-              ? '当前是角色布局，任何改动都会保存为个人桌面并优先于角色布局。'
-              : '当前是默认布局，任何改动都会保存为个人桌面并优先于默认布局。'}
+        <div className="wg-edit-bar" role="status">
+          <div className="wg-scope-tabs">
+            <button
+              className={cx('wg-scope-tab', scope.kind === 'user' && 'on')}
+              onClick={() => void switchScope({ kind: 'user' })}
+            >
+              个人
+            </button>
+            <button
+              className={cx('wg-scope-tab', scope.kind === 'default' && 'on')}
+              onClick={() => void switchScope({ kind: 'default' })}
+            >
+              默认
+            </button>
+            <select
+              className="wg-scope-select"
+              value={scope.kind === 'role' ? scope.roleId : ''}
+              onChange={(e) => {
+                const id = e.target.value
+                if (!id) return
+                const role = roles.find((r) => r.id === id)
+                if (role) void switchScope({ kind: 'role', roleId: role.id, roleName: role.name })
+              }}
+            >
+              <option value="" disabled>
+                {roles.length ? '角色…' : '角色（不可读）'}
+              </option>
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <span className="wg-edit-tip">
+            {scope.kind === 'user'
+              ? layoutSource === 'user'
+                ? '个人桌面：改动即时生效，只影响你自己。'
+                : '当前按角色/默认布局展示，一改动就生成个人桌面并优先。'
+              : scope.kind === 'role'
+                ? `正在编辑「${scope.roleName}」角色布局，改动需点保存才生效。`
+                : '正在编辑默认布局，改动需点保存才生效。'}
+          </span>
+          {scope.kind !== 'user' && (
+            <button
+              className="wg-scope-save"
+              disabled={!dirty || saving}
+              onClick={() => void saveScope()}
+            >
+              {saving ? '保存中…' : dirty ? '保存布局' : '已保存'}
+            </button>
+          )}
         </div>
       )}
 

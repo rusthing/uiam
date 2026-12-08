@@ -74,7 +74,10 @@
 | GET | `/uiam/widgets` | 当前用户可见的 widget 定义（已过滤停用/权限） |
 | POST | `/uiam/widgets/register` | 应用按来源注册/更新 widget 定义 |
 | GET | `/uiam/widgets/layout` | 生效布局：`{source, roleId, roleName, items}`；`source` 为 `user` / `role` / `default` |
+| GET | `/uiam/widgets/layout/manage?roleId=X` | 指定 `roleId` 的原始布局（编辑用，不吃用户偏好与角色优先级）；没配过返回 `null` |
 | PUT | `/uiam/widgets/layout` | 管理员维护默认/角色布局（按 `roleId`，0=默认） |
+
+角色列表在桌面编辑的作用域选择器里由前端直接读 adm `GET /adm/role/list?enabled=true`；读不到时只剩「个人 / 默认」两个作用域。
 
 沿用 `X-User-Id`；写接口审计也落在这个 ID 上。Cookie 只用于向 adm 取角色。
 
@@ -88,13 +91,16 @@
 ## 6. 角色/默认布局的管理界面口径
 
 不另建 adm 首页配置页那样的独立管理页。沿用现有桌面编辑：管理员进入编辑态后，
-在桌面顶部切换作用域（个人 / 指定角色 / 默认），拖动、增删、改尺寸的操作复用同一套
-交互与吸附逻辑；切到角色或默认时，保存走 `PUT /uiam/widgets/layout`，个人作用域仍走
-`uiam-desktop` 偏好。个人配置始终优先，角色/默认布局只在没有个人配置时生效。
+桌面底部一条作用域切换栏（个人 / 默认 / 角色下拉），拖动、增删、改尺寸全部复用同一套
+交互与吸附逻辑。
 
-本轮先把**个人配置**对齐到新口径：编辑态改动以 `{source, code, size, x, y}` 落盘，
-改动即生成个人桌面并压过角色/默认布局；「恢复服务端布局」清除个人配置。作用域切换
-本身是下一步，不在本轮。
+- **个人**：改动即时写 `uiam-desktop` 偏好，仍是最优先；「恢复服务端布局」清除个人配置。
+- **默认 / 角色**：选作用域时读 `GET /uiam/widgets/layout/manage?roleId=X` 当草稿
+  （没配过则以服务端默认布局为模板）；拖动只改内存草稿，点「保存布局」才走
+  `PUT /uiam/widgets/layout`；未保存时切作用域会二次确认；「放弃改动」重读服务端原始布局。
+
+落盘格式统一为 `{source, code, size, x, y}`。个人配置始终优先，角色/默认布局只在没有
+个人配置时生效；编辑角色/默认布局不会写个人偏好，管理员自己的桌面不受影响。
 
 ## 7. 明确不做
 
