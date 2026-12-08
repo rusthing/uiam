@@ -37,7 +37,6 @@ interface ImportMetaEnv {
   /** 外部控制台地址覆盖（开发联调用；留空走同源 /xxx-web/ 前缀） */
   readonly VITE_MSG_WEB_URL?: string
   readonly VITE_ALARM_WEB_URL?: string
-  readonly VITE_EVENT_WEB_URL?: string
   readonly VITE_DBZ_WEB_URL?: string
   readonly VITE_SYN_WEB_URL?: string
   readonly VITE_ADM_WEB_URL?: string
@@ -48,7 +47,6 @@ interface ImportMetaEnv {
   readonly VITE_SYN_REMOTE_ENTRY?: string
   readonly VITE_MSG_REMOTE_ENTRY?: string
   readonly VITE_ALARM_REMOTE_ENTRY?: string
-  readonly VITE_EVENT_REMOTE_ENTRY?: string
   readonly VITE_DBZ_REMOTE_ENTRY?: string
   readonly VITE_ADM_REMOTE_ENTRY?: string
   readonly VITE_DTW_REMOTE_ENTRY?: string
@@ -76,12 +74,6 @@ declare module 'msg-web/msg-app' {
 }
 
 declare module 'alarm-web/alarm-app' {
-  import type { ComponentType } from 'react'
-  const App: ComponentType<FederatedAppProps>
-  export default App
-}
-
-declare module 'event-web/event-app' {
   import type { ComponentType } from 'react'
   const App: ComponentType<FederatedAppProps>
   export default App

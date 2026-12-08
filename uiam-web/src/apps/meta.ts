@@ -162,21 +162,6 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    // 事件中心：报警中心与消息中心之间的桥梁。报警只上报事件状态，事件中心管
-    // 生命周期（确认 / 处理完成 / 超时 / 重复提醒 / 静默），通知目标与渠道仍在
-    // 消息中心配。配色取青色（#13c2c2，与 event-web 的主色一致），和报警的橙红分开。
-    id: 'event',
-    name: '事件中心',
-    desc: '事件实例、状态流转、通知记录与静默规则',
-    c1: '#36cfc9',
-    c2: '#006d75',
-    w: 1680,
-    h: 920,
-    mode: 'federation',
-    url: webUrl('VITE_EVENT_WEB_URL', '/event-web/'),
-    route: '/',
-  },
-  {
     id: 'dbz',
     name: '数据改变捕获器',
     desc: 'Debezium 连接器与同步位点',

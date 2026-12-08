@@ -50,12 +50,6 @@ export default defineConfig(({ command, mode }) => {
             entry: remoteEntry('/alarm-web/remoteEntry.js', 'VITE_ALARM_REMOTE_ENTRY', 'http://localhost:5176/remoteEntry.js'),
             shareScope: 'default',
           },
-          'event-web': {
-            type: 'module',
-            name: 'event-web',
-            entry: remoteEntry('/event-web/remoteEntry.js', 'VITE_EVENT_REMOTE_ENTRY', 'http://localhost:5187/remoteEntry.js'),
-            shareScope: 'default',
-          },
           'dbz-web': {
             type: 'module',
             name: 'dbz-web',
