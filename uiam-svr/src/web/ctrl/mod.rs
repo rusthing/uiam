@@ -7,3 +7,4 @@ pub mod uiam_gateway_release_ctrl;
 pub mod uiam_gateway_route_ctrl;
 pub mod uiam_gateway_route_reorder_ctrl;
 pub mod uiam_pref_ctrl;
+pub mod uiam_widget_ctrl;

@@ -6,7 +6,13 @@
  * 挤压的假数据。用「静态界面组件 + 半透明形状」表达「这块长什么样」就够了。
  */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { SIZE_FAMILY, WIDGET_DEFS, type WidgetId, type WidgetSize } from './useWidgetLayout'
+import {
+  SIZE_FAMILY,
+  WIDGET_DEFS,
+  enabledWidgetDefs,
+  type WidgetId,
+  type WidgetSize,
+} from './useWidgetLayout'
 
 /** 自定义 MIME 让桌面的 drop 能区分「新组件」和「紧凑模式内部排序」两种拖拽 */
 export const GALLERY_DND_MIME = 'application/x-uiam-widget'
@@ -19,12 +25,9 @@ interface Props {
   onClose: () => void
 }
 
-const CATS = ['全部', '生活', '概览', '发布', '快捷'] as const
-type Cat = (typeof CATS)[number]
-
 export function WidgetGallery({ rest, onAdd, onDragSize, onClose }: Props) {
   const [query, setQuery] = useState('')
-  const [cat, setCat] = useState<Cat>('全部')
+  const [cat, setCat] = useState('全部')
   const [sizes, setSizes] = useState<Partial<Record<WidgetId, WidgetSize>>>({})
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -62,12 +65,24 @@ export function WidgetGallery({ rest, onAdd, onDragSize, onClose }: Props) {
     }
   }, [onDragSize])
 
+  // 分类来自数据库定义，应用注册的新分类自动出现，不需要改前端常量
+  const allDefs = enabledWidgetDefs()
+  const cats = useMemo(
+    () => ['全部', ...Array.from(new Set(allDefs.map((d) => d.category)))],
+    // 目录是异步到达的；父组件拿到布局更新后会重渲，这里只需跟随 defs 内容
+    [allDefs.map((d) => d.id + d.category).join('|')],
+  )
+  useEffect(() => {
+    if (!cats.includes(cat)) setCat('全部')
+  }, [cats, cat])
+
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     return rest
       .map((id) => WIDGET_DEFS[id])
+      .filter(Boolean)
       .filter((d) => (cat === '全部' || d.category === cat))
-      .filter((d) => !q || `${d.name} ${d.desc} ${d.category}`.toLowerCase().includes(q))
+      .filter((d) => !q || `${d.name} ${d.desc} ${d.category} ${d.source}`.toLowerCase().includes(q))
   }, [rest, query, cat])
 
   return (
@@ -92,7 +107,7 @@ export function WidgetGallery({ rest, onAdd, onDragSize, onClose }: Props) {
       </div>
 
       <div className="gallery-cats" role="tablist" aria-label="组件分类">
-        {CATS.map((c) => (
+        {cats.map((c) => (
           <button
             key={c}
             role="tab"
@@ -158,7 +173,10 @@ export function WidgetGallery({ rest, onAdd, onDragSize, onClose }: Props) {
                   </>
                 )}
               </div>
-              <div className="gp-name">{d.name}</div>
+              <div className="gp-name">
+                {d.name}
+                <span className="gp-source">{d.source === 'uiam' ? '内置' : d.source}</span>
+              </div>
               <div className="gp-desc">{d.desc}</div>
               <div className="gp-sizes" role="group" aria-label={`${d.name} 尺寸`}>
                 {d.sizes.map((s) => (

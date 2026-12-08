@@ -7016,3 +7016,41 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
   margin: 10px 0 0;
   font-size: 11.5px;
 }
+
+/* 数据库注册的非内置 widget：来源标签与通用渲染容器 */
+.gp-source {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--soft, rgba(127, 127, 127, .12));
+  color: var(--t2, #777);
+  font-size: 9.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wg-generic {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.wg-iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+.wg-placeholder {
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  text-align: center;
+  color: var(--t2, #777);
+  font-size: 11.5px;
+}
+.wg-placeholder p {
+  margin: 0;
+  line-height: 1.5;
+}

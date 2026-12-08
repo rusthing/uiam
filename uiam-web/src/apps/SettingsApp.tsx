@@ -55,7 +55,7 @@ export function SettingsApp() {
     // 布局状态在 Desktop 里（组件级），用一个自定义事件通知它重置——
     // 为这一件事把整份布局提到全局 store 里不划算
     window.dispatchEvent(new CustomEvent('uiam-reset-desktop'))
-    toast.success('桌面布局已恢复默认')
+    toast.success('已清除个人布局，回到角色/默认布局')
   }
 
   return (
@@ -284,11 +284,12 @@ export function SettingsApp() {
           {editing ? '完成编辑' : '编辑桌面'}
         </button>
         <button className="btn btn-sm" onClick={resetLayout}>
-          恢复默认布局
+          恢复服务端布局
         </button>
         <span className="hint" style={{ margin: 0 }}>
           直接拖动组件即可摆放，松手自动吸附网格；编辑态用于点右下手柄改尺寸、点左上「−」移除。
-          布局存于 {backend.label}。
+          自己摆过的桌面优先于角色与默认布局；「恢复服务端布局」会清除个人配置。
+          偏好存于 {backend.label}。
         </span>
       </div>
 

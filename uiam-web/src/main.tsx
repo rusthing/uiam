@@ -4,6 +4,7 @@ import './index.css'
 import { App } from './App'
 import { initTheme } from './lib/theme'
 import { attachStorageSync, initPreferences } from './lib/preferences'
+import { initWidgetCatalog } from './lib/widgetCatalog'
 import { initSite } from './lib/site'
 import { syncOperatorFromSession } from './lib/session'
 import { initAppearance } from './shell/widgetAppearance'
@@ -22,6 +23,8 @@ syncOperatorFromSession()
 initAppearance()
 attachStorageSync()
 void initPreferences()
+// widget 定义与生效布局（用户 > 角色 > 默认）：失败时前端保留内置兜底
+void initWidgetCatalog()
 // 应用目录（adm 定义）：拿到后重建注册表，Dock / 启动台 / 窗口标题自动跟上。
 // 失败（未登录、无权限、后台不可用）只记状态、回落内置清单，不抛也不阻塞渲染。
 void loadDirectory()

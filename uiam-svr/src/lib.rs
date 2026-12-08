@@ -12,6 +12,7 @@
 //! - `render`：把整棵子树渲染成可发布的 TOML，并做自检与试装配
 //! - `kv`：把渲染结果写进 Consul KV（发布链路唯一的外部副作用）
 
+pub mod adm_client;
 pub mod config;
 pub mod dao;
 pub mod kv;

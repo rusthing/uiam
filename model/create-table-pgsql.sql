@@ -466,3 +466,54 @@ create index idx_uiam_gateway_release_gateway_create
 
 create index idx_uiam_user_pref_user
     on uiam_user_pref using btree (user_id);
+
+/*==============================================================*/
+/* 表结构：桌面组件定义与布局                                    */
+/*==============================================================*/
+
+create table uiam_widget (
+    id              INT8       not null,
+    source          varchar(32)  not null,
+    app_code        varchar(64)  null,
+    widget_code     varchar(64)  not null,
+    name            varchar(64)  not null,
+    description     varchar(255) not null,
+    category        varchar(32)  not null,
+    render_type     varchar(16)  not null,
+    render_target   varchar(512) null,
+    default_size    varchar(8)   not null,
+    sizes           varchar(64)  not null,
+    perm_urn        varchar(128) null,
+    sort_order      INT4      not null default 0,
+    enabled         BOOL      not null default true,
+    remark          varchar(255) null,
+    creater_id      INT8       not null default 0,
+    create_ms       INT8       not null default 0,
+    updater_id      INT8       not null default 0,
+    update_ms       INT8       not null default 0,
+    constraint pk_uiam_widget primary key (id),
+    constraint ak_source_code_uiam_widget unique (source, widget_code)
+);
+
+create table uiam_widget_layout (
+    id          INT8       not null,
+    role_id     INT8       not null default 0,
+    role_name   varchar(128) null,
+    name        varchar(64)  not null,
+    items       text         not null,
+    version     INT4      not null default 1,
+    enabled     BOOL      not null default true,
+    remark      varchar(255) null,
+    creater_id  INT8       not null default 0,
+    create_ms   INT8       not null default 0,
+    updater_id  INT8       not null default 0,
+    update_ms   INT8       not null default 0,
+    constraint pk_uiam_widget_layout primary key (id),
+    constraint ak_role_uiam_widget_layout unique (role_id)
+);
+
+create index idx_uiam_widget_source
+    on uiam_widget using btree (source, enabled, sort_order);
+
+create index idx_uiam_widget_layout_role
+    on uiam_widget_layout using btree (role_id, enabled);

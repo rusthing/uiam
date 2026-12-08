@@ -10,6 +10,12 @@ port = 9009
 [micro-svc.consul]
 base-url = "http://localhost:8500"
 
+# 本机直跑不依赖 Consul 里的 adm 注册信息
+[api.adm]
+type = "Simple"
+base-url = "http://localhost:9007"
+timeout = "2s"
+
 [consul]
 base-url = "http://localhost:8500"
 key-prefix = "dev/"

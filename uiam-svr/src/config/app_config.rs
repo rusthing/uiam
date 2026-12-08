@@ -1,7 +1,9 @@
 use idworker::IdWorkerConfig;
+use robotech::api_client::ApiClientConfig;
 use robotech::db::DbConnConfig;
 use robotech::web::WebServerConfig;
 use serde::Deserialize;
+use std::collections::HashMap;
 
 /// # 应用配置
 ///
@@ -22,6 +24,9 @@ pub struct AppConfig {
     pub id_worker: IdWorkerConfig,
     /// Consul KV（发布网关配置的唯一出口）
     pub consul: ConsulKvConfig,
+    /// 对外 API 客户端。`adm` 用于查询当前用户的角色，选生效桌面布局
+    #[serde(default = "HashMap::new")]
+    pub api: HashMap<String, ApiClientConfig>,
 }
 
 /// # Consul KV 配置

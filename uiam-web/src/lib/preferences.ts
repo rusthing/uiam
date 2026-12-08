@@ -75,6 +75,17 @@ export function writePref(key: PrefKey, value: unknown) {
   if (REMOTE_URL) schedulePush()
 }
 
+/** 删除一份偏好：本地立即移除，远端同步为 null（服务端按删除处理） */
+export function removePref(key: PrefKey) {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // 隐私模式下本来也没写进去，本页仍按「没有个人配置」处理
+  }
+  notify()
+  if (REMOTE_URL) schedulePush()
+}
+
 /** 远端是否启用：设置页要如实告诉用户「布局存本机」还是「已接配置中心」 */
 export function preferencesBackend(): { kind: 'local' | 'remote'; label: string } {
   return REMOTE_URL

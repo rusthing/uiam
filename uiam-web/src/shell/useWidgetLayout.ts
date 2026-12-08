@@ -11,21 +11,21 @@
  * `x/y` 保留，缺失的按顺序补坐标，用户摆好的桌面不会因为升级被清空。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { readPref, subscribePrefs, writePref } from '../lib/preferences'
+import { readPref, removePref, subscribePrefs, writePref } from '../lib/preferences'
+import {
+  getRemoteCatalog,
+  getRemoteLayout,
+  subscribeWidgetCatalog,
+  widgetKey,
+  type CatalogLayout,
+  type RenderType,
+} from '../lib/widgetCatalog'
 
-export type WidgetId =
-  | 'clock'
-  | 'clock-digital'
-  | 'weather'
-  | 'calendar'
-  | 'count'
-  | 'enabled'
-  | 'apps'
-  | 'user'
-  | 'nodes'
-  | 'releases'
-  | 'unpushed'
-  | 'attention'
+/**
+ * 组件的完整 id：内置组件是裸 code（如 `clock`），应用注册的是 `source:code`。
+ * 这样不同来源的组件可以同名，也不会和内置组件撞车。
+ */
+export type WidgetId = string
 
 export type WidgetSize = 'small' | 'medium' | 'large' | 'xl'
 
@@ -40,13 +40,22 @@ export const SIZE_ORDER: WidgetSize[] = ['small', 'medium', 'large', 'xl']
 
 export interface WidgetDef {
   id: WidgetId
+  /** 定义来源：uiam 内置或应用编码 */
+  source: string
+  code: string
   name: string
   /** 小组件中心里的描述：动词开头，不说「此组件显示…」 */
   desc: string
-  category: '生活' | '概览' | '发布' | '快捷'
+  category: string
   size: WidgetSize
   /** 这个组件允许的尺寸；大尺寸必须带来信息增量，不是把小卡拉大 */
   sizes: WidgetSize[]
+  /** 渲染方式；内置组件走专属渲染，其余按 iframe/data/placeholder 分派 */
+  renderType: RenderType
+  /** iframe 地址或数据端点地址 */
+  renderTarget: string | null
+  sortOrder: number
+  enabled: boolean
 }
 
 export interface LayoutItem {
@@ -87,55 +96,60 @@ const RESIZED_IN_V8: WidgetId[] = ['weather', 'clock', 'calendar']
 /** v10 里调整尺寸的组件 */
 const RESIZED_IN_V10: WidgetId[] = ['clock-digital', 'weather']
 
-export const WIDGET_DEFS: Record<WidgetId, WidgetDef> = {
-  clock: {
-    id: 'clock', name: '时钟', desc: '一格方卡里的表盘与秒针', category: '生活',
-    size: 'small', sizes: ['small', 'medium', 'large', 'xl'],
-  },
-  'clock-digital': {
-    id: 'clock-digital', name: '数字时钟', desc: '一格方卡里的大号数字时间', category: '生活',
-    size: 'small', sizes: ['small', 'medium'],
-  },
-  weather: {
-    id: 'weather', name: '天气', desc: '实时天气、逐小时与未来几天预报', category: '生活',
-    size: 'medium', sizes: ['small', 'medium', 'large', 'xl'],
-  },
-  calendar: {
-    id: 'calendar', name: '日历', desc: '今天的日期与农历', category: '生活',
-    size: 'small', sizes: ['small', 'medium', 'large', 'xl'],
-  },
-  count: {
-    id: 'count', name: '网关实例', desc: '查看网关实例总数', category: '概览',
-    size: 'small', sizes: ['small', 'medium'],
-  },
-  enabled: {
-    id: 'enabled', name: '启用中', desc: '掌握启用比例与停用数量', category: '概览',
-    size: 'small', sizes: ['small', 'medium'],
-  },
-  apps: {
-    id: 'apps', name: '快捷应用', desc: '一键打开常用管理应用', category: '快捷',
-    size: 'large', sizes: ['medium', 'large'],
-  },
-  user: {
-    id: 'user', name: '当前用户', desc: '查看登录账号与会话状态', category: '快捷',
-    size: 'medium', sizes: ['small', 'medium', 'large'],
-  },
-  nodes: {
-    id: 'nodes', name: '实例状态', desc: '扫一眼各实例的运行状态', category: '概览',
-    size: 'large', sizes: ['medium', 'large', 'xl'],
-  },
-  releases: {
-    id: 'releases', name: '最近发布', desc: '查看最近的发布与推送结果', category: '发布',
-    size: 'medium', sizes: ['medium', 'large', 'xl'],
-  },
-  unpushed: {
-    id: 'unpushed', name: '未推送', desc: '查看还差多少次配置推送', category: '发布',
-    size: 'small', sizes: ['small', 'medium'],
-  },
-  attention: {
-    id: 'attention', name: '待处理', desc: '处理从未发布或推送失败的实例', category: '发布',
-    size: 'medium', sizes: ['medium', 'large', 'xl'],
-  },
+/**
+ * 内置定义只作为后端不可达时的兜底。正常启动时会被数据库定义覆盖；
+ * 后端定义里停掉的组件在这里也会标成 disabled，不再出现在小组件中心。
+ */
+const BUILTIN_DEFS: WidgetDef[] = [
+  { id: 'clock', source: 'uiam', code: 'clock', name: '时钟', desc: '一格方卡里的表盘与秒针', category: '生活', size: 'small', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 10, enabled: true },
+  { id: 'clock-digital', source: 'uiam', code: 'clock-digital', name: '数字时钟', desc: '一格方卡里的大号数字时间', category: '生活', size: 'small', sizes: ['small', 'medium'], renderType: 'builtin', renderTarget: null, sortOrder: 11, enabled: true },
+  { id: 'weather', source: 'uiam', code: 'weather', name: '天气', desc: '实时天气、逐小时与未来几天预报', category: '生活', size: 'medium', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 20, enabled: true },
+  { id: 'calendar', source: 'uiam', code: 'calendar', name: '日历', desc: '今天的日期与农历', category: '生活', size: 'small', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 30, enabled: true },
+  { id: 'count', source: 'uiam', code: 'count', name: '网关实例', desc: '查看网关实例总数', category: '概览', size: 'small', sizes: ['small', 'medium'], renderType: 'builtin', renderTarget: null, sortOrder: 40, enabled: true },
+  { id: 'enabled', source: 'uiam', code: 'enabled', name: '启用中', desc: '掌握启用比例与停用数量', category: '概览', size: 'small', sizes: ['small', 'medium'], renderType: 'builtin', renderTarget: null, sortOrder: 41, enabled: true },
+  { id: 'apps', source: 'uiam', code: 'apps', name: '快捷应用', desc: '一键打开常用管理应用', category: '快捷', size: 'large', sizes: ['medium', 'large'], renderType: 'builtin', renderTarget: null, sortOrder: 50, enabled: true },
+  { id: 'user', source: 'uiam', code: 'user', name: '当前用户', desc: '查看登录账号与会话状态', category: '快捷', size: 'medium', sizes: ['small', 'medium', 'large'], renderType: 'builtin', renderTarget: null, sortOrder: 51, enabled: true },
+  { id: 'nodes', source: 'uiam', code: 'nodes', name: '实例状态', desc: '扫一眼各实例的运行状态', category: '概览', size: 'large', sizes: ['medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 60, enabled: true },
+  { id: 'releases', source: 'uiam', code: 'releases', name: '最近发布', desc: '查看最近的发布与推送结果', category: '发布', size: 'medium', sizes: ['medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 70, enabled: true },
+  { id: 'unpushed', source: 'uiam', code: 'unpushed', name: '未推送', desc: '查看还差多少次配置推送', category: '发布', size: 'small', sizes: ['small', 'medium'], renderType: 'builtin', renderTarget: null, sortOrder: 71, enabled: true },
+  { id: 'attention', source: 'uiam', code: 'attention', name: '待处理', desc: '处理从未发布或推送失败的实例', category: '发布', size: 'medium', sizes: ['medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 72, enabled: true },
+]
+
+/** 保持 Record 形态，桌面里大量 `WIDGET_DEFS[id]` 的读法不用改 */
+export const WIDGET_DEFS: Record<WidgetId, WidgetDef> = Object.fromEntries(
+  BUILTIN_DEFS.map((def) => [def.id, { ...def }]),
+)
+
+/** 用数据库定义重建目录：内置项仍在，但服务端停掉的会标为 disabled */
+function applyCatalog() {
+  const fromServer = getRemoteCatalog()
+  if (!fromServer) return
+  const next: Record<WidgetId, WidgetDef> = {}
+  for (const def of BUILTIN_DEFS) next[def.id] = { ...def, enabled: false }
+  for (const row of fromServer) {
+    next[row.id] = {
+      id: row.id,
+      source: row.source,
+      code: row.code,
+      name: row.name,
+      desc: row.description,
+      category: row.category,
+      size: row.defaultSize,
+      sizes: row.sizes,
+      renderType: row.renderType,
+      renderTarget: row.renderTarget,
+      sortOrder: row.sortOrder,
+      enabled: row.enabled,
+    }
+  }
+  for (const key of Object.keys(WIDGET_DEFS)) delete WIDGET_DEFS[key]
+  Object.assign(WIDGET_DEFS, next)
+}
+
+export function enabledWidgetDefs(): WidgetDef[] {
+  return Object.values(WIDGET_DEFS)
+    .filter((def) => def.enabled)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
 }
 
 /** 默认顺序：只描述「放什么、多大」，坐标由 `packItems` 生成 */
@@ -331,13 +345,18 @@ function sanitizeItems(raw: unknown, keepCoords: boolean): LayoutItem[] | null {
   const seen = new Set<string>()
   const picked: LayoutItem[] = []
   for (const entry of raw as RawItem[]) {
-    const id = entry?.id as WidgetId
-    if (!WIDGET_DEFS[id] || seen.has(id)) continue
+    const id = entry?.id
+    if (!id || typeof id !== 'string' || seen.has(id)) continue
     seen.add(id)
     const def = WIDGET_DEFS[id]
-    const size = def.sizes.includes(entry.size as WidgetSize)
-      ? (entry.size as WidgetSize)
-      : def.size
+    // 应用注册的组件可能还没拉到目录（或目录暂时不可达），按存档尺寸保留，
+    // 否则用户摆好的卡片会在刷新瞬间凭空消失。
+    const size =
+      def && def.sizes.includes(entry.size as WidgetSize)
+        ? (entry.size as WidgetSize)
+        : SIZE_ORDER.includes(entry.size as WidgetSize)
+          ? (entry.size as WidgetSize)
+          : (def?.size ?? 'small')
     const hasCoords =
       keepCoords && Number.isFinite(entry.x) && Number.isFinite(entry.y)
     picked.push({
@@ -467,9 +486,37 @@ function normalizeState(raw: unknown): LayoutState {
   return DEFAULT_STATE
 }
 
+/** 服务端布局 → 本地布局；空布局表示迁移没跑，回落到内置默认 */
+function layoutFromCatalog(remote: CatalogLayout): LayoutState {
+  if (!remote.items.length) return DEFAULT_STATE
+  const items = sanitizeItems(
+    remote.items.map((it) => ({
+      id: widgetKey(it.source, it.code),
+      size: it.size,
+      x: it.x,
+      y: it.y,
+    })),
+    true,
+  )
+  return items ? { version: VERSION, items } : DEFAULT_STATE
+}
+
+/** 没有个人配置时才使用服务端布局 */
+function remoteState(): LayoutState {
+  const remote = getRemoteLayout()
+  return remote ? layoutFromCatalog(remote) : DEFAULT_STATE
+}
+
+function hasUserLayout(): boolean {
+  const raw = readPref<unknown>(KEY, null)
+  return raw !== null && raw !== undefined
+}
+
 function load(): LayoutState {
+  applyCatalog()
   try {
-    return normalizeState(readPref<unknown>(KEY, null))
+    const raw = readPref<unknown>(KEY, null)
+    return raw !== null && raw !== undefined ? normalizeState(raw) : remoteState()
   } catch {
     return DEFAULT_STATE
   }
@@ -477,6 +524,20 @@ function load(): LayoutState {
 
 export function useWidgetLayout() {
   const [state, setState] = useState<LayoutState>(load)
+
+  // 目录/布局是异步到的：到了以后重建 defs；用户没摆过才套用服务端布局。
+  useEffect(
+    () =>
+      subscribeWidgetCatalog(() => {
+        applyCatalog()
+        setState((prev) => {
+          if (hasUserLayout()) return { ...prev, items: [...prev.items] }
+          const next = remoteState()
+          return JSON.stringify(prev) === JSON.stringify(next) ? prev : next
+        })
+      }),
+    [],
+  )
 
   const update = useCallback((next: LayoutState | ((prev: LayoutState) => LayoutState)) => {
     setState((prev) => {
@@ -607,7 +668,14 @@ export function useWidgetLayout() {
     [update],
   )
 
-  const reset = useCallback(() => update(DEFAULT_STATE), [update])
+  /**
+   * 恢复默认 = 删掉自己的桌面配置，回到服务端下发的角色布局或默认布局。
+   * 直接写 DEFAULT_STATE 会留下个人偏好，反而永远压住管理员维护的布局。
+   */
+  const reset = useCallback(() => {
+    removePref(KEY)
+    setState(remoteState())
+  }, [])
 
   // 远端偏好 hydrate / 其它标签页改动后重读一次本地快照；
   // 值没变就返回原对象，不会因为 writePref 自己触发的通知形成循环
@@ -622,9 +690,9 @@ export function useWidgetLayout() {
 
   const rest = useMemo(
     () =>
-      (Object.keys(WIDGET_DEFS) as WidgetId[]).filter(
-        (id) => !state.items.some((it) => it.id === id),
-      ),
+      enabledWidgetDefs()
+        .map((def) => def.id)
+        .filter((id) => !state.items.some((it) => it.id === id)),
     [state.items],
   )
 

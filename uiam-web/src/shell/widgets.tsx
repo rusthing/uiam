@@ -16,6 +16,7 @@ import { AppTile } from '../apps/AppTile'
 import { selectGateway } from '../apps/selection'
 import { cx } from '../components/ui'
 import { QUICK_APP_MAX, useAppsByUsage } from '../lib/app-usage'
+import { API_BASE, getOperatorId } from '../lib/api'
 import { useAuth } from '../lib/auth-context'
 import { formatTime, relativeTime } from '../lib/format'
 import { solarToLunar } from '../lib/lunar'
@@ -32,7 +33,7 @@ import {
 } from '../lib/weather'
 import { useOverview, type ReleaseRow } from './overview'
 import { useShellActions } from './state'
-import type { WidgetId, WidgetSize } from './useWidgetLayout'
+import { WIDGET_DEFS, type WidgetDef, type WidgetId, type WidgetSize } from './useWidgetLayout'
 
 /** 每个实例「最新一版」的状态；桌面上所有跟发布有关的判断都基于它 */
 interface Issue {
@@ -1038,6 +1039,94 @@ function AttentionWidget({ size }: { size: WidgetSize }) {
   )
 }
 
+/* ---------- 非内置组件：按数据库里的 render_type 分派 ---------- */
+
+interface GenericData {
+  title?: string
+  status?: string
+  data?: Record<string, unknown>
+  error?: string
+}
+
+/** 应用注册的 data 卡片：按统一 widget-data 契约取数，失败只在自己这张卡里降级 */
+function GenericDataWidget({ def, size }: { def: WidgetDef; size: WidgetSize }) {
+  const [attempt, setAttempt] = useState(0)
+  const [value, setValue] = useState<GenericData | null>(null)
+  const target = def.renderTarget ?? ''
+
+  useEffect(() => {
+    if (!target) return
+    let alive = true
+    const controller = new AbortController()
+    const url = /^https?:\/\//.test(target) ? target : `${API_BASE}${target}`
+    void fetch(url, {
+      credentials: 'include',
+      signal: controller.signal,
+      headers: { Accept: 'application/json', 'X-User-Id': getOperatorId() },
+    })
+      .then((res) => res.json())
+      .then((payload: { result?: number | string; extra?: GenericData }) => {
+        if (!alive) return
+        if (payload.result !== 1 && payload.result !== '1') {
+          setValue({ status: 'error', error: '接口返回失败' })
+          return
+        }
+        setValue(payload.extra ?? { status: 'error', error: '没有数据' })
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setValue({ status: 'error', error: err instanceof Error ? err.message : '请求失败' })
+      })
+    return () => {
+      alive = false
+      controller.abort()
+    }
+  }, [target, attempt])
+
+  if (!target) return <div className="wg-note">组件没有配置数据地址</div>
+  if (!value) return <WidgetSkeleton lines={2} />
+  if (value.status === 'error') {
+    return (
+      <div className="wg-note">
+        <span>{value.error ?? '暂不可用'}</span>
+        <button className="wg-btn" onClick={() => setAttempt((n) => n + 1)}>重试</button>
+      </div>
+    )
+  }
+  const data = value.data ?? {}
+  const metric = data.value
+  const items = Array.isArray(data.items) ? data.items : []
+  return (
+    <>
+      <div className="wg-k">{value.title ?? def.name}</div>
+      {metric !== undefined && (
+        <div className="wg-kpi">
+          <div className="wg-num">{String(metric)}</div>
+          {size !== 'small' && typeof data.label === 'string' && (
+            <div className="wg-updated">{data.label}</div>
+          )}
+        </div>
+      )}
+      {items.length > 0 && (
+        <div className="wg-list">
+          {items.slice(0, size === 'small' ? 3 : size === 'medium' ? 5 : 8).map((row, i) => {
+            const item = row && typeof row === 'object' ? (row as Record<string, unknown>) : {}
+            return (
+              <div className="wg-row" key={i}>
+                <span className="grow">{String(item.label ?? item.name ?? item.code ?? '—')}</span>
+                {item.count !== undefined && <span className="ms">{String(item.count)}</span>}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {metric === undefined && items.length === 0 && (
+        <div className="wg-note"><span>这个组件还没有可展示的数据</span></div>
+      )}
+    </>
+  )
+}
+
 /**
  * 组件内容入口。memo 只比较 id/size 两个原始值：外层卡片因为拖动预览、位置吸附
  * 重渲染时，内容（日历的农历换算、时钟的刻度、天气的逐小时）不用跟着重算。
@@ -1074,7 +1163,29 @@ export const WidgetBody = memo(function WidgetBody({
       return <UnpushedWidget size={size} />
     case 'attention':
       return <AttentionWidget size={size} />
-    default:
-      return null
+    default: {
+      const def = WIDGET_DEFS[id]
+      if (!def) return null
+      if (def.renderType === 'data') return <GenericDataWidget def={def} size={size} />
+      if (def.renderType === 'iframe' && def.renderTarget) {
+        return (
+          <div className="wg-generic">
+            <iframe
+              className="wg-iframe"
+              src={def.renderTarget}
+              title={def.name}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+        )
+      }
+      return (
+        <div className="wg-generic wg-placeholder">
+          <div className="wg-k">{def.name}</div>
+          <p>由 {def.source} 注册，渲染器尚未接入。</p>
+        </div>
+      )
+    }
   }
 })

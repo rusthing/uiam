@@ -5682,6 +5682,732 @@ JSON 文本，结构由对应模块自行解释
 <o:Key Ref="o219"/>
 </c:PrimaryKey>
 </o:Table>
+<o:Table Id="o236">
+  <a:ObjectID>fde7bc51-18f9-4127-8e6d-7dae86993fee</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>桌面组件定义</a:Name>
+  <a:Code>uiam_widget</a:Code>
+  <a:Comment>桌面 widget 定义，按来源隔离
+uiam 为内置来源，其余为应用编码；应用可注册自己的 widget</a:Comment>
+  <a:GlobalObjectID/>
+  <c:Columns>
+    <o:Column Id="o237">
+    <a:ObjectID>ae24150a-a4b0-4875-bb5d-6669a9e64fff</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>主键ID</a:Name>
+    <a:Code>id</a:Code>
+    <a:Comment>ID</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o238">
+    <a:ObjectID>bb4251fc-3cd9-4d12-98dc-d85519dbe5ec</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>来源</a:Name>
+    <a:Code>source</a:Code>
+    <a:Comment>来源标识：uiam 为内置，其余为应用编码
+应用按来源注册，uiam 来源不接受外部覆盖</a:Comment>
+    <a:DataType>VARCHAR(32)</a:DataType>
+    <a:Length>32</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o239">
+    <a:ObjectID>a1377a73-dd85-4e4f-98a2-9aa0a650711f</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>应用编码</a:Name>
+    <a:Code>app_code</a:Code>
+    <a:Comment>应用编码（adm_app.code）；source=uiam 时为空</a:Comment>
+    <a:DataType>VARCHAR(64)</a:DataType>
+    <a:Length>64</a:Length>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o240">
+    <a:ObjectID>976cae16-5ba2-4242-9d74-d013f10fa899</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>组件编码</a:Name>
+    <a:Code>widget_code</a:Code>
+    <a:Comment>来源内唯一编码，如 clock</a:Comment>
+    <a:DataType>VARCHAR(64)</a:DataType>
+    <a:Length>64</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o241">
+    <a:ObjectID>c59ceb66-ac50-482c-8e15-f42b2a3a842c</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>名称</a:Name>
+    <a:Code>name</a:Code>
+    <a:Comment>小组件中心与卡片标题使用的名称</a:Comment>
+    <a:DataType>VARCHAR(64)</a:DataType>
+    <a:Length>64</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o242">
+    <a:ObjectID>a9db900d-0e8e-45d5-8569-781cec63545f</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>说明</a:Name>
+    <a:Code>description</a:Code>
+    <a:Comment>一句话说明，动词开头</a:Comment>
+    <a:DataType>VARCHAR(255)</a:DataType>
+    <a:Length>255</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o243">
+    <a:ObjectID>8723418e-e1b3-43ea-a5ba-81bc6339584e</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>分类</a:Name>
+    <a:Code>category</a:Code>
+    <a:Comment>小组件中心分类：生活 / 概览 / 发布 / 快捷 / 其它</a:Comment>
+    <a:DataType>VARCHAR(32)</a:DataType>
+    <a:Length>32</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o244">
+    <a:ObjectID>275bfe53-f78e-43a6-9cc0-57fb8878e97f</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>渲染类型</a:Name>
+    <a:Code>render_type</a:Code>
+    <a:Comment>builtin / iframe / data / placeholder</a:Comment>
+    <a:DataType>VARCHAR(16)</a:DataType>
+    <a:Length>16</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o245">
+    <a:ObjectID>1a703169-9c5f-40e7-9d43-7dd854f13e2f</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>渲染目标</a:Name>
+    <a:Code>render_target</a:Code>
+    <a:Comment>iframe 地址或 widget-data 端点键；builtin 时为空</a:Comment>
+    <a:DataType>VARCHAR(512)</a:DataType>
+    <a:Length>512</a:Length>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o246">
+    <a:ObjectID>689d1d58-2db9-4200-a0a9-cb5db3ea25a3</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>默认尺寸</a:Name>
+    <a:Code>default_size</a:Code>
+    <a:Comment>small / medium / large / xl</a:Comment>
+    <a:DataType>VARCHAR(8)</a:DataType>
+    <a:Length>8</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o247">
+    <a:ObjectID>c01b610c-ed03-4bfc-b9f8-8375ce7476bd</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>允许尺寸</a:Name>
+    <a:Code>sizes</a:Code>
+    <a:Comment>逗号分隔的尺寸族，如 small,medium,large</a:Comment>
+    <a:DataType>VARCHAR(64)</a:DataType>
+    <a:Length>64</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o248">
+    <a:ObjectID>13be839c-f16c-4679-ac43-d266c75ab68c</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>权限URN</a:Name>
+    <a:Code>perm_urn</a:Code>
+    <a:Comment>有值时按当前用户权限 URN 过滤</a:Comment>
+    <a:DataType>VARCHAR(128)</a:DataType>
+    <a:Length>128</a:Length>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o249">
+    <a:ObjectID>39da84b4-5b7a-48e6-a538-9cadcb5f090a</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>排序号</a:Name>
+    <a:Code>sort_order</a:Code>
+    <a:Comment>小组件中心排序，越小越靠前</a:Comment>
+    <a:DataType>INT4(4)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o250">
+    <a:ObjectID>e2b20b5c-cbfa-41e2-919b-5803fd73f19b</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>启用</a:Name>
+    <a:Code>enabled</a:Code>
+    <a:Comment>停用后不下发，布局中的旧行自动跳过</a:Comment>
+    <a:DataType>BOOL</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o251">
+    <a:ObjectID>de3222e4-41c7-49b5-963f-9735771a3ec7</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>备注</a:Name>
+    <a:Code>remark</a:Code>
+    <a:Comment>备注</a:Comment>
+    <a:DataType>VARCHAR(255)</a:DataType>
+    <a:Length>255</a:Length>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o252">
+    <a:ObjectID>24b893ce-d4a8-4bc7-8599-c774ab997535</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>创建者ID</a:Name>
+    <a:Code>creater_id</a:Code>
+    <a:Comment>创建人 ID</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o253">
+    <a:ObjectID>38f7e1f3-cdb0-49a6-80b9-5a450ec4e5b8</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>创建时间戳</a:Name>
+    <a:Code>create_ms</a:Code>
+    <a:Comment>创建时间戳（毫秒）</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o254">
+    <a:ObjectID>dcfadd77-1763-4bff-a015-09d2fe5b4713</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>更新者ID</a:Name>
+    <a:Code>updater_id</a:Code>
+    <a:Comment>最后修改人 ID</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o255">
+    <a:ObjectID>05b15a2d-6b5a-4d49-824d-6b21a86c6104</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>更新时间戳</a:Name>
+    <a:Code>update_ms</a:Code>
+    <a:Comment>最后修改时间戳（毫秒）</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+  </c:Columns>
+  <c:Keys>
+  <o:Key Id="o256">
+  <a:ObjectID>c41f4621-9615-4d24-8639-a101db8a8473</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>PK_UIAM_WIDGET</a:Name>
+  <a:Code>PK_UIAM_WIDGET</a:Code>
+  <a:GlobalObjectID/>
+  <c:Key.Columns>
+    <o:Column Ref="o237"/>
+  </c:Key.Columns>
+  </o:Key>
+  <o:Key Id="o257">
+  <a:ObjectID>5c29bc69-5e8a-4240-be14-07c5de265586</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>AK_SOURCE_CODE_UIAM_WIDGET</a:Name>
+  <a:Code>AK_SOURCE_CODE_UIAM_WIDGET</a:Code>
+  <a:GlobalObjectID/>
+  <c:Key.Columns>
+    <o:Column Ref="o238"/>
+    <o:Column Ref="o240"/>
+  </c:Key.Columns>
+  </o:Key>
+  </c:Keys>
+  <c:Indexes>
+  <o:Index Id="o258">
+  <a:ObjectID>08868598-69b4-47c4-906d-92bcb9bdc7a0</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>PK_UIAM_WIDGET</a:Name>
+  <a:Code>PK_UIAM_WIDGET</a:Code>
+  <a:GlobalObjectID/>
+  <a:Unique>1</a:Unique>
+  <c:LinkedObject>
+    <o:Key Ref="o256"/>
+  </c:LinkedObject>
+  <c:IndexColumns>
+    <o:IndexColumn Id="o259">
+      <a:ObjectID>3567790b-d81f-4df6-b3e0-2734b75fc2f6</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o237"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o237"/>
+      </c:Elements>
+    </o:IndexColumn>
+  </c:IndexColumns>
+  </o:Index>
+  <o:Index Id="o260">
+  <a:ObjectID>64d2a0a5-446f-4bf0-a327-64896807431f</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>AK_SOURCE_CODE_UIAM_WIDGET</a:Name>
+  <a:Code>AK_SOURCE_CODE_UIAM_WIDGET</a:Code>
+  <a:GlobalObjectID/>
+  <a:Unique>1</a:Unique>
+  <c:LinkedObject>
+    <o:Key Ref="o257"/>
+  </c:LinkedObject>
+  <c:IndexColumns>
+    <o:IndexColumn Id="o261">
+      <a:ObjectID>358d0a42-586a-4fe0-8a6d-1fd694a8a569</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o238"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o238"/>
+      </c:Elements>
+    </o:IndexColumn>
+    <o:IndexColumn Id="o262">
+      <a:ObjectID>9ea978b3-b6d8-4dc6-ba05-0a32a70e9006</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o240"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o240"/>
+      </c:Elements>
+    </o:IndexColumn>
+  </c:IndexColumns>
+  </o:Index>
+  <o:Index Id="o263">
+  <a:ObjectID>da21c68b-3fb2-4fe0-b4ac-b69f6bb3a8f1</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>idx_uiam_widget_source</a:Name>
+  <a:Code>idx_uiam_widget_source</a:Code>
+  <a:GlobalObjectID/>
+  <c:IndexColumns>
+    <o:IndexColumn Id="o264">
+      <a:ObjectID>e74b9292-eb05-4063-8a46-990ce747b508</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o238"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o238"/>
+      </c:Elements>
+    </o:IndexColumn>
+    <o:IndexColumn Id="o265">
+      <a:ObjectID>ab4bdb5a-761c-40a5-9c6e-fd9ec1e402d4</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o250"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o250"/>
+      </c:Elements>
+    </o:IndexColumn>
+    <o:IndexColumn Id="o266">
+      <a:ObjectID>f5e5808e-d399-4f6b-86d8-35d9aa2736d9</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o249"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o249"/>
+      </c:Elements>
+    </o:IndexColumn>
+  </c:IndexColumns>
+  </o:Index>
+  </c:Indexes>
+  <c:PrimaryKey>
+    <o:Key Ref="o256"/>
+  </c:PrimaryKey>
+</o:Table>
+<o:Table Id="o267">
+  <a:ObjectID>d0371ddd-21b6-48d7-b1b2-be2864e806a7</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>桌面组件布局</a:Name>
+  <a:Code>uiam_widget_layout</a:Code>
+  <a:Comment>默认与角色级桌面布局
+role_id=0 为默认；用户自己的 uiam-desktop 偏好优先于这里</a:Comment>
+  <a:GlobalObjectID/>
+  <c:Columns>
+    <o:Column Id="o268">
+    <a:ObjectID>34d84825-6b96-47d5-8c93-8080abbd72e8</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>主键ID</a:Name>
+    <a:Code>id</a:Code>
+    <a:Comment>ID</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o269">
+    <a:ObjectID>d4dc6248-737c-4eb1-95ed-f6de2d2f8750</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>角色ID</a:Name>
+    <a:Code>role_id</a:Code>
+    <a:Comment>0 = 默认布局；非 0 = adm 角色 ID（跨库引用，无外键）</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o270">
+    <a:ObjectID>f4a9227d-2729-4c9c-aadd-6fd0f1bcbbd8</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>角色名称</a:Name>
+    <a:Code>role_name</a:Code>
+    <a:Comment>adm 角色名冗余，供配置页展示</a:Comment>
+    <a:DataType>VARCHAR(128)</a:DataType>
+    <a:Length>128</a:Length>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o271">
+    <a:ObjectID>26dd4ea5-838d-4d6e-8719-e1adbd9a5bb8</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>布局名称</a:Name>
+    <a:Code>name</a:Code>
+    <a:Comment>布局名称</a:Comment>
+    <a:DataType>VARCHAR(64)</a:DataType>
+    <a:Length>64</a:Length>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o272">
+    <a:ObjectID>05385499-7524-4529-97c7-511763acdeee</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>布局项</a:Name>
+    <a:Code>items</a:Code>
+    <a:Comment>JSON 数组：[{source,code,size,x,y}]</a:Comment>
+    <a:DataType>TEXT</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o273">
+    <a:ObjectID>2b4cdeb5-203d-4b26-89ed-0f278929f5cd</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>版本</a:Name>
+    <a:Code>version</a:Code>
+    <a:Comment>布局格式版本，当前 1</a:Comment>
+    <a:DataType>INT4(4)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o274">
+    <a:ObjectID>7992fd30-f41b-4c11-86ba-4d10a731b63f</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>启用</a:Name>
+    <a:Code>enabled</a:Code>
+    <a:Comment>停用后不参与生效布局解析</a:Comment>
+    <a:DataType>BOOL</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o275">
+    <a:ObjectID>f94960f0-a725-47bf-9c25-a28ddae9e28f</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>备注</a:Name>
+    <a:Code>remark</a:Code>
+    <a:Comment>备注</a:Comment>
+    <a:DataType>VARCHAR(255)</a:DataType>
+    <a:Length>255</a:Length>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o276">
+    <a:ObjectID>05dcc983-3d57-4990-b6ff-35a2de57b63b</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>创建者ID</a:Name>
+    <a:Code>creater_id</a:Code>
+    <a:Comment>创建人 ID</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o277">
+    <a:ObjectID>93254052-fb5f-4bee-aa37-0a8bdf8748a1</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>创建时间戳</a:Name>
+    <a:Code>create_ms</a:Code>
+    <a:Comment>创建时间戳（毫秒）</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o278">
+    <a:ObjectID>f2d7ab36-d220-45f8-8de2-6fb7e271e7f5</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>更新者ID</a:Name>
+    <a:Code>updater_id</a:Code>
+    <a:Comment>最后修改人 ID</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+    <o:Column Id="o279">
+    <a:ObjectID>98003c29-f5cc-483b-b4a6-252d57687879</a:ObjectID>
+    <a:CreationDate>1796687068</a:CreationDate>
+    <a:Creator>张柏子</a:Creator>
+    <a:ModificationDate>1796687068</a:ModificationDate>
+    <a:Modifier>张柏子</a:Modifier>
+    <a:Name>更新时间戳</a:Name>
+    <a:Code>update_ms</a:Code>
+    <a:Comment>最后修改时间戳（毫秒）</a:Comment>
+    <a:DataType>INT8(8)</a:DataType>
+    <a:Column.Mandatory>1</a:Column.Mandatory>
+    <a:GlobalObjectID/>
+    </o:Column>
+  </c:Columns>
+  <c:Keys>
+  <o:Key Id="o280">
+  <a:ObjectID>f680848c-4df1-4cd4-8d48-0bed5ab8b193</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>PK_UIAM_WIDGET_LAYOUT</a:Name>
+  <a:Code>PK_UIAM_WIDGET_LAYOUT</a:Code>
+  <a:GlobalObjectID/>
+  <c:Key.Columns>
+    <o:Column Ref="o268"/>
+  </c:Key.Columns>
+  </o:Key>
+  <o:Key Id="o281">
+  <a:ObjectID>203c48aa-d9ea-4659-bb93-f0ac9a872ca2</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>AK_ROLE_UIAM_WIDGET_LAYOUT</a:Name>
+  <a:Code>AK_ROLE_UIAM_WIDGET_LAYOUT</a:Code>
+  <a:GlobalObjectID/>
+  <c:Key.Columns>
+    <o:Column Ref="o269"/>
+  </c:Key.Columns>
+  </o:Key>
+  </c:Keys>
+  <c:Indexes>
+  <o:Index Id="o282">
+  <a:ObjectID>3360b937-76b1-4981-851c-290dc71b8a48</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>PK_UIAM_WIDGET_LAYOUT</a:Name>
+  <a:Code>PK_UIAM_WIDGET_LAYOUT</a:Code>
+  <a:GlobalObjectID/>
+  <a:Unique>1</a:Unique>
+  <c:LinkedObject>
+    <o:Key Ref="o280"/>
+  </c:LinkedObject>
+  <c:IndexColumns>
+    <o:IndexColumn Id="o283">
+      <a:ObjectID>a950261d-50ee-4276-9627-9b2414af358c</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o268"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o268"/>
+      </c:Elements>
+    </o:IndexColumn>
+  </c:IndexColumns>
+  </o:Index>
+  <o:Index Id="o284">
+  <a:ObjectID>4644bdbe-62f1-45be-9bae-697d058c1339</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>AK_ROLE_UIAM_WIDGET_LAYOUT</a:Name>
+  <a:Code>AK_ROLE_UIAM_WIDGET_LAYOUT</a:Code>
+  <a:GlobalObjectID/>
+  <a:Unique>1</a:Unique>
+  <c:LinkedObject>
+    <o:Key Ref="o281"/>
+  </c:LinkedObject>
+  <c:IndexColumns>
+    <o:IndexColumn Id="o285">
+      <a:ObjectID>e03f5a2a-649c-4a0a-b73e-bf1fef6773b6</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o269"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o269"/>
+      </c:Elements>
+    </o:IndexColumn>
+  </c:IndexColumns>
+  </o:Index>
+  <o:Index Id="o286">
+  <a:ObjectID>a88f5ab1-e30e-4393-ada8-a51171160594</a:ObjectID>
+  <a:CreationDate>1796687068</a:CreationDate>
+  <a:Creator>张柏子</a:Creator>
+  <a:ModificationDate>1796687068</a:ModificationDate>
+  <a:Modifier>张柏子</a:Modifier>
+  <a:Name>idx_uiam_widget_layout_role</a:Name>
+  <a:Code>idx_uiam_widget_layout_role</a:Code>
+  <a:GlobalObjectID/>
+  <c:IndexColumns>
+    <o:IndexColumn Id="o287">
+      <a:ObjectID>255d883a-1e0d-4545-ab22-d940a438c9b9</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o269"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o269"/>
+      </c:Elements>
+    </o:IndexColumn>
+    <o:IndexColumn Id="o288">
+      <a:ObjectID>6e426ea2-6217-4ae4-9ba0-00ecdaac4c73</a:ObjectID>
+      <a:CreationDate>1796687068</a:CreationDate>
+      <a:Creator>张柏子</a:Creator>
+      <a:ModificationDate>1796687068</a:ModificationDate>
+      <a:Modifier>张柏子</a:Modifier>
+      <c:Column>
+        <o:Column Ref="o274"/>
+      </c:Column>
+      <c:Elements>
+        <o:Column Ref="o274"/>
+      </c:Elements>
+    </o:IndexColumn>
+  </c:IndexColumns>
+  </o:Index>
+  </c:Indexes>
+  <c:PrimaryKey>
+    <o:Key Ref="o280"/>
+  </c:PrimaryKey>
+</o:Table>
 </c:Tables>
 <c:References>
 <o:Reference Id="o228">
