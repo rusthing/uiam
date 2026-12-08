@@ -7,7 +7,7 @@
 //! ## 为什么 key 要白名单
 //!
 //! 这张表是通用的 text 存储，不能变成任意键值垃圾桶：只接受前端模块真正使用的
-//! 四个键，写错一个字符就 400，避免出现「写进去了但永远没人读」的脏数据。
+//! 六个键，写错一个字符就 400，避免出现「写进去了但永远没人读」的脏数据。
 
 use crate::dao::UiamUserPrefDao;
 use crate::mo::uiam_user_pref::{ActiveModel, Column, Entity};
@@ -30,6 +30,9 @@ const ALLOWED_KEYS: &[&str] = &[
     "uiam-widget-appearance",
     "uiam-site",
     "uiam-gallery",
+    // 前端 snapshot() 一次 PUT 六个键；少一个就会整份 400，个人桌面永远同步不上去
+    "uiam-app-usage",
+    "uiam-apps",
 ];
 
 /// 单个偏好值上限：桌面布局是几百字节，64KB 足够，避免一次 PUT 塞满 TEXT

@@ -7017,6 +7017,26 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
   font-size: 11.5px;
 }
 
+/* 桌面编辑态：一眼说清这次改动会落到个人配置还是角色/默认布局 */
+.wg-edit-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: min(560px, 90vw);
+  padding: 7px 14px;
+  border: 1px solid var(--line, rgba(127, 127, 127, .25));
+  border-radius: 999px;
+  background: var(--panel, rgba(255, 255, 255, .92));
+  color: var(--t2, #666);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .08);
+  pointer-events: none;
+}
+
 /* 数据库注册的非内置 widget：来源标签与通用渲染容器 */
 .gp-source {
   margin-left: 6px;

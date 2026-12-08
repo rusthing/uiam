@@ -284,7 +284,7 @@ const DesktopWidget = memo(function DesktopWidget({
 
 export function Desktop() {
   const shell = useShell()
-  const { layout, add, addAt, remove, setSize, cycleSize, move, reset, rest } = useWidgetLayout()
+  const { layout, layoutSource, add, addAt, remove, setSize, cycleSize, move, reset, rest } = useWidgetLayout()
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [dropHint, setDropHint] = useState<{
     x: number
@@ -664,6 +664,16 @@ export function Desktop() {
           ))}
         </div>
       </div>
+
+      {shell.editing && (
+        <div className="wg-edit-hint" role="status">
+          {layoutSource === 'user'
+            ? '正在编辑个人桌面：改动只影响你自己。'
+            : layoutSource === 'role'
+              ? '当前是角色布局，任何改动都会保存为个人桌面并优先于角色布局。'
+              : '当前是默认布局，任何改动都会保存为个人桌面并优先于默认布局。'}
+        </div>
+      )}
 
       {shell.editing && (
         <button

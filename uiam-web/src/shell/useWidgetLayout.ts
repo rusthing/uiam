@@ -15,6 +15,7 @@ import { readPref, removePref, subscribePrefs, writePref } from '../lib/preferen
 import {
   getRemoteCatalog,
   getRemoteLayout,
+  keyParts,
   subscribeWidgetCatalog,
   widgetKey,
   type CatalogLayout,
@@ -329,6 +330,9 @@ function legacySize(w: number, h: number): WidgetSize {
 
 interface RawItem {
   id?: unknown
+  /** 新格式：来源 + 编码，与数据库/服务端布局一致 */
+  source?: unknown
+  code?: unknown
   size?: unknown
   x?: unknown
   y?: unknown
@@ -345,7 +349,13 @@ function sanitizeItems(raw: unknown, keepCoords: boolean): LayoutItem[] | null {
   const seen = new Set<string>()
   const picked: LayoutItem[] = []
   for (const entry of raw as RawItem[]) {
-    const id = entry?.id
+    // 新存档用 source+code，老存档用裸 id；两者最终都归一成内部 id
+    const rawId = typeof entry?.id === 'string' && entry.id
+      ? entry.id
+      : typeof entry?.source === 'string' && typeof entry?.code === 'string'
+        ? widgetKey(entry.source, entry.code)
+        : null
+    const id = rawId
     if (!id || typeof id !== 'string' || seen.has(id)) continue
     seen.add(id)
     const def = WIDGET_DEFS[id]
@@ -512,6 +522,21 @@ function hasUserLayout(): boolean {
   return raw !== null && raw !== undefined
 }
 
+/**
+ * 个人配置按数据库的来源口径落盘：`{source, code, size, x, y}`。
+ * 老版本的 `{id}` 仍可读，但新写入不再把 `adm:foo` 这种组合 id 硬塞进 code。
+ */
+function serializeState(state: LayoutState) {
+  return {
+    version: VERSION,
+    items: state.items.map((item) => {
+      const def = WIDGET_DEFS[item.id]
+      const parts = def ? { source: def.source, code: def.code } : keyParts(item.id)
+      return { ...parts, size: item.size, x: item.x, y: item.y }
+    }),
+  }
+}
+
 function load(): LayoutState {
   applyCatalog()
   try {
@@ -542,7 +567,7 @@ export function useWidgetLayout() {
   const update = useCallback((next: LayoutState | ((prev: LayoutState) => LayoutState)) => {
     setState((prev) => {
       const value = typeof next === 'function' ? next(prev) : next
-      writePref(KEY, value)
+      writePref(KEY, serializeState(value))
       return value
     })
   }, [])
@@ -696,8 +721,11 @@ export function useWidgetLayout() {
     [state.items],
   )
 
+  const layoutSource = hasUserLayout() ? 'user' : (getRemoteLayout()?.source ?? 'default')
+
   return {
     layout: state.items,
+    layoutSource,
     add, addAt, remove, setSize, cycleSize, move, reset, rest,
   }
 }
