@@ -131,6 +131,7 @@ function AccountMenu() {
   const [busy, setBusy] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const displayName = session?.nickName || session?.name || '账号'
+  const avatar = session?.accountAvatar
 
   useEffect(() => {
     if (!open) return
@@ -174,7 +175,7 @@ function AccountMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <span className="mb-avatar">{(displayName || 'U').slice(0, 1).toUpperCase()}</span>
+        <AccountAvatar src={avatar} name={displayName} />
         <span className="mb-user-name">{displayName}</span>
         <IconCaret />
       </button>
@@ -182,7 +183,7 @@ function AccountMenu() {
       {open && (
         <div className="mb-account-pop" role="menu">
           <div className="mb-account-head">
-            <span className="mb-avatar lg">{(displayName || 'U').slice(0, 1).toUpperCase()}</span>
+            <AccountAvatar src={avatar} name={displayName} large />
             <span className="mb-account-id">
               <strong>{displayName}</strong>
               <small>用户 ID {session?.userId ?? '—'}</small>
@@ -206,6 +207,29 @@ function AccountMenu() {
       )}
     </div>
   )
+}
+
+/**
+ * 顶栏头像：有账号头像就画图，没有（或图挂了）回落到首字。
+ *
+ * 图走 `/oss-rs-svr/oss/file/preview/...`，同源请求自动带登录 Cookie，
+ * 网关按登录态放行；对象被删或 oss-rs-svr 重启中会 4xx，此时退回首字，
+ * 不留一个破图占位。
+ */
+function AccountAvatar({ src, name, large }: { src?: string; name: string; large?: boolean }) {
+  const [failed, setFailed] = useState(false)
+  const cls = `mb-avatar${large ? ' lg' : ''}`
+  if (src && !failed) {
+    return (
+      <img
+        className={`${cls} img`}
+        src={src}
+        alt=""
+        onError={() => setFailed(true)}
+      />
+    )
+  }
+  return <span className={cls}>{(name || 'U').slice(0, 1).toUpperCase()}</span>
 }
 
 function IconCaret() {

@@ -805,7 +805,23 @@ function UserWidget({ size }: { size: WidgetSize }) {
     <div className={cx('wg-user', `size-${size}`)}>
       <div className="wu-head">
         <div className="wu-avatar" aria-hidden="true">
-          {(name || 'U').slice(0, 1).toUpperCase()}
+          {session?.accountAvatar ? (
+            <img
+              className="wu-avatar-img"
+              src={session.accountAvatar}
+              alt=""
+              onError={(e) => {
+                // 头像对象不存在时退回首字，别让卡片里挂个破图
+                e.currentTarget.style.display = 'none'
+                e.currentTarget.parentElement?.classList.add('fallback-initial')
+                if (e.currentTarget.parentElement) {
+                  e.currentTarget.parentElement.textContent = (name || 'U').slice(0, 1).toUpperCase()
+                }
+              }}
+            />
+          ) : (
+            (name || 'U').slice(0, 1).toUpperCase()
+          )}
         </div>
         <div className="wu-who">
           <b title={displayName}>{displayName}</b>

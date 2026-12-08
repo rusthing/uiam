@@ -15,6 +15,8 @@ export interface LoginAccount {
   name: string
   /** 用户 ID，仅作记录，不参与登录 */
   userId?: string
+  /** 账号头像相对路径；锁屏上直接当 img 的 src，空则回落到首字 */
+  avatar?: string
   /** 最近一次登录成功的时间（毫秒） */
   lastLoginMs: number
 }
@@ -41,6 +43,7 @@ function normalize(value: unknown): LoginAccount[] {
       account,
       name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 32) : account,
       userId: typeof raw.userId === 'string' && raw.userId ? raw.userId : undefined,
+      avatar: typeof raw.avatar === 'string' && raw.avatar ? raw.avatar : undefined,
       lastLoginMs:
         typeof raw.lastLoginMs === 'number' && Number.isFinite(raw.lastLoginMs) ? raw.lastLoginMs : 0,
     })
@@ -96,7 +99,7 @@ export function readLoginAccounts(): LoginAccount[] {
  */
 export function rememberLoginAccount(
   account: string,
-  info: { name?: string; userId?: string } = {},
+  info: { name?: string; userId?: string; avatar?: string } = {},
 ): void {
   const login = account.trim()
   if (!login) return
@@ -104,6 +107,7 @@ export function rememberLoginAccount(
     account: login,
     name: info.name?.trim() || login,
     userId: info.userId || undefined,
+    avatar: info.avatar?.trim() || undefined,
     lastLoginMs: Date.now(),
   }
   const next = current.filter((a) => a.account.toLowerCase() !== login.toLowerCase())

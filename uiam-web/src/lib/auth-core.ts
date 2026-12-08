@@ -57,6 +57,8 @@ export interface AuthSession {
   userId: string;
   name: string;
   nickName?: string;
+  /** 账号头像相对路径 `/oss-rs-svr/oss/file/preview/{refid}.{ext}`；空表示没设 */
+  accountAvatar?: string;
   loginPswdDefault: boolean;
   loginLogId: string;
 }
@@ -69,6 +71,7 @@ const DEV_SESSION: AuthSession = {
   userId: DEV_USER_ID,
   name: "system",
   nickName: "系统账号",
+  accountAvatar: undefined,
   loginPswdDefault: false,
   loginLogId: "0",
 };
@@ -247,6 +250,7 @@ interface LoginExtra {
   userId: number | string;
   name: string;
   nickName: string;
+  accountAvatar?: string;
   loginPswdDefault: boolean;
   loginLogId: string;
 }
@@ -311,6 +315,7 @@ export async function loginWithPassword(account: string, password: string): Prom
     userId: String(payload.extra.userId),
     name: payload.extra.name,
     nickName: payload.extra.nickName,
+    accountAvatar: payload.extra.accountAvatar,
     loginPswdDefault: payload.extra.loginPswdDefault,
     loginLogId: payload.extra.loginLogId,
   };

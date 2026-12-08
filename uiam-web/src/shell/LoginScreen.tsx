@@ -153,12 +153,29 @@ export function LoginScreen() {
                     aria-pressed={selected === item.account}
                     title={item.account}
                   >
-                    <span
-                      className="login-user-avatar"
-                      style={{ background: avatarGradient(item.account) }}
-                    >
-                      {avatarInitial(item.name)}
-                    </span>
+                    {item.avatar ? (
+                      <span className="login-user-avatar img">
+                        <img
+                          src={item.avatar}
+                          alt=""
+                          onError={(e) => {
+                            // 头像取不到就退回首字底图，锁屏不出现破图
+                            const holder = e.currentTarget.parentElement
+                            if (!holder) return
+                            holder.classList.remove('img')
+                            holder.style.background = avatarGradient(item.account)
+                            holder.textContent = avatarInitial(item.name)
+                          }}
+                        />
+                      </span>
+                    ) : (
+                      <span
+                        className="login-user-avatar"
+                        style={{ background: avatarGradient(item.account) }}
+                      >
+                        {avatarInitial(item.name)}
+                      </span>
+                    )}
                     <span className="login-user-name">{item.name}</span>
                   </button>
                   <button

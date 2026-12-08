@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next = await loginWithPassword(account, password)
     setSession(next)
     // 登录成功才记账户；只存账号与展示名，密码/令牌都不进这份历史
-    rememberLoginAccount(account, { name: next.nickName || next.name, userId: next.userId })
+    rememberLoginAccount(account, { name: next.nickName || next.name, userId: next.userId, avatar: next.accountAvatar })
     // 登录成功后把 userId 回填给网关写接口的审计 ID（与独立站一致）
     syncOperatorFromSession()
   }, [])

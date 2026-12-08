@@ -7209,3 +7209,10 @@ html[data-fx='lite'][data-theme='light'] .mb-account-pop {
 html[data-fx='lite'] .widgets.editing .widget {
   animation: none;
 }
+
+/* 账号头像（oss-rs-svr 预览图）：有图圆裁、无图仍走原来的首字底色 */
+.mb-avatar.img { background: none; object-fit: cover; }
+.wu-avatar { overflow: hidden; }
+.wu-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.login-user-avatar.img { padding: 0; overflow: hidden; background: none; }
+.login-user-avatar.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
