@@ -7143,3 +7143,69 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
   opacity: .45;
   cursor: default;
 }
+
+/* ============================================================
+   流畅模式（菜单栏右上角一键开关）
+   ------------------------------------------------------------
+   档位写在 `<html data-fx>`（见 lib/effects.ts），这里只认这一个属性。
+
+   ⚠️ 这里**只**收「每一帧都要重画」或「重画面积很大」的几处，不是「关掉所有动画」。
+   按动画条数关是错的：八块组件的入场缩放（`wg-in`）、窗口开场（`winIn`）、
+   提示条 `pop-in` 都是合成层上的 transform/opacity，跑一次就结束，几乎不要钱；
+   而下面这五项是真的在按帧、按整屏面积付账：
+
+   1. 图上的连线滚动：`stroke-dashoffset` 每帧变一次，整块 SVG 跟着重绘。仓库
+      记过它是 60fps → 个位数的主因（当时还有 backdrop-filter）。关掉后虚线还在，
+      只是不再流动——它表达的是「这条链通着」，不是状态本身。
+   2. 窗口几何过渡：`left/top/width/height` 是布局属性，0.24s 里每帧都要重新
+      布局，再重画三层百像素阴影。关掉后缩放 / 还原是瞬时的（拖拽本来就不走
+      过渡，不受影响）。
+   3. 运行时模糊：还剩登录卡与账号气泡两处 `backdrop-filter`。它们本身不动，
+      但只要页面上有任意一帧重绘，就要重新取背板、重新模糊一次。关掉后靠提高
+      底色不透明度补回对比度。
+   4. 编辑桌面时的无限抖动：八块卡常驻合成动画，桌面再也不会回到「静止」。
+   5. 主题切换的整页 clip-path 扩散：在 lib/theme.ts 里判断，不在这里。
+
+   不关的（都是有意的）：入场与退场动画、hover 过渡、Dock 放大、时钟与数字
+   跳动、刷新与登录的转圈、Toast 弹出。要么只跑一次，要么面积小到测不出来，
+   关掉只会让界面看起来像坏了一样。
+   ============================================================ */
+
+/* 1. 连线滚动 → 静态虚线（`stroke-dasharray` 留着，方向和样式都还在） */
+html[data-fx='lite'] .gg-flow {
+  animation: none;
+}
+
+/* 2. 窗口几何与阴影过渡 → 瞬时。`.window.live`（拖拽态）本来就只留了阴影过渡，
+      这里一并盖掉：同一档位下窗口的观感要一致 */
+html[data-fx='lite'] .window,
+html[data-fx='lite'] .window.live {
+  transition: none;
+}
+
+/* 3. 运行时模糊 → 去掉，并把底色推到接近不透明。
+      登录卡的文字对比度是按「玻璃压在深色壁纸上的合成底」校准的，去掉模糊
+      等于底色变透，必须补回来，否则浅色主题下正文会糊在壁纸上 */
+html[data-fx='lite'] .login-card,
+html[data-fx='lite'] .mb-account-pop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-fx='lite'] .login-screen {
+  --login-surface: rgba(252, 252, 254, 0.97);
+}
+html[data-fx='lite'][data-theme='dark'] .login-screen {
+  --login-surface: rgba(28, 28, 34, 0.96);
+}
+html[data-fx='lite'] .mb-account-pop {
+  background: rgba(30, 30, 36, 0.97);
+}
+html[data-fx='lite'][data-theme='light'] .mb-account-pop {
+  background: rgba(250, 250, 253, 0.97);
+}
+
+/* 4. 编辑态抖动 → 停。禁用态还要看得见「可以拖」，所以描边在 `.widgets.editing`
+      上留着，只收动画 */
+html[data-fx='lite'] .widgets.editing .widget {
+  animation: none;
+}

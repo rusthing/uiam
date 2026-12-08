@@ -10,7 +10,10 @@
  *    是两种不同的动效。
  * 3. **不支持的浏览器整页过渡兜底**。View Transition 不可用或用户要求减少动效时，
  *    走 `html.theme-fading` 的 CSS 过渡，功能不受影响。
+ * 4. **流畅模式直接切**。见 lib/effects.ts：整页快照 + 圆扩散按整屏面积付账，
+ *    在特效开关关闭时跳过，连 CSS 过渡也不走。
  */
+import { currentEffects } from './effects'
 
 export type Theme = 'light' | 'dark'
 
@@ -83,6 +86,14 @@ export function toggleTheme(originEl?: HTMLElement | null) {
   // 连点两下时第二次读到的 `applied` 可能还没更新，会切回同一个主题（看起来没反应）
   const next: Theme = target === 'dark' ? 'light' : 'dark'
   target = next
+
+  // 流畅模式：View Transition 会先给整页拍一张快照，再在 480ms 里用 clip-path
+  // 圆扩散揭开新的一层——按整屏面积付账，正是这个开关要收掉的东西。
+  // 连 CSS 过渡也不走：整页同时改 background/color/box-shadow，一帧都省不下。
+  if (currentEffects() === 'lite') {
+    commit(next)
+    return
+  }
 
   // 先取到函数引用再判断：`typeof x === 'function'` 存进变量后 TS 不会在调用点
   // 继续收窄，直接调 `document.startViewTransition(...)` 会报「可能为 undefined」

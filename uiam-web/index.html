@@ -20,6 +20,16 @@
           document.documentElement.dataset.theme = 'light'
         }
       })()
+      // 流畅模式同理：档位写在 <html data-fx>，晚一帧就会先演一遍入场动画。
+      // 模块脚本执行前先落地，lib/effects.ts 的 initEffects() 只负责对齐模块状态。
+      ;(function () {
+        try {
+          document.documentElement.dataset.fx =
+            localStorage.getItem('uiam-effects') === 'lite' ? 'lite' : 'full'
+        } catch (e) {
+          document.documentElement.dataset.fx = 'full'
+        }
+      })()
     </script>
   </head>
   <body>

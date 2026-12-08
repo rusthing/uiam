@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { App } from './App'
 import { initTheme } from './lib/theme'
+import { initEffects } from './lib/effects'
 import { attachStorageSync, initPreferences } from './lib/preferences'
 import { initWidgetCatalog } from './lib/widgetCatalog'
 import { initSite } from './lib/site'
@@ -16,6 +17,9 @@ import { loadDirectory } from './apps/directory'
 // 主题的初值已经由 index.html 里的内联脚本写进 <html data-theme>，
 // 这里只是把模块内状态对齐过去，避免首次切换时判断错方向。
 initTheme()
+// 流畅模式同理：档位写成 <html data-fx>，必须在任何元素挂载前落地，
+// 否则首次打开会先演一遍入场动画再跳成无动画
+initEffects()
 // 站点标题/图标先按本地或构建默认值落地，远端偏好 hydrate 后会通过订阅再覆盖一次。
 initSite()
 // 统一登录态存在时，把 userId 回填给 uiam 的 X-User-Id；没登录则保留原降级行为

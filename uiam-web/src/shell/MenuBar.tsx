@@ -4,10 +4,11 @@
  * 这里曾经是苹果 logo +「访达」+ 文件/编辑/显示/前往/窗口/帮助 的仿 macOS 菜单，
  * 其中五项点了没有任何反应；右侧还挂着 wifi / 电池 / 搜索三个装饰图标。这是统一
  * 身份认证平台的桌面，不是 Mac 桌面模拟器，就把「点了不做事」的东西全部拿掉：
- * 品牌区改成可配置的站点身份，右侧只留编辑桌面、外观切换和时钟。
+ * 品牌区改成可配置的站点身份，右侧只留编辑桌面、外观切换、流畅模式和时钟。
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { currentTheme, subscribeTheme, toggleTheme } from '../lib/theme'
+import { currentEffects, subscribeEffects, toggleEffects } from '../lib/effects'
 import {
   currentDesktopFullscreen,
   subscribeDesktopFullscreen,
@@ -80,6 +81,22 @@ const COLLAPSE = (
   >
     <path d="M4 4 11 11M11 11H5M11 11V5" />
     <path d="M20 20 13 13M13 13h6M13 13v6" />
+  </svg>
+)
+
+const BOLT = (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.7"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M13.2 3 6.2 13.1h4.4l-1 7.9 7.2-10.3h-4.5z" />
   </svg>
 )
 
@@ -223,6 +240,7 @@ export function MenuBar() {
     currentDesktopFullscreen,
     currentDesktopFullscreen,
   )
+  const fx = useSyncExternalStore(subscribeEffects, currentEffects, currentEffects)
   const toast = useToast()
   const site = useSiteConfig()
   const themeRef = useRef<HTMLButtonElement>(null)
@@ -279,6 +297,30 @@ export function MenuBar() {
           aria-pressed={full}
         >
           {full ? COLLAPSE : EXPAND}
+        </button>
+        {/* 流畅模式：只关「按帧 / 按大面积付账」的那几处（连线滚动、窗口几何过渡、
+            运行时模糊、编辑态抖动、整页主题扩散），清单见 index.css 末尾。
+            按钮是开关不是菜单——用户卡的时候没耐心点开下拉再选一项。
+            文案走 toast：关掉的那一刻画面本来就不会动，没有反馈会以为点了个寂寞。 */}
+        <button
+          className={cx('mb-status', fx === 'lite' && 'on')}
+          onClick={() => {
+            const next = toggleEffects()
+            if (next === 'lite') {
+              toast.info('已切到流畅模式：连线滚动、窗口几何动画与运行时模糊已关闭')
+            } else {
+              toast.info('已恢复动效与模糊')
+            }
+          }}
+          title={
+            fx === 'lite'
+              ? '恢复动效与模糊'
+              : '关闭动效与模糊（连线滚动、窗口缩放过渡、毛玻璃）'
+          }
+          aria-label={fx === 'lite' ? '恢复动效与模糊' : '关闭动效与模糊'}
+          aria-pressed={fx === 'lite'}
+        >
+          {BOLT}
         </button>
         <AccountMenu />
         <div className="mb-clock">{now}</div>
