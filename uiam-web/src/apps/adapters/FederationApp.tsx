@@ -42,6 +42,7 @@ const REMOTE_LOADERS: Record<string, () => Promise<{ default: ComponentType<any>
   syn: () => import('syn-web/syn-app'),
   msg: () => import('msg-web/msg-app'),
   alarm: () => import('alarm-web/alarm-app'),
+  event: () => import('event-web/event-app'),
   dbz: () => import('dbz-web/dbz-app'),
   adm: () => import('adm-web/adm-app'),
   dtw: () => import('dtw-web/dtw-app'),
