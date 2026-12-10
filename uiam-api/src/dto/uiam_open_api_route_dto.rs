@@ -20,7 +20,7 @@ pub struct UiamOpenApiRouteDto {
     /// 调用方请求方法，如 POST
     /// @len 1..=10
     pub src_method: String,
-    /// 调用方请求路径前缀，以 / 开头
+    /// 调用方请求的精确路径，以 / 开头
     /// @len 1..=300
     pub src_uri: String,
     /// 上游主机，支持 host:port

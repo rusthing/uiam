@@ -34,7 +34,7 @@ comment on column uiam_open_api_route.name is '名称
 @len 1..=50';
 comment on column uiam_open_api_route.src_method is '调用方请求方法，如 POST
 @len 1..=10';
-comment on column uiam_open_api_route.src_uri is '调用方请求路径前缀，以 / 开头
+comment on column uiam_open_api_route.src_uri is '调用方请求的精确路径，以 / 开头
 @len 1..=300';
 comment on column uiam_open_api_route.dest_addr is '上游主机，支持 host:port
 @len 1..=100';

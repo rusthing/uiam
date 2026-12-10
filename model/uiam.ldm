@@ -3674,7 +3674,7 @@ Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 
 <a:Creator>张柏子</a:Creator>
 <a:ModificationDate>1796947200</a:ModificationDate>
 <a:Modifier>张柏子</a:Modifier>
-<a:Comment>调用方请求路径前缀，以 / 开头
+<a:Comment>调用方请求的精确路径，以 / 开头
 @len 1..=300</a:Comment>
 <a:DataType>VA300</a:DataType>
 <a:Length>300</a:Length>
