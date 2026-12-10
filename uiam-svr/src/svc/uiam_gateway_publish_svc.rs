@@ -1042,6 +1042,11 @@ where
         },
         nats_user,
         nats_password,
+        call_log_subject: "uiam.openapi.calllog".to_string(),
+        // `OpenApiConfig` 的 `Default` 把 bool 落成 false；直接 `..Default` 会让
+        // 每份发布出去的配置都带 `call-log-enabled = false`，调用日志全部静默丢弃。
+        // 实例级 `open_api_json` 里显式写 false 仍然优先（它才是渲染的底）。
+        call_log_enabled: true,
         ..Default::default()
     };
 

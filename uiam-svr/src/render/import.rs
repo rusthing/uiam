@@ -713,9 +713,29 @@ pub fn signature(app: &AppConfig) -> Result<BTreeMap<String, String>, RenderErro
         to_json(&app.upstream_error)?,
     );
     parts.insert("ops".to_string(), to_json(&app.ops)?);
-    parts.insert("open-api".to_string(), to_json(&app.open_api)?);
+    // `[open-api]` 里与 NATS 连接相关的字段是发布时按当前环境注入的，
+    // TOML 导入不保存它们（子表只覆盖 credentials / flow-rules）。不抹掉的话，
+    // 「导入一份系统自己刚发布的 TOML」会被判成往返不等价。
+    parts.insert(
+        "open-api".to_string(),
+        to_json(&mask_deployment_nats(&app.open_api))?,
+    );
 
     Ok(parts)
+}
+
+/// # 抹掉部署侧注入的 NATS 字段
+///
+/// `nats-url` / `nats-user` / `nats-password` / `call-log-*` 由 uiam 在发布时
+/// 按当前环境写入，导入 / 比对不关心它们的具体值，只关心是否可连通。
+fn mask_deployment_nats(config: &OpenApiConfig) -> OpenApiConfig {
+    let mut masked = config.clone();
+    masked.nats_url.clear();
+    masked.nats_user = None;
+    masked.nats_password = None;
+    masked.call_log_subject.clear();
+    masked.call_log_enabled = false;
+    masked
 }
 
 /// # 比对两份签名
