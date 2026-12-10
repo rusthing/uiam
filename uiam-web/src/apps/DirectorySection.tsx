@@ -1,9 +1,9 @@
 /**
  * 设置页的「应用目录」：说明当前生效的是哪份清单。
  *
- * 只读——应用定义在 adm「应用管理」，这里不做增删改。存在的意义是回答一个
- * 排查问题时的第一句话：「我改的图标怎么没变？」→ 大概率是目录没拉到、
- * 或者那台机器上没有读目录的权限，桌面正回落内置清单。
+ * 只读——应用定义在 adm「应用管理」，可见范围由角色页的「应用范围」决定，
+ * 这里不做增删改。存在的意义是回答排查问题时的第一句话：「我怎么看不到应用？」
+ * → 看这里能分清是没授权、目录没拉到，还是本地开发在用内置清单兜底。
  */
 import { APPS, clientTypeLabel, useRegistryVersion } from './meta'
 import { loadDirectory, useDirectory } from './directory'
@@ -31,14 +31,14 @@ export function DirectorySection() {
 
   const statusText =
     directory.status === 'ready'
-      ? `已从 adm 目录加载 ${directory.rows.length} 个应用`
+      ? `已从 adm 目录加载 ${directory.rows.length} 个授权应用`
       : directory.status === 'loading'
         ? '正在读取应用目录…'
         : directory.status === 'empty'
-          ? '应用目录为空，当前使用内置清单'
+          ? '当前账号没有被授权任何应用，桌面只保留个人快捷方式'
           : directory.status === 'error'
-            ? '应用目录读取失败，当前使用内置清单'
-            : '尚未读取应用目录，当前使用内置清单'
+            ? '应用目录读取失败，受管应用已撤下，仅保留个人快捷方式'
+            : '尚未读取应用目录，暂时使用内置清单'
 
   return (
     <>

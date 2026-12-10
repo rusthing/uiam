@@ -8,11 +8,13 @@
  * - `adm_app` 是唯一来源：叫什么、属于哪一端、点开去哪个地址、图标、排序、启停。
  *   运行期由 `directory.ts` 从 `GET /adm/app/directory` 拉下来，`applyDirectory`
  *   在这里合并。
- * - uiam 只保留**渲染器**：`code` → 怎么活（内置 React 组件 / 联邦远程模块 /
- *   站内 iframe / 新标签页）。这部分是代码，改不了也不能从后台配，所以留在这里。
- * - 拉不到目录（没登录、没权限、网络断、后台还没跑迁移）时回落 `BUILTIN_APPS`：
- *   桌面不能因为后台不可用就变空。`BUILTIN_APPS` 同时充当**外观参考表**——
- *   渐变配色、默认窗口尺寸、初始路由这些属于端上的呈现，不进数据库。
+ * - uiam 保留**渲染器**：`code` → 怎么活（内置 React 组件 / 联邦远程模块 /
+ *   站内 iframe / 新标签页）。内置面板靠 code 匹配编译期组件；新增联邦应用则读 adm
+ *   下发的 `remoteName` / `remoteModule` / `remoteEntry`，运行时注册，不用改前端发布。
+ * - `BUILTIN_APPS` 只在开发免登录模式（没目录可拉）下兜底；生产已登录时目录
+ *   为空就是「这个账号没有被授权任何应用」，不能拿内置清单把授权抹平。
+ *   它同时充当**外观参考表**——渐变配色、默认窗口尺寸、初始路由这些属于端上的
+ *   呈现，不进数据库。
  *
  * 外壳（Dock / 启动台 / 窗口）只依赖 `APPS` / `APP_MAP` 这两个同步表，不 import
  * 任何业务组件；`APP_MAP` 是原地重建的，订阅 `useRegistryVersion()` 拿新引用。
@@ -25,6 +27,13 @@
  */
 import { useSyncExternalStore } from 'react'
 import type { AppCaps, AppMode } from './runtime'
+
+/** 后台下发的模块联邦坐标；完整 id 为 `${name}/${module}` */
+export interface FederatedRemote {
+  name: string
+  module: string
+  entry: string
+}
 
 export interface AppMeta {
   /** 应用编码 = adm `adm_app.code`；内置应用沿用原来的 id */
@@ -47,6 +56,8 @@ export interface AppMeta {
   caps?: Partial<AppCaps>
   /** 图标图片地址（http(s) 或站点相对路径）；内置应用靠 `AppIcon` 的矢量图，不填 */
   icon?: string
+  /** 联邦远程坐标（来自 adm 目录）：三者同时有值时按 module federation 动态加载 */
+  remote?: FederatedRemote
   /**
    * 运行期给个人挂的快捷方式（偏好 `uiam-apps`），不是应用定义。
    * 只允许 `iframe` / `external` 两种模式。
@@ -310,6 +321,9 @@ export interface DirectoryRow {
   kind: number
   homeUrl?: string | null
   icon?: string | null
+  remoteName?: string | null
+  remoteModule?: string | null
+  remoteEntry?: string | null
   sortOrder: number
   remark?: string | null
 }
@@ -335,13 +349,21 @@ function fromRow(row: DirectoryRow): AppMeta {
   const url = row.kind === APP_KIND_EXTERNAL ? homeUrl : homeUrl || look?.url
   const lookMode = look?.mode
   const byUrl: AppMode = url ? (url.startsWith('/') ? 'iframe' : 'external') : 'pending'
+  // 后台下发的联邦三坐标（directory.ts 已保证要么全有、要么全无）。
+  // 有坐标就是联邦应用，不需要 code 命中内置渲染器；这是新增联邦应用不用改前端的关键。
+  const remote: FederatedRemote | undefined =
+    row.remoteName && row.remoteModule && row.remoteEntry
+      ? { name: row.remoteName, module: row.remoteModule, entry: row.remoteEntry }
+      : undefined
   // 外部应用不认渲染器：后台把 code 起成内置面板同名，也不该在窗口里画 React
   const mode: AppMode =
     row.kind === APP_KIND_EXTERNAL
       ? byUrl
-      : lookMode === 'federation' || lookMode === 'internal'
-        ? lookMode
-        : byUrl
+      : remote
+        ? 'federation'
+        : lookMode === 'federation' || lookMode === 'internal'
+          ? lookMode
+          : byUrl
   const [c1, c2] = look ? [look.c1, look.c2] : gradientOf(row.code)
   return {
     id: row.code,
@@ -350,15 +372,16 @@ function fromRow(row: DirectoryRow): AppMeta {
     desc: row.remark?.trim() || look?.desc || '',
     c1,
     c2,
-    w: look?.w ?? 1200,
-    h: look?.h ?? 760,
+    w: look?.w ?? (remote ? 1680 : 1200),
+    h: look?.h ?? (remote ? 920 : 760),
     mode,
-    // 内置面板（internal）没有地址，别把 undefined 塞进 url
+    // 联邦窗口按远程应用的默认尺寸开；内置面板没有地址，别把 undefined 塞进 url
     url: mode === 'internal' ? undefined : url,
     route: look?.route,
     caps: look?.caps,
     icon: row.icon?.trim() || look?.icon,
     clientType: row.clientType,
+    remote,
     managed: true,
   }
 }
@@ -374,12 +397,14 @@ export const APPS: AppMeta[] = []
 export const APP_MAP: Record<string, AppMeta> = {}
 
 let directoryRows: DirectoryRow[] = []
+/** 目录是否真正到过：`true` 时即使 0 行也按「授权为空」处理，不再回落内置清单。 */
+let directoryLoaded = false
 let customApps: AppMeta[] = []
 let version = 0
 const listeners = new Set<() => void>()
 
 function rebuild(): void {
-  const base: AppMeta[] = directoryRows.length
+  const base: AppMeta[] = directoryLoaded
     ? directoryRows.map(fromRow)
     : BUILTIN_APPS.slice()
   const taken = new Set(base.map((app) => app.id))
@@ -393,9 +418,17 @@ function rebuild(): void {
   listeners.forEach((fn) => fn())
 }
 
-/** 应用目录到位（空数组 = 没拉到，回落内置清单） */
+/** 授权目录到位：空数组是「授权为空」，不再回落内置清单 */
 export function applyDirectory(rows: DirectoryRow[]): void {
   directoryRows = rows
+  directoryLoaded = true
+  rebuild()
+}
+
+/** 开发免登录等场景：目录没到过，继续用内置清单当兜底 */
+export function clearDirectory(): void {
+  directoryRows = []
+  directoryLoaded = false
   rebuild()
 }
 

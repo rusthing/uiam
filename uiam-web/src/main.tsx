@@ -29,8 +29,8 @@ attachStorageSync()
 void initPreferences()
 // widget 定义与生效布局（用户 > 角色 > 默认）：失败时前端保留内置兜底
 void initWidgetCatalog()
-// 应用目录（adm 定义）：拿到后重建注册表，Dock / 启动台 / 窗口标题自动跟上。
-// 失败（未登录、无权限、后台不可用）只记状态、回落内置清单，不抛也不阻塞渲染。
+// 应用目录（adm 定义 + 角色应用范围授权）：拿到后重建注册表，Dock / 启动台 /
+// 窗口标题自动跟上。已登录时失败只记状态并撤下受管应用，不回落内置清单、不阻塞渲染。
 void loadDirectory()
 
 const container = document.getElementById('root')

@@ -17,7 +17,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { APP_MAP, DEFAULT_PINNED } from '../apps/meta'
+import { APP_MAP, DEFAULT_PINNED, useRegistryVersion } from '../apps/meta'
 import { recordAppOpen } from '../lib/app-usage'
 import { clearNav, resetNav } from './navigation'
 import { cancelOcclusion, recomputeOcclusion } from './occlusion'
@@ -280,6 +280,24 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   winsRef.current = wins
   /** 「回到桌面」收起时那一刻还可见的窗口；只还原这批，用户自己最小化的不动 */
   const deskHidden = useRef<string[]>([])
+
+  // 授权目录变化后，Dock 固定项和已开窗口里不属于新清单的应用要跟着撤下，
+  // 否则取消授权后图标还留在屏幕上，点开又是同一份应用。
+  const registryVersion = useRegistryVersion()
+  useEffect(() => {
+    const allowed = (id: string) => Boolean(APP_MAP[id])
+    setPinned((prev) => {
+      const next = prev.filter(allowed)
+      if (next.length === prev.length) return prev
+      try {
+        localStorage.setItem(PIN_KEY, JSON.stringify(next))
+      } catch {
+        // 隐私模式：只在本次会话里撤下，不影响桌面可用性
+      }
+      return next
+    })
+    setWins((prev) => prev.filter((win) => allowed(win.id)))
+  }, [registryVersion])
 
   /**
    * 退场定时器：窗口在演关窗 / 最小化的动画时才转，到点才真正卸载或藏起来。

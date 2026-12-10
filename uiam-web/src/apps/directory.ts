@@ -7,11 +7,11 @@
  * 不是某个页面的数据。所以拉取放在启动阶段（`main.tsx` 的副作用导入 + `loadDirectory`），
  * 结果通过 `applyDirectory` 进 `meta.ts`，壳层照旧同步查表。
  *
- * ## 三种失败都不该让桌面变空
+ * ## 失败不再把授权抹平
  *
- * 没登录（401）、没权限（403 / authz 打开后目录被拦）、网关或后台不可用（网络错误）、
- * 目录表还没跑迁移（空数组）——一律回落 `BUILTIN_APPS`。`status` 只用于在设置页和
- * 启动台给出「为什么用的是内置清单」，不阻塞任何操作。
+ * 已登录时目录为空、403、网络错都按「这次没有授权应用」处理：受管应用从桌面撤下，
+ * 个人快捷方式仍可用；401 走统一会话失效回登录页。只有开发免登录（没有 adm 会话）
+ * 才回落 `BUILTIN_APPS`，避免本地开发时桌面空白。`status` 用于在设置页解释原因。
  *
  * ## 归一化
  *
@@ -21,7 +21,8 @@
  */
 import { useSyncExternalStore } from 'react'
 import { ADM_API_BASE } from '../lib/api'
-import { applyDirectory, type DirectoryRow } from './meta'
+import { AUTH_REQUIRED, authHeaders, handleUnauthorized } from '../lib/auth-core'
+import { applyDirectory, clearDirectory, type DirectoryRow } from './meta'
 
 export type DirectoryStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error'
 
@@ -36,6 +37,8 @@ export interface DirectoryState {
 }
 
 const CODE_RE = /^[a-z0-9][a-z0-9-]{0,49}$/i
+/** 联邦 remote 名 / 导出模块名：与 code 同一套字符约束，避免出现 `/` 拼进模块 id */
+const MODULE_RE = /^[a-z0-9][a-z0-9-]{0,99}$/i
 
 let state: DirectoryState = { status: 'idle', rows: [], loadedMs: 0 }
 const listeners = new Set<() => void>()
@@ -77,6 +80,17 @@ function normalize(raw: unknown): DirectoryRow[] {
         : 1
     const kind =
       typeof o.kind === 'number' && o.kind >= 1 && o.kind <= 9 ? Math.round(o.kind) : 1
+    // 联邦三坐标必须同时合法才生效；只填一两个等同于没配，按 homeUrl 打开。
+    // 后台已经做了三列的整组校验，这里再守一次：目录是可信边界之外的输入。
+    const remoteName = typeof o.remoteName === 'string' && MODULE_RE.test(o.remoteName.trim())
+      ? o.remoteName.trim()
+      : ''
+    const remoteModule = typeof o.remoteModule === 'string' && MODULE_RE.test(o.remoteModule.trim())
+      ? o.remoteModule.trim()
+      : ''
+    const remoteEntry = safeUrl(o.remoteEntry)
+    const complete = Boolean(remoteName && remoteModule && remoteEntry)
+
     seen.add(code)
     rows.push({
       code,
@@ -85,6 +99,9 @@ function normalize(raw: unknown): DirectoryRow[] {
       kind,
       homeUrl: safeUrl(o.homeUrl) || null,
       icon: safeUrl(o.icon) || null,
+      remoteName: complete ? remoteName : null,
+      remoteModule: complete ? remoteModule : null,
+      remoteEntry: complete ? remoteEntry : null,
       sortOrder: typeof o.sortOrder === 'number' && Number.isFinite(o.sortOrder) ? o.sortOrder : 0,
       remark: typeof o.remark === 'string' ? o.remark.trim().slice(0, 50) : null,
     })
@@ -99,17 +116,22 @@ interface RoLike {
   extra?: unknown
 }
 
+/** adm 侧应用范围变更后触发（联邦内与 adm-web 共享 window） */
+export const DIRECTORY_CHANGED_EVENT = 'adm:app-directory-changed'
+
 /** 拉一次应用目录。失败只改状态，不抛：调用方（启动流程）不该被它打断。 */
 export async function loadDirectory(): Promise<void> {
   setState({ ...state, status: 'loading', error: undefined })
   try {
     const res = await fetch(`${ADM_API_BASE}/adm/app/directory`, {
       method: 'GET',
-      // 统一登录是 adm 下发的 HttpOnly Cookie，不设凭据就只是一次匿名请求
+      // 统一登录是 adm 下发的 HttpOnly Cookie，不设凭据就只是一次匿名请求；
+      // 开发免登录时 authHeaders() 补 X-User-Id: 0，与其余接口保持同一身份口径。
       credentials: 'include',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...authHeaders() },
     })
     if (!res.ok) {
+      if (res.status === 401) handleUnauthorized()
       throw new Error(
         res.status === 401 || res.status === 403
           ? `没有读取应用目录的权限（HTTP ${res.status}）`
@@ -122,8 +144,7 @@ export async function loadDirectory(): Promise<void> {
     }
     const rows = normalize(payload?.extra)
     if (rows.length === 0) {
-      // 空目录 ≠ 「桌面应该空着」：更可能是迁移没跑或全被停用了。
-      // 保留内置清单，并在设置页说明，比给用户一个空桌面安全。
+      // 已登录时空目录就是「这个账号没有被授权应用」；不能拿内置清单顶上。
       applyDirectory([])
       setState({ status: 'empty', rows: [], loadedMs: Date.now() })
       return
@@ -131,7 +152,9 @@ export async function loadDirectory(): Promise<void> {
     applyDirectory(rows)
     setState({ status: 'ready', rows, loadedMs: Date.now() })
   } catch (e) {
-    applyDirectory([])
+    // 只有本地免登录才允许内置兜底；生产里 failure 不能变成「看起来正常」。
+    if (!AUTH_REQUIRED) clearDirectory()
+    else applyDirectory([])
     setState({
       status: 'error',
       rows: [],
@@ -139,6 +162,10 @@ export async function loadDirectory(): Promise<void> {
       loadedMs: state.loadedMs,
     })
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(DIRECTORY_CHANGED_EVENT, () => void loadDirectory())
 }
 
 function subscribe(listener: () => void): () => void {

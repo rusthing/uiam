@@ -76,9 +76,9 @@ npm run typecheck
 
 桌面上的「有哪些应用」不在前端代码里，而在 adm 的 `adm_app` 表。启动时拉一次
 `GET /adm/app/directory`（只返回启用行，按 `sort_order` 升序、`id` 兜底），拿到
-`code` / `name` / `clientType` / `homeUrl` / `icon` 后原地重建注册表——Dock、启动台、
-快捷应用、搜索全部跟着变，改个名字不用重新发版。**`code` 是跨服务契约**：内置面板
-靠它匹配本地渲染器，所以移动端 App 和 web 端看到的是同一份编码。
+`code` / `name` / `clientType` / `homeUrl` / `icon` / 联邦三列后原地重建注册表——
+Dock、启动台、快捷应用、搜索全部跟着变，改个名字不用重新发版。**`code` 是跨服务契约**：
+内置面板靠它匹配本地渲染器，所以移动端 App 和 web 端看到的是同一份编码。
 
 一个应用怎么打开，按优先级看（`apps/meta.ts` 的 `fromRow`）：
 
@@ -87,12 +87,16 @@ npm run typecheck
    它没有 adm 菜单树，但登录和 adm-web 一样走 adm 单点：同源 iframe 自动带上
    `adm_auth_token` Cookie，`/adm-svr` 也认这个 Cookie，打开不用再登一次。
    `home_url` 带 `?appSource=uiam` 时，admin-web 会把自己当外壳内的页面，隐藏退出入口。
-1. **渲染器**：`code` 命中编译期注册的内置应用或联邦远程 → 在窗口里跑
-   （`internal` / `federation`）。这类应用即使填了 `homeUrl`，也只当「在新页面打开」
-   的出口，窗口内容仍由渲染器决定。
-2. **入口地址**：没有渲染器但有 `homeUrl` → `/` 开头走窗口内 `iframe`，
+1. **联邦应用**：adm 里 `remoteName` / `remoteModule` / `remoteEntry` 三列都填了 → 在
+   窗口里按 Module Federation 加载，React 单例、主题、路由回报与内置面板一致。新建的
+   联邦应用**不用改 uiam 代码、不用重新发版**：运行时注册 remote 即可。存量 10 个联邦
+   应用仍优先走编译期静态表（`apps/adapters/FederationApp.tsx` 的 `REMOTE_LOADERS`），
+   行为不变；只有静态表里没有的新 `code` 才走动态注册。这类应用即使填了 `homeUrl`，
+   也只当「在新页面打开」的出口。
+2. **内置渲染器**：`code` 命中编译期注册的内置应用 → 在窗口里跑（`internal`）。
+3. **入口地址**：没有渲染器但有 `homeUrl` → `/` 开头走窗口内 `iframe`，
    `http(s)` 开头走新标签页（`external`）。
-3. **pending**：两者都没有 → 启动台照样显示（名字首字当图标），点开说明「还没有
+4. **pending**：两者都没有 → 启动台照样显示（名字首字当图标），点开说明「还没有
    可打开的方式，请在 adm 里补入口地址」。**不做静默隐藏**——后台登记了、桌面上却
    没有，是最难查的那种沉默。
 
@@ -100,6 +104,23 @@ npm run typecheck
 （未登录 401/403、网关没配、空表）时**回落内置应用清单**，并在启动台顶部挂一条
 说明条写明用的是兜底清单——不给空白桌面，也不假装一切正常。设置页的「应用目录」
 区块显示当前生效的是哪份清单、失败原因，以及「重载应用目录」按钮。
+
+### 新增一个联邦应用
+
+1. 子应用按模块联邦协议构建：`federation.name` 是 remote 名，`exposes` 里导出一个
+   页面级组件（如 `'./xxx-app': './src/federation/XxxFederatedApp.tsx'`），组件接
+   `theme` / `initialPath` / `onRoute` / `navRef` 四个 props（照抄 msg-web 的
+   `MsgFederatedApp`），`remoteEntry.js` 部署到 static 并确认网关前缀。
+2. adm「应用管理」新增应用，`code` 用子应用编码，`clientType = 1 Web`，
+   `kind = 1 独立应用`，填好名称、图标、入口地址；再填联邦三列：
+   - 远程模块名 = 子应用 `federation.name`（如 `xxx-web`）
+   - 导出模块 = exposes 的键去掉 `./`（如 `xxx-app`）
+   - 联邦入口 = `remoteEntry.js` 地址（如 `/xxx-web/remoteEntry.js`）
+3. 三列要么全填、要么全空（表单与前端都会校验）。全填后 uiam 启动拉到目录即可
+   在窗口里打开，不用发版；留空则按 `homeUrl` 开 iframe / 新标签页。
+
+> 注意：`code` 若与 `REMOTE_LOADERS` 里已有的 10 个相同，静态表优先，后台联邦三列
+> 不会生效。要换成动态加载得先从静态表移除该 code，并重新构建 uiam-web。
 
 设置页的「个人快捷方式」是另一回事：那是**你自己的**桌面入口（存 `uiam-apps`
 偏好、跟着偏好一起同步），不是应用定义，别人看不见。要所有人都看得见，去 adm

@@ -19,6 +19,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from 'react'
+import { createInstance, getInstance, type ModuleFederation } from '@module-federation/runtime'
 import { currentTheme, subscribeTheme, type Theme } from '../../lib/theme'
 import { onWindowNav, recordRoute } from '../../shell/navigation'
 import { useShellActions, useShellRoutes } from '../../shell/state'
@@ -49,6 +50,45 @@ const REMOTE_LOADERS: Record<string, () => Promise<{ default: ComponentType<any>
   oss: () => import('oss-web/oss-app'),
   dcc: () => import('dcc-web/dcc-app'),
   ieh: () => import('ieh-web/ieh-app'),
+}
+
+/**
+ * 宿主联邦实例。
+ *
+ * vite 插件在构建期已用 `name: 'uiam-web'` 建好实例并注册了全部静态 remote 与
+ * React 单例；这里只复用它，绝不 `init()` 一个同名新实例去覆盖 shareScope——
+ * 那样每个动态 remote 都会拿到自己的 React 副本，hooks 立刻炸。
+ * 极少数情况下（测试环境、插件初始化前）拿不到实例才兜底建一个独立实例：它没有
+ * 宿主的 React share scope，子应用会用自己的 React 副本，仅用于不让页面白屏。
+ */
+function hostFederation(): ModuleFederation {
+  return (
+    getInstance((instance) => instance.options?.name === 'uiam-web') ??
+    createInstance({ name: 'uiam-web-fallback', remotes: [], shared: {} })
+  )
+}
+
+/**
+ * 按 adm 下发的坐标动态加载一个远程应用。
+ *
+ * `registerRemotes` 是幂等的（同名同 entry 不重复注册），但 force=true 让后台改了
+ * remoteEntry 地址后能立刻生效，不必刷新整页。
+ */
+async function loadFederated(
+  remote: { name: string; module: string; entry: string },
+): Promise<{ default: ComponentType<any> }> {
+  const host = hostFederation()
+  host.registerRemotes(
+    [{ name: remote.name, entry: remote.entry, type: 'module', shareScope: 'default' }],
+    { force: true },
+  )
+  const loaded = await host.loadRemote(`${remote.name}/${remote.module}`)
+  if (!loaded) {
+    throw new Error(`远程模块 ${remote.name}/${remote.module} 返回空`)
+  }
+  // 子应用暴露的是 React 组件；兼容 ESM 默认导出与 CJS 的 module.exports
+  const mod = loaded as { default?: ComponentType<any> } | ComponentType<any>
+  return { default: (mod as { default?: ComponentType<any> }).default ?? (mod as ComponentType<any>) }
 }
 
 interface BoundaryState {
@@ -155,10 +195,21 @@ export function FederationApp({ app }: { app: AppMeta }) {
   // import() 远程入口，而不是复用缓存了失败结果的旧 lazy 对象。
   const [retry, setRetry] = useState(0)
   const handleRetry = useCallback(() => setRetry((n) => n + 1), [])
+  // 依赖用坐标字符串而不是 remote 对象：目录重建时 fromRow 每次都造新对象，按对象
+  // 依赖会让已开窗口无谓重挂、丢掉表单草稿。值没变就不重建 lazy。
+  const remoteKey = app.remote
+    ? `${app.remote.name}/${app.remote.module}@${app.remote.entry}`
+    : ''
   const RemoteApp = useMemo(() => {
-    const loader = REMOTE_LOADERS[app.id]
+    // 存量 10 个内置联邦应用继续走编译期静态 loader（零回归）；只有静态表里没有的
+    // 新应用才用 adm 下发的坐标动态注册。这样静态表可以被逐步清掉而不影响现有桌面。
+    const staticLoader = REMOTE_LOADERS[app.id]
+    const remote = app.remote
+    const loader = staticLoader ?? (remote ? () => loadFederated(remote) : undefined)
     return loader ? lazy(loader) : null
-  }, [app.id, retry])
+    // remoteKey 覆盖了 app.remote 的全部内容；app.remote 故意不进依赖（见上）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app.id, remoteKey, retry])
 
   if (!RemoteApp) {
     return (
