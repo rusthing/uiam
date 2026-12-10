@@ -22,6 +22,21 @@ const CALL_LOG_SUBJECT: &str = "uiam.openapi.calllog";
 /// 队列组：同一集群内的 uiam 副本分摊消息。
 const CALL_LOG_QUEUE: &str = "uiam-open-api-call-log";
 
+/// gatex 上报调用日志所需的 NATS 连接参数。
+///
+/// 生产 NATS 开了鉴权，而 gatex 的配置由 uiam 渲染，所以把这里的
+/// `[nats]`（地址、用户、密码）原样带给 gatex；gatex 不反向查询 uiam。
+static GATEX_NATS: std::sync::RwLock<(String, Option<String>, Option<String>)> =
+    std::sync::RwLock::new((String::new(), None, None));
+
+/// 供渲染层读取的 gatex NATS 参数；未配置时地址为空，由 gatex 用自己的默认值。
+pub fn gatex_nats_params() -> (String, Option<String>, Option<String>) {
+    GATEX_NATS
+        .read()
+        .map(|guard| guard.clone())
+        .unwrap_or_default()
+}
+
 static SUBSCRIBE_HANDLE: Mutex<Option<std::sync::Arc<JoinHandle<()>>>> = Mutex::new(None);
 
 /// # 初始化 NATS 并订阅调用日志
@@ -40,6 +55,13 @@ pub async fn setup(
     let Some(config) = nats else {
         return Ok(());
     };
+    if let Ok(mut guard) = GATEX_NATS.write() {
+        *guard = (
+            config.servers.first().cloned().unwrap_or_default(),
+            config.user.clone(),
+            config.password.clone(),
+        );
+    }
     let should_subscribe = changed
         .as_ref()
         .map(|keys| keys.keys().any(|key| key.starts_with(NATS_CONFIG_KEY)))

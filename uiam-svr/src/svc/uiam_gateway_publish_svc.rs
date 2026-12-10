@@ -1011,6 +1011,7 @@ where
         .all(db)
         .await
         .map_err(db_err)?;
+    let (nats_url, nats_user, nats_password) = crate::nats_call_log::gatex_nats_params();
     let open_api = gatex_svr::config::OpenApiConfig {
         credentials: credentials
             .into_iter()
@@ -1033,6 +1034,14 @@ where
                 enabled: item.enabled,
             })
             .collect(),
+        // 生产 NATS 开了鉴权；gatex 的调用日志连接参数随配置一起下发。
+        nats_url: if nats_url.trim().is_empty() {
+            "nats://nats:4222".to_string()
+        } else {
+            nats_url
+        },
+        nats_user,
+        nats_password,
         ..Default::default()
     };
 
