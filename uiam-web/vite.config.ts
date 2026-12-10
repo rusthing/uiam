@@ -31,6 +31,8 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       federation({
         name: 'uiam-web',
+        // 与其余子应用一致：入口文件名固定，部署脚本与网关静态路径都按 remoteEntry.js 校验
+        filename: 'remoteEntry.js',
         remotes: {
           'syn-web': {
             type: 'module',
