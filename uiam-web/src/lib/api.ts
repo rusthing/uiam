@@ -46,6 +46,7 @@ import type {
   OpenApiRoutePayload,
   OpenApiRule,
   OpenApiRulePayload,
+  OrgOption,
   PublishResult,
   Release,
   RenderPreview,
@@ -303,6 +304,21 @@ export const api = {
   openApi: {
     debug: (payload: OpenApiDebugPayload) =>
       request<OpenApiDebugResult>('POST', '/uiam/open-api-debug/run', payload),
+  },
+  /** 开放 API 授权按 orgId 关联 adm 组织；读取失败时由调用方降级显示 authCode */
+  org: {
+    list: async (): Promise<OrgOption[]> => {
+      const res = await fetch(`${ADM_API_BASE}/adm/org/list`, {
+        credentials: 'include',
+        headers: { Accept: 'application/json', 'X-User-Id': getOperatorId() },
+      })
+      if (!res.ok) throw new ApiError(`读取组织列表失败（HTTP ${res.status}）`, res.status)
+      const payload = (await res.json()) as Ro<OrgOption[]>
+      if (payload.result !== 1) {
+        throw new ApiError(payload.msg || '读取组织列表失败', 200)
+      }
+      return Array.isArray(payload.extra) ? payload.extra : []
+    },
   },
   release: {
     /** 历史版本：按版本号倒序（服务端不保证顺序，前端自己排） */

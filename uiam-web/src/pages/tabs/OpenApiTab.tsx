@@ -22,12 +22,14 @@ import type {
   OpenApiRoutePayload,
   OpenApiRule,
   OpenApiRulePayload,
+  OrgOption,
   Route,
 } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import {
   IconArrowDown,
   IconArrowUp,
+  IconCopy,
   IconEdit,
   IconPlus,
   IconRefresh,
@@ -49,9 +51,10 @@ function scopeLabel(scope: string): string {
   return scope
 }
 
-function formatMs(ms: number): string {
-  if (!ms) return '—'
-  const d = new Date(ms)
+function formatMs(ms: number | string): string {
+  const value = typeof ms === 'number' ? ms : Number(ms)
+  if (!Number.isFinite(value) || value <= 0) return '—'
+  const d = new Date(value)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
@@ -123,6 +126,15 @@ function asRoutePayload(row: OpenApiRoute): OpenApiRoutePayload {
   }
 }
 
+/** 授权下拉与日志统一用「组织名(authCode)」；组织尚未加载/已删除时退回 authCode */
+function credentialLabel(
+  credential: Pick<OpenApiCredential, 'code' | 'orgId'>,
+  orgMap: Map<string, OrgOption>,
+): string {
+  const org = credential.orgId ? orgMap.get(credential.orgId) : undefined
+  return org?.name ? `${org.name}(${credential.code})` : credential.code
+}
+
 export function OpenApiTab({
   gatewayId,
   gatewayCode,
@@ -145,6 +157,22 @@ export function OpenApiTab({
   onChanged: () => void
 }) {
   const [tab, setTab] = useState<SubTab>('routes')
+  const [orgs, setOrgs] = useState<OrgOption[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    void api.org.list()
+      .then((rows) => { if (!cancelled) setOrgs(rows) })
+      .catch(() => { /* 组织名是增强信息，失败时各处退回 authCode，不打扰主流程 */ })
+    return () => { cancelled = true }
+  }, [])
+
+  const orgMap = useMemo(() => new Map(orgs.map((org) => [org.id, org])), [orgs])
+  const credentialByCode = useMemo(
+    () => new Map(credentials.map((credential) => [credential.code, credential])),
+    [credentials],
+  )
+
   return (
     <div className="cfg-tables openapi-tab">
       <section className="panel overflow-hidden">
@@ -193,12 +221,19 @@ export function OpenApiTab({
             onChanged={onChanged}
           />
         ) : tab === 'logs' ? (
-          <LogsPanel gatewayCode={gatewayCode} credentials={credentials} />
+          <LogsPanel
+            gatewayCode={gatewayCode}
+            credentials={credentials}
+            orgMap={orgMap}
+            credentialByCode={credentialByCode}
+          />
         ) : (
           <DebugPanel
             gatewayId={gatewayId}
+            gatewayCode={gatewayCode}
             credentials={credentials}
             apiRoutes={apiRoutes}
+            orgMap={orgMap}
           />
         )}
       </section>
@@ -945,9 +980,13 @@ const PAGE_SIZE = 50
 function LogsPanel({
   gatewayCode,
   credentials,
+  orgMap,
+  credentialByCode,
 }: {
   gatewayCode: string
   credentials: OpenApiCredential[]
+  orgMap: Map<string, OrgOption>
+  credentialByCode: Map<string, OpenApiCredential>
 }) {
   const toast = useToast()
   const [data, setData] = useState<OpenApiCallLogPage | undefined>(undefined)
@@ -993,11 +1032,15 @@ function LogsPanel({
   return (
     <div className="p-4">
       <div className="mb-3 flex flex-wrap items-end gap-2">
-        <Field label="authCode" className="w-[150px]">
-          <input className="input mono" list="openapi-log-auth-codes" value={authCode} onChange={(e) => setAuthCode(e.target.value)} placeholder="全部" />
-          <datalist id="openapi-log-auth-codes">
-            {credentials.map((c) => <option key={c.id} value={c.code} />)}
-          </datalist>
+        <Field label="组织" className="w-[240px]">
+          <select className="input" value={authCode} onChange={(e) => setAuthCode(e.target.value)}>
+            <option value="">全部组织</option>
+            {[...credentials]
+              .sort((a, b) => credentialLabel(a, orgMap).localeCompare(credentialLabel(b, orgMap), 'zh-CN'))
+              .map((c) => (
+                <option key={c.id} value={c.code}>{credentialLabel(c, orgMap)}{c.enabled ? '' : '（停用）'}</option>
+              ))}
+          </select>
         </Field>
         <Field label="方法" className="w-[110px]">
           <select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
@@ -1043,11 +1086,11 @@ function LogsPanel({
           <table className="tbl">
             <thead>
               <tr>
-                <th className="w-[150px]">时间</th>
+                <th className="w-[158px]">时间</th>
+                <th className="w-[220px]">组织</th>
                 <th className="w-[70px]">结果</th>
                 <th className="w-[70px]">方法</th>
                 <th>请求路径</th>
-                <th className="w-[120px]">authCode</th>
                 <th>上游路径</th>
                 <th className="w-[60px]">返回码</th>
                 <th className="w-[60px]">HTTP</th>
@@ -1058,11 +1101,17 @@ function LogsPanel({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td className="mono text-[11px] text-ink-soft">{formatMs(row.createMs)}</td>
+                  <td className="mono whitespace-nowrap text-[11px] text-ink-soft">{formatMs(row.createMs)}</td>
+                  <td className="max-w-[220px]">
+                    <div className="truncate text-[11.5px] text-ink-soft" title={row.authCode ?? ''}>
+                      {row.authCode
+                        ? credentialLabel(credentialByCode.get(row.authCode) ?? { code: row.authCode }, orgMap)
+                        : '—'}
+                    </div>
+                  </td>
                   <td><Badge tone={row.success ? 'ok' : 'danger'}>{row.success ? '成功' : '失败'}</Badge></td>
                   <td className="mono text-[11.5px]">{row.method}</td>
                   <td className="mono max-w-[240px] truncate text-[11.5px] text-ink-soft" title={row.srcUri}>{row.srcUri}</td>
-                  <td className="mono text-[11px] text-ink-soft">{row.authCode || '—'}</td>
                   <td className="mono max-w-[220px] truncate text-[11px] text-ink-mute" title={row.destUri ?? ''}>{row.destUri || '—'}</td>
                   <td className="mono text-[11.5px]">{row.result}</td>
                   <td className="mono text-[11.5px]">{row.httpStatus ?? '—'}</td>
@@ -1088,12 +1137,16 @@ function LogsPanel({
 
 function DebugPanel({
   gatewayId,
+  gatewayCode,
   credentials,
   apiRoutes,
+  orgMap,
 }: {
   gatewayId: string
+  gatewayCode: string
   credentials: OpenApiCredential[]
   apiRoutes: OpenApiRoute[]
+  orgMap: Map<string, OrgOption>
 }) {
   const toast = useToast()
   const [credentialId, setCredentialId] = useState('')
@@ -1148,73 +1201,164 @@ function DebugPanel({
     }
   }
 
-  return (
-    <div className="p-4">
-      <div className="mb-3 flex flex-wrap items-end gap-2">
-        <Field label="API 路由" className="w-[260px]" hint="选中后自动填方法与路径">
-          <select className="input" onChange={(e) => prefill(e.target.value)} defaultValue="">
-            <option value="">手动填写</option>
-            {apiRoutes.map((r) => (
-              <option key={r.id} value={r.id}>{`${r.name} · ${r.srcMethod} ${r.srcUri}`}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="授权" className="w-[170px]">
-          <select className="input" value={credentialId} onChange={(e) => setCredentialId(e.target.value)}>
-            <option value="">请选择</option>
-            {credentials.map((c) => (
-              <option key={c.id} value={c.id}>{c.code}{c.enabled ? '' : '（停用）'}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="目标网关" className="w-[240px]" hint="gatex 的入口地址">
-          <input className="input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-        </Field>
-        <Field label="方法" className="w-[100px]">
-          <select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
-            {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </Field>
-        <Field label="路径" className="min-w-[220px] flex-1">
-          <input className="input mono" value={path} onChange={(e) => setPath(e.target.value)} />
-        </Field>
-        <Field label="参数位置" className="w-[120px]">
-          <select className="input" value={isBody ? 'body' : 'query'} onChange={(e) => setIsBody(e.target.value === 'body')}>
-            <option value="body">body</option>
-            <option value="query">query</option>
-          </select>
-        </Field>
-      </div>
-      <Field label="业务参数（JSON）">
-        <textarea className="textarea mono" rows={5} value={bizParam} onChange={(e) => setBizParam(e.target.value)} />
-      </Field>
-      <div className="mt-2 flex items-center gap-2">
-        <button className="btn btn-primary btn-sm" onClick={run} disabled={busy}>
-          <IconTerminal size={13} /> {busy ? '发送中…' : '代签并发送'}
-        </button>
-        <span className="text-[11.5px] text-ink-mute">私钥只在服务端使用，不会出现在返回里。</span>
-      </div>
+  const selectedCredential = credentials.find((c) => c.id === credentialId)
+  const selectedRoute = apiRoutes.find((r) => `${r.srcMethod}:${r.srcUri}` === `${method}:${path}`)
 
-      {result && (
-        <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-3 text-[12px]">
-            <Badge tone={result.responseStatus >= 200 && result.responseStatus < 300 ? 'ok' : 'danger'}>
-              HTTP {result.responseStatus}
-            </Badge>
-            <span className="text-ink-mute">耗时 {result.costMs}ms</span>
-            {result.signatureOk === true && <Badge tone="ok">响应签名通过</Badge>}
-            {result.signatureOk === false && <Badge tone="danger">响应签名不通过</Badge>}
-            {result.note && <span className="text-ink-mute">{result.note}</span>}
+  return (
+    <div className="openapi-debug">
+      <div className="grid min-h-[620px] lg:grid-cols-[minmax(360px,440px)_minmax(0,1fr)]">
+        {/* 左：请求构造。分区而不是把所有输入挤成一行。 */}
+        <section className="border-b border-line p-5 lg:border-b-0 lg:border-r">
+          <div className="mb-5 flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-[14px] font-semibold text-ink">构造请求</h3>
+              <p className="mt-1 text-[11.5px] text-ink-mute">选择已发布的 API 与组织授权，由 uiam 代签后经 gatex 转发。</p>
+            </div>
+            <span className="rounded-md bg-surface-sunken px-2 py-1 font-mono text-[10px] text-ink-mute">
+              {gatewayCode}
+            </span>
           </div>
-          <div className="grid gap-3 lg:grid-cols-2">
-            <ResultBlock title={`请求 · ${result.requestMethod}`} text={result.requestUrl} json={result.requestApiTo} />
-            <ResultBlock title="响应正文" text="" json={result.responseJson ?? result.responseBody} raw={result.responseBody} />
+
+          <div className="space-y-4">
+            <Field label="API 路由">
+              <select
+                className="input"
+                value={selectedRoute?.id ?? ''}
+                onChange={(e) => {
+                  if (!e.target.value) return
+                  prefill(e.target.value)
+                }}
+              >
+                <option value="">手动填写方法与路径</option>
+                {apiRoutes.map((r) => (
+                  <option key={r.id} value={r.id}>{`${r.name} · ${r.srcMethod} ${r.srcUri}`}</option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="组织授权" required>
+              <select className="input" value={credentialId} onChange={(e) => setCredentialId(e.target.value)}>
+                <option value="">请选择组织</option>
+                {[...credentials]
+                  .sort((a, b) => credentialLabel(a, orgMap).localeCompare(credentialLabel(b, orgMap), 'zh-CN'))
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {credentialLabel(c, orgMap)}{c.enabled ? '' : '（停用）'}
+                    </option>
+                  ))}
+              </select>
+              {selectedCredential && (
+                <div className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-mute">
+                  <span className="mono">{selectedCredential.code}</span>
+                  <span>·</span>
+                  <span>签名身份 {selectedCredential.signUserId}</span>
+                </div>
+              )}
+            </Field>
+
+            <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-2">
+              <Field label="方法">
+                <select className="input mono" value={method} onChange={(e) => setMethod(e.target.value)}>
+                  {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </Field>
+              <Field label="调用方路径" required>
+                <input className="input mono" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/api/..." />
+              </Field>
+            </div>
+
+            <Field label="gatex 入口" hint="uiam 服务端发起请求，需能访问该地址">
+              <input className="input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+            </Field>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-line-soft bg-surface-sunken/60 px-3 py-2">
+              <div>
+                <div className="text-[12px] text-ink-soft">业务参数位置</div>
+                <div className="mt-0.5 text-[10.5px] text-ink-mute">
+                  {isBody ? '一级字段放入 JSON 请求体' : '一级字段逐项放到 URL query'}
+                </div>
+              </div>
+              <div className="seg !p-0.5">
+                <button type="button" className={cx('seg-item !px-2.5 !py-1', !isBody && 'on')} onClick={() => setIsBody(false)}>Query</button>
+                <button type="button" className={cx('seg-item !px-2.5 !py-1', isBody && 'on')} onClick={() => setIsBody(true)}>Body</button>
+              </div>
+            </div>
+
+            <Field label="业务参数（JSON）">
+              <textarea
+                className="textarea mono min-h-[190px] resize-y text-[12px] leading-relaxed"
+                rows={9}
+                value={bizParam}
+                spellCheck={false}
+                onChange={(e) => setBizParam(e.target.value)}
+              />
+            </Field>
+
+            <button className="btn btn-primary w-full justify-center" onClick={run} disabled={busy}>
+              <IconTerminal size={14} /> {busy ? '签名并发送中…' : '代签并发送'}
+            </button>
+            <p className="text-center text-[10.5px] text-ink-mute">私钥只在服务端使用，不会出现在请求回显或响应中。</p>
           </div>
-          {result.responseBizParam !== undefined && result.responseBizParam !== null && (
-            <ResultBlock title="响应业务参数" text="" json={result.responseBizParam} />
+        </section>
+
+        {/* 右：响应。未发送时显示请求摘要，避免一大片空白。 */}
+        <section className="flex min-w-0 flex-col bg-surface-sunken/25 p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[14px] font-semibold text-ink">响应与签名</h3>
+              <p className="mt-1 text-[11.5px] text-ink-mute">上游返回、ApiTo 解码结果与本次代签请求。</p>
+            </div>
+            {result && (
+              <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                <Badge tone={result.responseStatus >= 200 && result.responseStatus < 300 ? 'ok' : 'danger'}>
+                  HTTP {result.responseStatus}
+                </Badge>
+                <span className="rounded-md border border-line bg-surface-strong px-2 py-1 font-mono text-[10.5px] text-ink-soft">
+                  {result.costMs} ms
+                </span>
+                {result.signatureOk === true && <Badge tone="ok">响应签名通过</Badge>}
+                {result.signatureOk === false && <Badge tone="danger">响应签名不通过</Badge>}
+              </div>
+            )}
+          </div>
+
+          {!result ? (
+            <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-line-strong bg-surface-strong/50 p-8">
+              <div className="max-w-[360px] text-center">
+                <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-surface-sunken text-ink-mute">
+                  <IconTerminal size={18} />
+                </div>
+                <div className="text-[13px] font-medium text-ink-soft">{busy ? '正在等待 gatex 响应…' : '准备就绪'}</div>
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-mute">
+                  {busy ? '请求已由 uiam 发出，超时时间 10 秒。' : '选择路由和组织授权后发送；这里会展示响应正文、解码后的业务参数以及实际签名请求。'}
+                </p>
+                {!busy && (
+                  <div className="mt-4 break-all rounded-lg bg-surface-sunken px-3 py-2 text-left font-mono text-[10.5px] leading-relaxed text-ink-mute">
+                    {method} {baseUrl.replace(/\/$/, '')}{path}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1 space-y-4">
+              {result.note && (
+                <div className="rounded-lg border border-line bg-surface-strong px-3 py-2 text-[11.5px] text-ink-soft">{result.note}</div>
+              )}
+              <ResultBlock
+                title="响应正文"
+                text={result.responseStatus ? `HTTP ${result.responseStatus} · ${result.costMs}ms` : ''}
+                json={result.responseJson ?? result.responseBody}
+                raw={result.responseBody}
+                emphasis
+              />
+              {result.responseBizParam !== undefined && result.responseBizParam !== null && (
+                <ResultBlock title="响应业务参数（已解码）" text="" json={result.responseBizParam} />
+              )}
+              <ResultBlock title="实际请求" text={`${result.requestMethod} ${result.requestUrl}`} json={result.requestApiTo} />
+            </div>
           )}
-        </div>
-      )}
+        </section>
+      </div>
     </div>
   )
 }
@@ -1224,19 +1368,53 @@ function ResultBlock({
   text,
   json,
   raw,
+  emphasis = false,
 }: {
   title: string
   text: string
   json: unknown
   raw?: string
+  emphasis?: boolean
 }) {
-  const body = raw && raw.length > 0 ? raw : JSON.stringify(json, null, 2)
+  const formatted = useMemo(() => {
+    if (raw) {
+      try {
+        return JSON.stringify(JSON.parse(raw), null, 2)
+      } catch {
+        return raw
+      }
+    }
+    if (typeof json === 'string') {
+      try {
+        return JSON.stringify(JSON.parse(json), null, 2)
+      } catch {
+        return json
+      }
+    }
+    return JSON.stringify(json, null, 2)
+  }, [raw, json])
+
   return (
     <div>
-      <div className="mb-1 text-[11.5px] font-medium text-ink-soft">{title}</div>
-      {text && <div className="mb-1 break-all font-mono text-[11px] text-ink-mute">{text}</div>}
-      <pre className="max-h-[340px] overflow-auto rounded-lg border border-line bg-surface-2 p-2.5 font-mono text-[11px] leading-relaxed text-ink-soft">
-        {body}
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="text-[11.5px] font-medium text-ink-soft">{title}</div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm !h-6 !px-1.5 text-[10.5px]"
+          onClick={() => void navigator.clipboard?.writeText(formatted)}
+          title="复制内容"
+        >
+          <IconCopy size={12} /> 复制
+        </button>
+      </div>
+      {text && <div className="mb-1.5 break-all font-mono text-[10.5px] text-ink-mute">{text}</div>}
+      <pre
+        className={cx(
+          'max-h-[360px] overflow-auto rounded-lg border p-3 font-mono text-[11px] leading-relaxed text-ink-soft',
+          emphasis ? 'border-line bg-surface-strong' : 'border-line-soft bg-surface-sunken/60',
+        )}
+      >
+        {formatted}
       </pre>
     </div>
   )

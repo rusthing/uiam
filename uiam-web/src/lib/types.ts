@@ -256,6 +256,14 @@ export interface BalancerPayload {
   enabled: boolean
 }
 
+/** adm 组织的最小展示信息；开放 API 授权只保存 orgId */
+export interface OrgOption {
+  id: string
+  name: string
+  fullName?: string | null
+  enabled?: boolean
+}
+
 /** 旧开放 API 授权；服务端从不返回 privateKey */
 export interface OpenApiCredential extends Audit {
   gatewayId: string
@@ -358,7 +366,8 @@ export interface OpenApiCallLog {
   costMs: number
   requestId?: string | null
   msg?: string | null
-  createMs: number
+  /** 后端 U64 序列化为字符串；格式化前必须先转 Number */
+  createMs: string | number
 }
 
 export interface OpenApiCallLogPage {
