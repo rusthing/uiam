@@ -827,9 +827,10 @@ fn plan_http_routes(
 
 /// 尝试把一条普通路由拆成独立开放 API 路由。
 ///
-/// 只接受「我们能完整重建」的形态：`Prefix METHOD:path` + `Host addr` +
-/// 默认 To 公共配置 + 默认日志 + 无过滤器/超时/限流/认证。任何一项不满足
-/// 就返回 `None`，让调用方按普通路由处理——导入宁可少拆，也不能丢配置。
+/// 只接受「我们能完整重建」的形态：`Exact METHOD:path` + `Host addr` +
+/// 默认 To 公共配置 + 默认日志 + 无过滤器/超时/限流/认证，且 URI 改写必须是
+/// `Keep`（源=目标）或 `Replace`（源→目标）。任何一项不满足就返回 `None`，
+/// 让调用方按普通路由处理——导入宁可少拆，也不能丢配置。
 fn split_open_api_route(
     route: &RouteConfig,
     listener_index: usize,
@@ -845,7 +846,7 @@ fn split_open_api_route(
     {
         return None;
     }
-    let RouteMatcherConfig::Prefix { addr: None, urn } = &route.matcher else {
+    let RouteMatcherConfig::Exact { addr: None, urn } = &route.matcher else {
         return None;
     };
     if urn.len() != 1 {
@@ -865,8 +866,19 @@ fn split_open_api_route(
         || to_proxy_common.tls.is_some()
         || !to_proxy_common.preserve_host
         || !to_proxy_common.headers.is_empty()
-        || !matches!(to_proxy_common.uri, ToUriRewriteRule::Keep)
     {
+        return None;
+    }
+    // 渲染合成时按「源=目标用 Keep，否则 Replace」还原，这里必须一一对应，
+    // 否则往返比对会判定不等价。
+    let uri_ok = match &to_proxy_common.uri {
+        ToUriRewriteRule::Keep => urn.url == api.dest_uri,
+        ToUriRewriteRule::Replace { from, to } => {
+            from == &urn.url && to == &api.dest_uri
+        }
+        _ => false,
+    };
+    if !uri_ok {
         return None;
     }
 
@@ -1134,8 +1146,8 @@ root-dir = "static"
             r#"{SAMPLE}
 
 [[listeners.routes]]
-matcher = {{ type = "Prefix", urn = ["POST:/legacy/person"] }}
-to = {{ type = "Host", addr = "127.0.0.1:8080" }}
+matcher = {{ type = "Exact", urn = ["POST:/legacy/person"] }}
+to = {{ type = "Host", addr = "127.0.0.1:8080", uri = {{ type = "Replace", from = "/legacy/person", to = "/person/save" }} }}
 access-policy = "api"
 api = {{ dest-method = "POST", dest-uri = "/person/save", is-body = true }}
 
@@ -1164,6 +1176,9 @@ enabled = true
         assert_eq!(plan.open_api_credentials.len(), 1);
         assert_eq!(plan.open_api_rules.len(), 1);
         assert_eq!(plan.open_api_rules[0].id, 42);
+        // 旧 ADM_API_ROUTE 的形态：Exact + Replace，必须拆进独立表
+        assert_eq!(plan.open_api_routes.len(), 1, "Exact + Replace 的 API 路由应被拆出");
+        assert_eq!(plan.open_api_routes[0].src_uri, "/legacy/person");
         assert!(plan.open_api_json.as_deref().is_some_and(|v| v.contains("redis-url")));
 
         let original: AppConfig = toml::from_str(&text).unwrap();

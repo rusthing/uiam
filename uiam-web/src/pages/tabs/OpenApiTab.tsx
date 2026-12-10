@@ -302,7 +302,7 @@ function RoutesPanel({
       {rows.length === 0 ? (
         <Empty
           title="还没有开放 API 路由"
-          description="一条路由同时描述调用方的 METHOD+路径前缀与网关转发目标；保存并发布后生效。"
+          description="一条路由同时描述调用方的 METHOD+精确路径与网关转发目标；保存并发布后生效。"
         />
       ) : (
         <div className="table-wrap m-4 mt-0">
@@ -478,7 +478,7 @@ function RouteForm({
       onClose={onClose}
       width={720}
       title={row ? '编辑开放 API 路由' : '新增开放 API 路由'}
-      description="调用方路径按前缀匹配 METHOD:路径；上游地址只填 host 或 host:port。"
+      description="调用方路径按 METHOD+精确路径匹配；上游地址只填 host 或 host:port。"
       footer={({ requestClose }) => (
         <>
           <button className="btn" onClick={requestClose}>取消</button>
@@ -507,7 +507,7 @@ function RouteForm({
             {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
         </Field>
-        <Field className="sm:col-span-2" label="调用方路径前缀" required>
+        <Field className="sm:col-span-2" label="调用方路径" required>
           <input className="input mono" value={srcUri} onChange={(e) => setSrcUri(e.target.value)} placeholder="/open-api/person/save" />
         </Field>
       </div>

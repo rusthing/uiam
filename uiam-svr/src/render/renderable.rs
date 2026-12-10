@@ -426,28 +426,42 @@ impl RenderInput {
 
 /// # 把独立维护的开放 API 路由合成为网关路由
 ///
-/// 渲染层面不区分「来自哪张表」：合成一条 `Prefix METHOD:src_uri` +
+/// 渲染层面不区分「来自哪张表」：合成一条 `Exact METHOD:src_uri` +
 /// `Host dest_addr` + `api` 协议配置的路由，后续与普通路由走完全相同的
 /// 过滤、排序、服务通配剔除与自检。
+///
+/// 用 `Exact` 而不是 `Prefix`：旧 `ADM_API_ROUTE` 一条路由就是一个固定接口，
+/// 前缀匹配会把同前缀的子路径也接进来。目标 URI 用 `Replace src→dest`，
+/// 与旧配置保持同形。
 ///
 /// 排序号加 1000：普通路由先匹配，避免一条通用的 `/` 前缀把开放 API 挡住，
 /// 也避免开放 API 路由挤占普通路由的优先级。
 fn synthesize_api_route(api: &UiamOpenApiRouteVo) -> UiamGatewayRouteVo {
     let method = api.src_method.trim().to_ascii_uppercase();
-    let urn = format!("{}:{}", method, api.src_uri.trim());
+    let src_uri = api.src_uri.trim();
+    let dest_uri = api.dest_uri.trim();
+    let urn = format!("{}:{}", method, src_uri);
     let matcher_json = serde_json::json!({
-        "type": "Prefix",
+        "type": "Exact",
         "urn": [urn],
     })
     .to_string();
+    // 源和上游路径相同时用 Keep，否则用 Replace；导入拆分按同一规则还原。
+    let uri = if src_uri == dest_uri {
+        serde_json::json!({ "type": "Keep" })
+    } else {
+        serde_json::json!({ "type": "Replace", "from": src_uri, "to": dest_uri })
+    };
     let to_json = serde_json::json!({
         "type": "Host",
         "addr": api.dest_addr.trim(),
+        "uri": uri,
+        "preserve-host": true,
     })
     .to_string();
     let api_json = serde_json::json!({
         "dest-method": api.dest_method.trim().to_ascii_uppercase(),
-        "dest-uri": api.dest_uri.trim(),
+        "dest-uri": dest_uri,
         "is-body": api.is_body,
     })
     .to_string();
