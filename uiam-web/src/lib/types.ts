@@ -311,6 +311,97 @@ export interface OpenApiRulePayload {
   remark?: string | null
 }
 
+/** 独立维护的开放 API 路由（对齐旧 ADM_API_ROUTE） */
+export interface OpenApiRoute extends Audit {
+  gatewayId: string
+  listenerId: string
+  /** 同监听器内的顺序；渲染时排在普通路由之后 */
+  sortOrder: number
+  name: string
+  srcMethod: string
+  srcUri: string
+  destAddr: string
+  destMethod: string
+  destUri: string
+  isBody: boolean
+  enabled: boolean
+  remark?: string | null
+}
+
+export interface OpenApiRoutePayload {
+  id?: string
+  gatewayId: string
+  listenerId: string
+  sortOrder?: number
+  name: string
+  srcMethod: string
+  srcUri: string
+  destAddr: string
+  destMethod: string
+  destUri: string
+  isBody: boolean
+  enabled?: boolean
+  remark?: string | null
+}
+
+/** gatex 上报的一条开放 API 调用日志 */
+export interface OpenApiCallLog {
+  id: string
+  gatewayCode: string
+  authCode?: string | null
+  method: string
+  srcUri: string
+  destUri?: string | null
+  result: number
+  success: boolean
+  httpStatus?: number | null
+  costMs: number
+  requestId?: string | null
+  msg?: string | null
+  createMs: number
+}
+
+export interface OpenApiCallLogPage {
+  total: number
+  page: number
+  pageSize: number
+  rows: OpenApiCallLog[]
+}
+
+export interface OpenApiCallLogQuery {
+  gatewayCode: string
+  authCode?: string
+  method?: string
+  success?: boolean
+  fromMs?: number
+  toMs?: number
+  page?: number
+  pageSize?: number
+}
+
+export interface OpenApiDebugPayload {
+  gatewayId: string
+  credentialId: string
+  baseUrl: string
+  method?: string
+  path: string
+  bizParam?: unknown
+  isBody?: boolean
+}
+
+export interface OpenApiDebugResult {
+  requestMethod: string
+  requestUrl: string
+  requestApiTo: unknown
+  responseStatus: number
+  responseBody: string
+  responseJson?: unknown
+  responseBizParam?: unknown
+  signatureOk?: boolean | null
+  costMs: number
+  note?: string | null
+}
+
 /**
  * 导入现有 TOML 的载荷。
  *

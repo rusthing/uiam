@@ -34,13 +34,15 @@
 
 use crate::render::{RenderError, RenderInput, RenderedConfig};
 use gatex_svr::config::{
-    AppConfig, OpenApiConfig, RouteConfig, RouteMatcherConfig, TcpRouteConfig,
+    AppConfig, OpenApiConfig, RouteConfig, RouteMatcherConfig, TcpRouteConfig, ToConfig,
+    ToUriRewriteRule,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use uiam_api::dic::ListenerKind;
 use uiam_api::vo::{
     UiamGatewayBalancerVo, UiamGatewayListenerVo, UiamGatewayRouteVo, UiamGatewayVo,
+    UiamOpenApiRouteVo,
 };
 
 /// 由结构化数据渲染的顶层段。
@@ -86,6 +88,8 @@ pub struct ImportPlan {
     pub open_api_credentials: Vec<PlannedOpenApiCredential>,
     /// 从 TOML 拆出的限流规则，保留原 ID 以延续 Redis 计数键
     pub open_api_rules: Vec<PlannedOpenApiRule>,
+    /// 从 TOML 拆出的独立开放 API 路由
+    pub open_api_routes: Vec<PlannedOpenApiRoute>,
     /// 监听器（HTTP 在前、TCP 在后，各自保持原始顺序）
     pub listeners: Vec<PlannedListener>,
     /// 负载均衡器（按名字排序，保证同一份 TOML 每次导入结果一致）
@@ -150,6 +154,25 @@ pub struct PlannedOpenApiRule {
     pub resource_code: String,
     pub quantity: i32,
     pub time_cycle: i32,
+    pub enabled: bool,
+}
+
+/// 计划中的一条独立开放 API 路由。
+///
+/// `sort_order` 与渲染时的 `sort_no = 1000 + sort_order` 互逆：
+/// 导入时按原路由在监听器内的位置反推，保证往返后顺序不变。
+#[derive(Debug, Clone)]
+pub struct PlannedOpenApiRoute {
+    /// 所属监听器在 [`ImportPlan::listeners`] 中的下标（0 起）
+    pub listener_index: usize,
+    pub sort_order: i32,
+    pub name: String,
+    pub src_method: String,
+    pub src_uri: String,
+    pub dest_addr: String,
+    pub dest_method: String,
+    pub dest_uri: String,
+    pub is_body: bool,
     pub enabled: bool,
 }
 
@@ -220,6 +243,31 @@ impl ImportPlan {
             }
         }
 
+        let api_routes = self
+            .open_api_routes
+            .iter()
+            .enumerate()
+            .map(|(index, item)| UiamOpenApiRouteVo {
+                id: (3_000_000 + index as u64).into(),
+                gateway_id: gateway.id,
+                listener_id: (item.listener_index as u64 + 1).into(),
+                sort_order: item.sort_order,
+                name: item.name.clone(),
+                src_method: item.src_method.clone(),
+                src_uri: item.src_uri.clone(),
+                dest_addr: item.dest_addr.clone(),
+                dest_method: item.dest_method.clone(),
+                dest_uri: item.dest_uri.clone(),
+                is_body: item.is_body,
+                enabled: item.enabled,
+                remark: None,
+                creater_id: 0u64.into(),
+                create_ms: 0u64.into(),
+                updater_id: 0u64.into(),
+                update_ms: 0u64.into(),
+            })
+            .collect();
+
         let balancers = self
             .balancers
             .iter()
@@ -276,6 +324,7 @@ impl ImportPlan {
             gateway,
             listeners,
             routes,
+            api_routes,
             balancers,
             open_api,
         }
@@ -313,6 +362,11 @@ impl ImportPlan {
             .filter(|listener| listener.kind == ListenerKind::Tcp)
             .map(|listener| listener.routes.len())
             .sum()
+    }
+
+    /// 独立开放 API 路由数量
+    pub fn open_api_route_count(&self) -> usize {
+        self.open_api_routes.len()
     }
 }
 
@@ -460,12 +514,13 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
 
     // ---- 监听器 ----
     let mut listeners = Vec::new();
+    let mut open_api_routes = Vec::new();
     for (index, listener) in app.listeners.iter().enumerate() {
         listeners.push(PlannedListener {
             kind: ListenerKind::Http,
             sort_no: index as i32 + 1,
             addrs_json: to_json(&listener.addrs)?,
-            routes: plan_http_routes(&listener.routes)?,
+            routes: plan_http_routes(&listener.routes, index, &mut open_api_routes)?,
         });
     }
     let http_count = listeners.len();
@@ -502,6 +557,13 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
         });
     }
 
+    if !open_api_routes.is_empty() {
+        warnings.push(format!(
+            "拆出 {} 条开放 API 路由到独立表；排序按原位置换算，往返后顺序不变",
+            open_api_routes.len()
+        ));
+    }
+
     Ok(ImportPlan {
         extra_toml,
         ops_json,
@@ -511,6 +573,7 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
         open_api_json,
         open_api_credentials,
         open_api_rules,
+        open_api_routes,
         listeners,
         balancers,
         warnings,
@@ -708,11 +771,24 @@ fn push(diffs: &mut Vec<String>, overflow: &mut usize, item: String) {
 }
 
 /// HTTP 路由 → 计划
-fn plan_http_routes(routes: &[RouteConfig]) -> Result<Vec<PlannedRoute>, RenderError> {
+///
+/// `api` 非空且形态完全符合「独立开放 API 路由」的路由会拆到
+/// `open_api_routes`，不再作为普通路由落库；不满足条件的（例如带过滤器、
+/// 自定义日志、非 Host 上游）原样保留为普通路由，保证往返不丢信息。
+fn plan_http_routes(
+    routes: &[RouteConfig],
+    listener_index: usize,
+    open_api_routes: &mut Vec<PlannedOpenApiRoute>,
+) -> Result<Vec<PlannedRoute>, RenderError> {
     let mut planned = Vec::with_capacity(routes.len());
     for (index, route) in routes.iter().enumerate() {
+        let position = index as i32 + 1;
+        if let Some(api) = split_open_api_route(route, listener_index, position) {
+            open_api_routes.push(api);
+            continue;
+        }
         planned.push(PlannedRoute {
-            sort_no: index as i32 + 1,
+            sort_no: position,
             name: describe_matcher(&route.matcher),
             matcher_json: to_json(&route.matcher)?,
             to_json: to_json(&route.to)?,
@@ -727,6 +803,66 @@ fn plan_http_routes(routes: &[RouteConfig]) -> Result<Vec<PlannedRoute>, RenderE
         });
     }
     Ok(planned)
+}
+
+/// 尝试把一条普通路由拆成独立开放 API 路由。
+///
+/// 只接受「我们能完整重建」的形态：`Prefix METHOD:path` + `Host addr` +
+/// 默认 To 公共配置 + 默认日志 + 无过滤器/超时/限流/认证。任何一项不满足
+/// 就返回 `None`，让调用方按普通路由处理——导入宁可少拆，也不能丢配置。
+fn split_open_api_route(
+    route: &RouteConfig,
+    listener_index: usize,
+    position: i32,
+) -> Option<PlannedOpenApiRoute> {
+    let api = route.api.as_ref()?;
+    if route.filters.is_some()
+        || route.timeout.is_some()
+        || route.limit.is_some()
+        || route.auth.is_some()
+        || route.log.request.is_some()
+        || route.log.response.is_some()
+    {
+        return None;
+    }
+    let RouteMatcherConfig::Prefix { addr: None, urn } = &route.matcher else {
+        return None;
+    };
+    if urn.len() != 1 {
+        return None;
+    }
+    let urn = &urn[0];
+    let method = urn.method.as_ref()?;
+    let ToConfig::Host {
+        addr,
+        to_proxy_common,
+    } = &route.to
+    else {
+        return None;
+    };
+    if to_proxy_common.to_common.cors.is_some()
+        || to_proxy_common.to_common.cache_control.is_some()
+        || to_proxy_common.tls.is_some()
+        || !to_proxy_common.preserve_host
+        || !to_proxy_common.headers.is_empty()
+        || !matches!(to_proxy_common.uri, ToUriRewriteRule::Keep)
+    {
+        return None;
+    }
+
+    Some(PlannedOpenApiRoute {
+        listener_index,
+        // 渲染时 sort_no = 1000 + sort_order，这里反推即可回到原位置
+        sort_order: position.saturating_sub(1000),
+        name: describe_matcher(&route.matcher),
+        src_method: method.as_str().to_string(),
+        src_uri: urn.url.clone(),
+        dest_addr: addr.to_string(),
+        dest_method: api.dest_method.to_ascii_uppercase(),
+        dest_uri: api.dest_uri.clone(),
+        is_body: api.is_body,
+        enabled: true,
+    })
 }
 
 /// TCP 路由 → 计划

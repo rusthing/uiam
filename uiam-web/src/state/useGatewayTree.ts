@@ -11,6 +11,7 @@ import type {
   Balancer,
   Listener,
   OpenApiCredential,
+  OpenApiRoute,
   OpenApiRule,
   Release,
   Route,
@@ -22,6 +23,7 @@ export interface GatewayTree {
   balancers: Balancer[]
   credentials: OpenApiCredential[]
   openApiRules: OpenApiRule[]
+  openApiRoutes: OpenApiRoute[]
   releases: Release[]
 }
 
@@ -31,6 +33,7 @@ const EMPTY: GatewayTree = {
   balancers: [],
   credentials: [],
   openApiRules: [],
+  openApiRoutes: [],
   releases: [],
 }
 
@@ -57,13 +60,15 @@ export function useGatewayTree(gatewayId: string | undefined) {
     let cancelled = false
     setLoading(true)
     ;(async () => {
-      const [listeners, balancers, releases, credentials, openApiRules] = await Promise.all([
-        api.listener.listByGateway(gatewayId),
-        api.balancer.listByGateway(gatewayId),
-        api.release.listByGateway(gatewayId),
-        api.openApiCredential.listByGateway(gatewayId),
-        api.openApiRule.listByGateway(gatewayId),
-      ])
+      const [listeners, balancers, releases, credentials, openApiRules, openApiRoutes] =
+        await Promise.all([
+          api.listener.listByGateway(gatewayId),
+          api.balancer.listByGateway(gatewayId),
+          api.release.listByGateway(gatewayId),
+          api.openApiCredential.listByGateway(gatewayId),
+          api.openApiRule.listByGateway(gatewayId),
+          api.openApiRoute.listByGateway(gatewayId),
+        ])
       const routeGroups = await Promise.all(
         listeners.map((l) => api.route.listByListener(l.id)),
       )
@@ -77,6 +82,9 @@ export function useGatewayTree(gatewayId: string | undefined) {
         balancers: [...balancers].sort((a, b) => a.name.localeCompare(b.name)),
         credentials: [...credentials].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code)),
         openApiRules,
+        openApiRoutes: [...openApiRoutes].sort(
+          (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id),
+        ),
         releases,
       })
       setError(undefined)

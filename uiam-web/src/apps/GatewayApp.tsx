@@ -31,8 +31,8 @@ import {
   IconDownload,
   IconEdit,
   IconEye,
-  IconHistory,
   IconImport,
+  IconLink,
   IconPlus,
   IconRefresh,
   IconRoute,
@@ -42,7 +42,7 @@ import {
 } from '../components/icons'
 import { OverviewTab } from '../pages/tabs/OverviewTab'
 import { ConfigTab } from '../pages/tabs/ConfigTab'
-import { ReleasesTab } from '../pages/tabs/ReleasesTab'
+import { OpenApiTab } from '../pages/tabs/OpenApiTab'
 import { getSelection, selectGateway, subscribeSelection } from './selection'
 
 /**
@@ -52,12 +52,12 @@ import { getSelection, selectGateway, subscribeSelection } from './selection'
  * **同一条链路上的三段**，分开看就永远看不出「这条路由到底落在哪个后端上」。
  * 所以合并成一个「配置」，图是主视图，表格是右上角的备选视图。
  */
-type TabKey = 'overview' | 'config' | 'releases'
+type TabKey = 'overview' | 'config' | 'openapi'
 
 const TABS: Array<{ key: TabKey; label: string; icon: typeof IconServer }> = [
   { key: 'overview', label: '概览', icon: IconServer },
   { key: 'config', label: '配置', icon: IconRoute },
-  { key: 'releases', label: '发布历史', icon: IconHistory },
+  { key: 'openapi', label: '开放 API', icon: IconLink },
 ]
 
 export function GatewayApp() {
@@ -211,8 +211,9 @@ export function GatewayApp() {
 
   const counts: Record<TabKey, number | undefined> = {
     overview: undefined,
-    config: tree.listeners.length + tree.routes.length + tree.balancers.length,
-    releases: tree.releases.length,
+    config:
+      tree.listeners.length + tree.routes.length + tree.balancers.length + tree.openApiRoutes.length,
+    openapi: tree.credentials.length + tree.openApiRules.length + tree.openApiRoutes.length,
   }
 
   const latest = tree.releases[0]
@@ -438,24 +439,30 @@ export function GatewayApp() {
                 listeners={tree.listeners}
                 routes={tree.routes}
                 balancers={tree.balancers}
-                credentials={tree.credentials}
-                openApiRules={tree.openApiRules}
+                releases={tree.releases}
                 loading={tree.loading}
                 onChanged={tree.reload}
                 onEditGateway={() => setEditOpen(true)}
+                onRollback={(release) => {
+                  setRollbackNeedConfirm(undefined)
+                  setRollbackTarget(release)
+                }}
                 published={
                   latest ? { version: latest.version, checksum: latest.checksum } : undefined
                 }
               />
             )}
-            {tab === 'releases' && (
-              <ReleasesTab
-                releases={tree.releases}
+            {tab === 'openapi' && (
+              <OpenApiTab
+                gatewayId={gateway.id}
+                gatewayCode={gateway.consulKey.replace(/\.toml$/i, '')}
+                listeners={tree.listeners}
+                credentials={tree.credentials}
+                rules={tree.openApiRules}
+                routes={tree.routes}
+                apiRoutes={tree.openApiRoutes}
                 loading={tree.loading}
-                onRollback={(release) => {
-                  setRollbackNeedConfirm(undefined)
-                  setRollbackTarget(release)
-                }}
+                onChanged={tree.reload}
               />
             )}
           </div>

@@ -3535,6 +3535,515 @@ Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 
 </o:EntityAttribute>
 </c:Attributes>
 </o:Entity>
+<o:Entity Id="o237">
+<a:ObjectID>2F0B1C7A-6A11-4F4E-9D3E-1B7C5A9E8D21</a:ObjectID>
+<a:Name>开放API路由</a:Name>
+<a:Code>uiam_open_api_route</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>旧 ADM_API_ROUTE：独立维护的开放 API 路由，渲染时合成 gatex access-policy=api 路由
+源方法与源路径决定匹配，目标地址/方法/路径与 is_body 决定转发</a:Comment>
+<a:GlobalObjectID/>
+<c:Identifiers>
+<o:Identifier Id="o242">
+<a:ObjectID>7C4E1D92-8B3A-4F60-A5D1-9E2B4C7A6F31</a:ObjectID>
+<a:Name>Identifier_1</a:Name>
+<a:Code>Identifier_1</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:GlobalObjectID/>
+<c:Identifier.Attributes>
+<o:EntityAttribute Ref="o276"/>
+</c:Identifier.Attributes>
+</o:Identifier>
+<o:Identifier Id="o243">
+<a:ObjectID>3A8F6C21-5D4B-4E97-B1C2-6F0A9D8E7C52</a:ObjectID>
+<a:Name>AK_UIAM_OPEN_API_ROUTE_SRC</a:Name>
+<a:Code>AK_UIAM_OPEN_API_ROUTE_SRC</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:GlobalObjectID/>
+<c:Identifier.Attributes>
+<o:EntityAttribute Ref="o278"/>
+<o:EntityAttribute Ref="o280"/>
+<o:EntityAttribute Ref="o281"/>
+</c:Identifier.Attributes>
+</o:Identifier>
+</c:Identifiers>
+<c:PrimaryIdentifier>
+<o:Identifier Ref="o242"/>
+</c:PrimaryIdentifier>
+<c:Attributes>
+<o:EntityAttribute Id="o276">
+<a:ObjectID>9E1D2C3B-4A5F-4B6C-8D7E-0F1A2B3C4D5E</a:ObjectID>
+<a:Name>主键ID</a:Name>
+<a:Code>id</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>ID</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o277">
+<a:ObjectID>8F2E3D4C-5B6A-4C7D-9E8F-1A2B3C4D5E6F</a:ObjectID>
+<a:Name>所属网关实例ID</a:Name>
+<a:Code>gateway_id</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>所属网关实例ID</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o278">
+<a:ObjectID>7E3F4C5D-6A7B-4D8E-AF90-2B3C4D5E6F70</a:ObjectID>
+<a:Name>所属监听器ID</a:Name>
+<a:Code>listener_id</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>所属监听器ID；监听器删除时级联删除</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o279">
+<a:ObjectID>6D4A5B6C-7B8C-4E9F-B0A1-3C4D5E6F7081</a:ObjectID>
+<a:Name>排序号</a:Name>
+<a:Code>sort_order</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>同监听器内的展示顺序；渲染时排在普通路由之后</a:Comment>
+<a:DataType>I</a:DataType>
+<a:Length>4</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o280">
+<a:ObjectID>5C6B7C8D-8C9D-4FA0-C1B2-4D5E6F708192</a:ObjectID>
+<a:Name>名称</a:Name>
+<a:Code>name</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>便于人看的名称
+@len 1..=50</a:Comment>
+<a:DataType>VA50</a:DataType>
+<a:Length>50</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o281">
+<a:ObjectID>4B7C8D9E-9DAE-40B1-D2C3-5E6F708192A3</a:ObjectID>
+<a:Name>源方法</a:Name>
+<a:Code>src_method</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>调用方请求方法，如 POST
+@len 1..=10</a:Comment>
+<a:DataType>VA10</a:DataType>
+<a:Length>10</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o282">
+<a:ObjectID>3A8D9EAF-0EBF-41C2-E3D4-6F708192A3B4</a:ObjectID>
+<a:Name>源路径</a:Name>
+<a:Code>src_uri</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>调用方请求路径前缀，以 / 开头
+@len 1..=300</a:Comment>
+<a:DataType>VA300</a:DataType>
+<a:Length>300</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o283">
+<a:ObjectID>29AEAFB0-1FC0-42D3-F4E5-708192A3B4C5</a:ObjectID>
+<a:Name>上游地址</a:Name>
+<a:Code>dest_addr</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>上游主机，支持 host:port；渲染为 Host 类型上游
+@len 1..=100</a:Comment>
+<a:DataType>VA100</a:DataType>
+<a:Length>100</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o284">
+<a:ObjectID>18BFB0C1-20D1-43E4-A5F6-8192A3B4C5D6</a:ObjectID>
+<a:Name>上游方法</a:Name>
+<a:Code>dest_method</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>转发到上游时使用的方法
+@len 1..=10</a:Comment>
+<a:DataType>VA10</a:DataType>
+<a:Length>10</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o285">
+<a:ObjectID>07C0C1D2-31E2-44F5-B607-92A3B4C5D6E7</a:ObjectID>
+<a:Name>上游路径</a:Name>
+<a:Code>dest_uri</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>上游精确路径，可带固定 query；以 / 开头
+@len 1..=300</a:Comment>
+<a:DataType>VA300</a:DataType>
+<a:Length>300</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o286">
+<a:ObjectID>F6D1D2E3-42F3-4506-C718-A3B4C5D6E7F8</a:ObjectID>
+<a:Name>参数放Body</a:Name>
+<a:Code>is_body</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>true：业务 JSON 放 body；false：一级字段逐项放 query</a:Comment>
+<a:DataType>BT</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o287">
+<a:ObjectID>E5E2E3F4-53A4-4617-D829-B4C5D6E7F809</a:ObjectID>
+<a:Name>启用</a:Name>
+<a:Code>enabled</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>启用</a:Comment>
+<a:DataType>BT</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o288">
+<a:ObjectID>D4F3F4A5-64B5-4728-E93A-C5D6E7F8091A</a:ObjectID>
+<a:Name>备注</a:Name>
+<a:Code>remark</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>备注
+@len 0..=200</a:Comment>
+<a:DataType>VA200</a:DataType>
+<a:Length>200</a:Length>
+<a:LogicalAttribute.Mandatory>0</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o289">
+<a:ObjectID>C3A4B5C6-75C6-4839-FA4B-D6E7F8091A2B</a:ObjectID>
+<a:Name>创建者ID</a:Name>
+<a:Code>creater_id</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>创建者ID</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o290">
+<a:ObjectID>B2B5C6D7-86D7-494A-0B5C-E7F8091A2B3C</a:ObjectID>
+<a:Name>创建时间戳</a:Name>
+<a:Code>create_ms</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>创建时间戳</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o291">
+<a:ObjectID>A1C6D7E8-97E8-4A5B-1C6D-F8091A2B3C4D</a:ObjectID>
+<a:Name>更新者ID</a:Name>
+<a:Code>updater_id</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>更新者ID</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o292">
+<a:ObjectID>90D7E8F9-A8F9-4B6C-2D7E-091A2B3C4D5E</a:ObjectID>
+<a:Name>更新时间戳</a:Name>
+<a:Code>update_ms</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>更新时间戳</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+</c:Attributes>
+</o:Entity>
+<o:Entity Id="o238">
+<a:ObjectID>1E2D3C4B-5A6F-4B7C-8D9E-0A1B2C3D4E5F</a:ObjectID>
+<a:Name>开放API调用日志</a:Name>
+<a:Code>uiam_open_api_call_log</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>gatex 经 NATS 上报的开放 API 调用结果，按网关配置标识弱关联，不建外键</a:Comment>
+<a:GlobalObjectID/>
+<c:Identifiers>
+<o:Identifier Id="o244">
+<a:ObjectID>0D1E2F3A-4B5C-4D6E-8F90-1A2B3C4D5E6F</a:ObjectID>
+<a:Name>Identifier_1</a:Name>
+<a:Code>Identifier_1</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:GlobalObjectID/>
+<c:Identifier.Attributes>
+<o:EntityAttribute Ref="o293"/>
+</c:Identifier.Attributes>
+</o:Identifier>
+</c:Identifiers>
+<c:PrimaryIdentifier>
+<o:Identifier Ref="o244"/>
+</c:PrimaryIdentifier>
+<c:Attributes>
+<o:EntityAttribute Id="o293">
+<a:ObjectID>FE1D2E3F-4A5B-4C6D-8E9F-0A1B2C3D4E5F</a:ObjectID>
+<a:Name>主键ID</a:Name>
+<a:Code>id</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>ID</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o294">
+<a:ObjectID>ED2E3F4A-5B6C-4D7E-9F80-1B2C3D4E5F60</a:ObjectID>
+<a:Name>网关配置标识</a:Name>
+<a:Code>gateway_code</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>网关配置 data_id 去掉扩展名，如 gatex-rs-svr；弱引用，不建外键
+@len 1..=100</a:Comment>
+<a:DataType>VA100</a:DataType>
+<a:Length>100</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o295">
+<a:ObjectID>DC3F4A5B-6C7D-4E8F-A091-2C3D4E5F6071</a:ObjectID>
+<a:Name>授权编码</a:Name>
+<a:Code>auth_code</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>请求携带的 authCode；参数缺失时为空
+@len 0..=50</a:Comment>
+<a:DataType>VA50</a:DataType>
+<a:Length>50</a:Length>
+<a:LogicalAttribute.Mandatory>0</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o296">
+<a:ObjectID>CB4A5B6C-7D8E-4F90-B1A2-3D4E5F607182</a:ObjectID>
+<a:Name>请求方法</a:Name>
+<a:Code>method</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>调用方请求方法
+@len 1..=10</a:Comment>
+<a:DataType>VA10</a:DataType>
+<a:Length>10</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o297">
+<a:ObjectID>BA5B6C7D-8E9F-40A1-C2B3-4E5F60718293</a:ObjectID>
+<a:Name>请求路径</a:Name>
+<a:Code>src_uri</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>调用方请求路径（不含 query）
+@len 1..=300</a:Comment>
+<a:DataType>VA300</a:DataType>
+<a:Length>300</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o298">
+<a:ObjectID>A96C7D8E-9FA0-41B2-D3C4-5F60718293A4</a:ObjectID>
+<a:Name>上游路径</a:Name>
+<a:Code>dest_uri</a:Code>
+<a:CreationDate>1796947200</a:Creator>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>实际转发的上游路径；未进入转发时为空
+@len 0..=300</a:Comment>
+<a:DataType>VA300</a:DataType>
+<a:Length>300</a:Length>
+<a:LogicalAttribute.Mandatory>0</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o299">
+<a:ObjectID>987D8E9F-A0B1-42C3-E4D5-60718293A4B5</a:ObjectID>
+<a:Name>返回码</a:Name>
+<a:Code>result</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>旧协议 Vro.result</a:Comment>
+<a:DataType>I</a:DataType>
+<a:Length>4</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o300">
+<a:ObjectID>878E9FA0-B1C2-43D4-F5E6-718293A4B5C6</a:ObjectID>
+<a:Name>是否成功</a:Name>
+<a:Code>success</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>返回码等于成功码且 HTTP 状态为 2xx</a:Comment>
+<a:DataType>BT</a:DataType>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o301">
+<a:ObjectID>769FA0B1-C2D3-44E5-A6F7-8293A4B5C6D7</a:ObjectID>
+<a:Name>HTTP状态码</a:Name>
+<a:Code>http_status</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>返回给调用方的 HTTP 状态码；未写出响应时为空</a:Comment>
+<a:DataType>I</a:DataType>
+<a:Length>4</a:Length>
+<a:LogicalAttribute.Mandatory>0</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o302">
+<a:ObjectID>65A0B1C2-D3E4-45F6-B708-93A4B5C6D7E8</a:ObjectID>
+<a:Name>耗时毫秒</a:Name>
+<a:Code>cost_ms</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>从进入开放 API 到写出响应的耗时</a:Comment>
+<a:DataType>I</a:DataType>
+<a:Length>4</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o303">
+<a:ObjectID>54B1C2D3-E4F5-4607-C819-A4B5C6D7E8F9</a:ObjectID>
+<a:Name>请求ID</a:Name>
+<a:Code>request_id</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>与网关日志对齐的 X-Request-Id
+@len 0..=100</a:Comment>
+<a:DataType>VA100</a:DataType>
+<a:Length>100</a:Length>
+<a:LogicalAttribute.Mandatory>0</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o304">
+<a:ObjectID>43C2D3E4-F506-4718-D92A-B5C6D7E8F90A</a:ObjectID>
+<a:Name>说明</a:Name>
+<a:Code>msg</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>失败原因或成功提示
+@len 0..=500</a:Comment>
+<a:DataType>VA500</a:DataType>
+<a:Length>500</a:Length>
+<a:LogicalAttribute.Mandatory>0</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o305">
+<a:ObjectID>32D3E4F5-0617-4829-EA3B-C6D7E8F90A1B</a:ObjectID>
+<a:Name>创建时间戳</a:Name>
+<a:Code>create_ms</a:Code>
+<a:CreationDate>1796947200</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>创建时间戳</a:Comment>
+<a:DataType>LI</a:DataType>
+<a:Length>8</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+</c:Attributes>
+</o:Entity>
 </c:Entities>
 <c:Relationships>
 <o:Relationship Id="o189">
@@ -3708,6 +4217,22 @@ Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 
 <a:GlobalObjectID/><a:Entity1ToEntity2RoleCardinality>0,n</a:Entity1ToEntity2RoleCardinality><a:Entity2ToEntity1RoleCardinality>1,1</a:Entity2ToEntity1RoleCardinality>
 <c:Object1><o:Entity Ref="o235"/></c:Object1><c:Object2><o:Entity Ref="o236"/></c:Object2>
 <c:Joins><o:RelationshipJoin Id="o199"><a:ObjectID>ADC7AB6D-CA75-400E-9EA5-020EA689566C</a:ObjectID><a:CreationDate>1796181350</a:CreationDate><a:Creator>张柏子</a:Creator><a:ModificationDate>1796181350</a:ModificationDate><a:Modifier>张柏子</a:Modifier><a:GlobalObjectID/><c:Object1><o:EntityAttribute Ref="o247"/></c:Object1><c:Object2><o:EntityAttribute Ref="o263"/></c:Object2></o:RelationshipJoin></c:Joins>
+</o:Relationship>
+<o:Relationship Id="o199">
+<a:ObjectID>2C3D4E5F-6A7B-4C8D-9E0F-1A2B3C4D5E6F</a:ObjectID><a:Name>fk_open_api_route_gateway</a:Name><a:Code>fk_open_api_route_gateway</a:Code>
+<a:CreationDate>1796947200</a:CreationDate><a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate><a:Modifier>张柏子</a:Modifier>
+<a:GlobalObjectID/><a:Entity1ToEntity2RoleCardinality>0,n</a:Entity1ToEntity2RoleCardinality><a:Entity2ToEntity1RoleCardinality>1,1</a:Entity2ToEntity1RoleCardinality>
+<c:Object1><o:Entity Ref="o100"/></c:Object1><c:Object2><o:Entity Ref="o237"/></c:Object2>
+<c:Joins><o:RelationshipJoin Id="o200"><a:ObjectID>3D4E5F60-7B8C-4D9E-AF10-2B3C4D5E6F70</a:ObjectID><a:CreationDate>1796947200</a:CreationDate><a:Creator>张柏子</a:Creator><a:ModificationDate>1796947200</a:ModificationDate><a:Modifier>张柏子</a:Modifier><a:GlobalObjectID/><c:Object1><o:EntityAttribute Ref="o101"/></c:Object1><c:Object2><o:EntityAttribute Ref="o277"/></c:Object2></o:RelationshipJoin></c:Joins>
+</o:Relationship>
+<o:Relationship Id="o200">
+<a:ObjectID>4E5F6071-8C9D-4EAF-B021-3C4D5E6F7081</a:ObjectID><a:Name>fk_open_api_route_listener</a:Name><a:Code>fk_open_api_route_listener</a:Code>
+<a:CreationDate>1796947200</a:CreationDate><a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1796947200</a:ModificationDate><a:Modifier>张柏子</a:Modifier>
+<a:GlobalObjectID/><a:Entity1ToEntity2RoleCardinality>0,n</a:Entity1ToEntity2RoleCardinality><a:Entity2ToEntity1RoleCardinality>1,1</a:Entity2ToEntity1RoleCardinality>
+<c:Object1><o:Entity Ref="o119"/></c:Object1><c:Object2><o:Entity Ref="o237"/></c:Object2>
+<c:Joins><o:RelationshipJoin Id="o201"><a:ObjectID>5F607182-9DAE-4FB0-C132-4D5E6F708192</a:ObjectID><a:CreationDate>1796947200</a:CreationDate><a:Creator>张柏子</a:Creator><a:ModificationDate>1796947200</a:ModificationDate><a:Modifier>张柏子</a:Modifier><a:GlobalObjectID/><c:Object1><o:EntityAttribute Ref="o121"/></c:Object1><c:Object2><o:EntityAttribute Ref="o278"/></c:Object2></o:RelationshipJoin></c:Joins>
 </o:Relationship>
 </c:Relationships>
 <c:TargetModels>

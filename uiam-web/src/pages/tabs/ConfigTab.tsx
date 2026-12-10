@@ -38,8 +38,7 @@ import type {
   Balancer,
   Gateway,
   Listener,
-  OpenApiCredential,
-  OpenApiRule,
+  Release,
   Route,
 } from '../../lib/types'
 import { BalancerForm } from '../../components/BalancerForm'
@@ -55,10 +54,10 @@ import { GlobalBand } from '../graph/GlobalBand'
 import { Inspector } from '../graph/Inspector'
 import { BalancersTab } from './BalancersTab'
 import { ListenersTab } from './ListenersTab'
+import { ReleasesTab } from './ReleasesTab'
 import { RoutesTab } from './RoutesTab'
-import { OpenApiTab } from './OpenApiTab'
 
-type View = 'graph' | 'table' | 'openapi'
+type View = 'graph' | 'table' | 'releases'
 
 const INS_OPEN_KEY = 'uiam-inspector-open'
 
@@ -68,11 +67,11 @@ export function ConfigTab({
   listeners,
   routes,
   balancers,
-  credentials,
-  openApiRules,
+  releases,
   loading,
   onChanged,
   onEditGateway,
+  onRollback,
   published,
 }: {
   gateway: Gateway
@@ -80,11 +79,11 @@ export function ConfigTab({
   listeners: Listener[]
   routes: Route[]
   balancers: Balancer[]
-  credentials: OpenApiCredential[]
-  openApiRules: OpenApiRule[]
+  releases: Release[]
   loading: boolean
   onChanged: () => void
   onEditGateway: () => void
+  onRollback: (release: Release) => void
   published?: { version: number; checksum: string }
 }) {
   const toast = useToast()
@@ -440,11 +439,11 @@ export function ConfigTab({
             表格
           </button>
           <button
-            className={cx('seg-item', view === 'openapi' && 'on')}
-            onClick={() => setView('openapi')}
-            title="旧开放 API 的组织授权、SM2 密钥与限流规则"
+            className={cx('seg-item', view === 'releases' && 'on')}
+            onClick={() => setView('releases')}
+            title="历史发布版本与回滚"
           >
-            开放 API
+            发布历史
           </button>
         </div>
       </div>
@@ -565,13 +564,10 @@ export function ConfigTab({
           />
         </div>
       ) : (
-        <OpenApiTab
-          gatewayId={gatewayId}
-          credentials={credentials}
-          rules={openApiRules}
-          routes={routes}
+        <ReleasesTab
+          releases={releases}
           loading={loading}
-          onChanged={onChanged}
+          onRollback={onRollback}
         />
       )}
 

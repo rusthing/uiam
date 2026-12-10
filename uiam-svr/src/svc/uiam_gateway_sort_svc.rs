@@ -24,6 +24,12 @@ pub const SORT_GATEWAY_ROUTE: FlatSort = FlatSort {
     ..FlatSort::new("uiam_gateway_route").with_group("listener_id")
 };
 
+/// 开放 API 路由：按监听器分组，排序列为 `sort_order`。
+pub const SORT_OPEN_API_ROUTE: FlatSort = FlatSort {
+    sort_col: "sort_order",
+    ..FlatSort::new("uiam_open_api_route").with_group("listener_id")
+};
+
 /// # 路由重排
 ///
 /// 提交的 id 必须恰好覆盖同一监听器的全部路由，事务内按提交顺序写回 `1..n`。
@@ -34,6 +40,21 @@ pub async fn reorder_gateway_route(
     let db = get_db_conn()?;
     let tx = begin_transaction(db.as_ref()).await?;
     let affected = framework_reorder_flat(&tx, &SORT_GATEWAY_ROUTE, &ids, Some(operator_id)).await?;
+    commit_transaction(tx).await?;
+    Ok(affected)
+}
+
+/// # 开放 API 路由重排
+///
+/// 提交的 id 必须恰好覆盖同一监听器的全部开放 API 路由，事务内按提交顺序
+/// 写回 `1..n`。
+pub async fn reorder_open_api_route(
+    ids: Vec<u64>,
+    operator_id: u64,
+) -> Result<u64, SvcError> {
+    let db = get_db_conn()?;
+    let tx = begin_transaction(db.as_ref()).await?;
+    let affected = framework_reorder_flat(&tx, &SORT_OPEN_API_ROUTE, &ids, Some(operator_id)).await?;
     commit_transaction(tx).await?;
     Ok(affected)
 }

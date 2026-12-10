@@ -25,7 +25,7 @@
 
 use crate::dao::{
     UiamGatewayBalancerDao, UiamGatewayListenerDao, UiamGatewayRouteDao,
-    UiamOpenApiCredentialDao, UiamOpenApiRuleDao,
+    UiamOpenApiCredentialDao, UiamOpenApiRouteDao, UiamOpenApiRuleDao,
 };
 use crate::kv::get_consul_kv;
 use crate::mo::uiam_gateway::ActiveModel as GatewayActiveModel;
@@ -42,6 +42,9 @@ use crate::mo::uiam_gateway_route::Entity as RouteEntity;
 use crate::mo::uiam_open_api_credential::ActiveModel as CredentialActiveModel;
 use crate::mo::uiam_open_api_credential::Column as CredentialColumn;
 use crate::mo::uiam_open_api_credential::Entity as CredentialEntity;
+use crate::mo::uiam_open_api_route::ActiveModel as OpenApiRouteActiveModel;
+use crate::mo::uiam_open_api_route::Column as OpenApiRouteColumn;
+use crate::mo::uiam_open_api_route::Entity as OpenApiRouteEntity;
 use crate::mo::uiam_open_api_rule::ActiveModel as RuleActiveModel;
 use crate::mo::uiam_open_api_rule::Column as RuleColumn;
 use crate::mo::uiam_open_api_rule::Entity as RuleEntity;
@@ -360,6 +363,11 @@ where
             .await
             .map_err(db_err)?;
     }
+    OpenApiRouteEntity::delete_many()
+        .filter(OpenApiRouteColumn::GatewayId.eq(gateway_id))
+        .exec(db)
+        .await
+        .map_err(db_err)?;
     ListenerEntity::delete_many()
         .filter(ListenerColumn::GatewayId.eq(gateway_id))
         .exec(db)
@@ -383,6 +391,7 @@ where
         .map_err(db_err)?;
 
     // ---- 插入新数据 ----
+    let mut inserted_listener_ids = Vec::with_capacity(plan.listeners.len());
     for listener in &plan.listeners {
         let model = UiamGatewayListenerDao::insert(
             ListenerActiveModel {
@@ -398,6 +407,7 @@ where
         )
         .await
         .map_err(SvcError::from)?;
+        inserted_listener_ids.push(model.id);
 
         for route in &listener.routes {
             UiamGatewayRouteDao::insert(
@@ -431,6 +441,43 @@ where
                 name: Set(balancer.name.clone()),
                 config_json: Set(balancer.config_json.clone()),
                 enabled: Set(true),
+                creater_id: Set(operator_id_i64),
+                ..Default::default()
+            },
+            db,
+        )
+        .await
+        .map_err(SvcError::from)?;
+    }
+
+    // 独立开放 API 路由：listener_index 映射到刚生成的监听器 id
+    for api in &plan.open_api_routes {
+        let listener_id = inserted_listener_ids
+            .get(api.listener_index)
+            .copied()
+            .ok_or_else(|| {
+                SvcError::Validation(
+                    validator::ValidationError::new("open_api_route_listener_invalid")
+                        .with_message(Cow::Owned(format!(
+                            "开放 API 路由 {} 指向不存在的监听器下标 {}",
+                            api.name, api.listener_index
+                        ))),
+                )
+            })?;
+        UiamOpenApiRouteDao::insert(
+            OpenApiRouteActiveModel {
+                gateway_id: Set(gateway_id),
+                listener_id: Set(listener_id),
+                sort_order: Set(api.sort_order),
+                name: Set(api.name.clone()),
+                src_method: Set(api.src_method.clone()),
+                src_uri: Set(api.src_uri.clone()),
+                dest_addr: Set(api.dest_addr.clone()),
+                dest_method: Set(api.dest_method.clone()),
+                dest_uri: Set(api.dest_uri.clone()),
+                is_body: Set(api.is_body),
+                enabled: Set(api.enabled),
+                remark: Set(Some("从 gatex TOML 导入".to_string())),
                 creater_id: Set(operator_id_i64),
                 ..Default::default()
             },
@@ -615,6 +662,7 @@ fn build_vo(
         tcp_listeners: plan.tcp_listener_count() as u32,
         http_routes: plan.http_route_count() as u32,
         tcp_routes: plan.tcp_route_count() as u32,
+        api_routes: plan.open_api_route_count() as u32,
         balancers: plan.balancers.len() as u32,
         consul_key: consul_key.to_string(),
         checksum: rendered.checksum.clone(),

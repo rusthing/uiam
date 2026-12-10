@@ -38,6 +38,8 @@ pub struct UiamGatewayImportVo {
     pub http_routes: u32,
     /// TCP 路由数量
     pub tcp_routes: u32,
+    /// 独立开放 API 路由数量
+    pub api_routes: u32,
     /// 负载均衡器数量
     pub balancers: u32,
 

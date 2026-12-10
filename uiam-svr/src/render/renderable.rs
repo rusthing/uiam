@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use uiam_api::dic::ListenerKind;
 use uiam_api::vo::{
     UiamGatewayBalancerVo, UiamGatewayListenerVo, UiamGatewayRouteVo, UiamGatewayVo,
+    UiamOpenApiRouteVo,
 };
 
 /// # 渲染输入
@@ -43,6 +44,9 @@ pub struct RenderInput {
     /// 该实例下的全部路由（含停用的）。可以混着不同监听器的路由，
     /// 渲染器按 `listener_id` 分组；不属于本批监听器的路由会被忽略
     pub routes: Vec<UiamGatewayRouteVo>,
+    /// 独立维护的开放 API 路由（含停用的）。渲染时合成
+    /// `access-policy = "api"` 的 HTTP 路由，排在普通路由之后
+    pub api_routes: Vec<UiamOpenApiRouteVo>,
     /// 该实例下的全部负载均衡器（含停用的）
     pub balancers: Vec<UiamGatewayBalancerVo>,
     /// 开放 API 授权与限流；None = 没有结构化配置，允许 extra_toml 补该段。
@@ -137,8 +141,38 @@ impl RenderInput {
         listeners.sort_by_key(|l| (l.sort_no, l.id.0));
 
         // ---- 路由：按监听器分组，组内过滤停用 + 排序 ----
+        //
+        // 开放 API 路由独立成表，这里把它们合成普通路由再走同一套渲染逻辑：
+        // - 匹配条件是 `METHOD:src_uri` 的前缀
+        // - 目标只表达主机，路径/方法与 is_body 进 `api`
+        // - 排序号加 1000，确保普通路由先匹配
+        let http_listener_ids: BTreeSet<u64> = self
+            .listeners
+            .iter()
+            .filter(|listener| listener.kind == ListenerKind::Http)
+            .map(|listener| listener.id.0)
+            .collect();
+        let mut synthesized_routes: Vec<UiamGatewayRouteVo> = Vec::new();
+        for api in &self.api_routes {
+            if !api.enabled {
+                warnings.push(format!(
+                    "开放 API 路由 #{}（{}）已停用，不参与渲染",
+                    api.id, api.name
+                ));
+                continue;
+            }
+            if !http_listener_ids.contains(&api.listener_id.0) {
+                warnings.push(format!(
+                    "开放 API 路由 #{}（{}）挂在不存在的 HTTP 监听器 #{} 上，已忽略",
+                    api.id, api.name, api.listener_id
+                ));
+                continue;
+            }
+            synthesized_routes.push(synthesize_api_route(api));
+        }
+
         let mut routes_by_listener: BTreeMap<u64, Vec<&UiamGatewayRouteVo>> = BTreeMap::new();
-        for route in &self.routes {
+        for route in self.routes.iter().chain(synthesized_routes.iter()) {
             if !route.enabled {
                 warnings.push(format!("路由 #{}（{}）已停用，不参与渲染", route.id, route.name));
                 continue;
@@ -387,6 +421,55 @@ impl RenderInput {
             },
             warnings,
         })
+    }
+}
+
+/// # 把独立维护的开放 API 路由合成为网关路由
+///
+/// 渲染层面不区分「来自哪张表」：合成一条 `Prefix METHOD:src_uri` +
+/// `Host dest_addr` + `api` 协议配置的路由，后续与普通路由走完全相同的
+/// 过滤、排序、服务通配剔除与自检。
+///
+/// 排序号加 1000：普通路由先匹配，避免一条通用的 `/` 前缀把开放 API 挡住，
+/// 也避免开放 API 路由挤占普通路由的优先级。
+fn synthesize_api_route(api: &UiamOpenApiRouteVo) -> UiamGatewayRouteVo {
+    let method = api.src_method.trim().to_ascii_uppercase();
+    let urn = format!("{}:{}", method, api.src_uri.trim());
+    let matcher_json = serde_json::json!({
+        "type": "Prefix",
+        "urn": [urn],
+    })
+    .to_string();
+    let to_json = serde_json::json!({
+        "type": "Host",
+        "addr": api.dest_addr.trim(),
+    })
+    .to_string();
+    let api_json = serde_json::json!({
+        "dest-method": api.dest_method.trim().to_ascii_uppercase(),
+        "dest-uri": api.dest_uri.trim(),
+        "is-body": api.is_body,
+    })
+    .to_string();
+
+    UiamGatewayRouteVo {
+        id: api.id,
+        listener_id: api.listener_id,
+        sort_no: 1000i32.saturating_add(api.sort_order),
+        name: api.name.clone(),
+        matcher_json,
+        to_json,
+        log_json: None,
+        filters_json: None,
+        timeout_json: None,
+        limit_json: None,
+        api_json: Some(api_json),
+        auth: None,
+        enabled: true,
+        creater_id: 0u64.into(),
+        create_ms: 0u64.into(),
+        updater_id: 0u64.into(),
+        update_ms: 0u64.into(),
     }
 }
 

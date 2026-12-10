@@ -38,6 +38,12 @@ import type {
   ListenerPayload,
   OpenApiCredential,
   OpenApiCredentialPayload,
+  OpenApiCallLogPage,
+  OpenApiCallLogQuery,
+  OpenApiDebugPayload,
+  OpenApiDebugResult,
+  OpenApiRoute,
+  OpenApiRoutePayload,
   OpenApiRule,
   OpenApiRulePayload,
   PublishResult,
@@ -281,6 +287,22 @@ export const api = {
     add: (p: OpenApiRulePayload) => request<OpenApiRule>('POST', '/uiam/open-api-rule', p),
     update: (p: OpenApiRulePayload) => request<OpenApiRule>('PUT', '/uiam/open-api-rule', p),
     remove: (id: string) => request<unknown>('DELETE', `/uiam/open-api-rule/${id}`),
+  },
+  openApiRoute: {
+    listByGateway: (gatewayId: string) =>
+      listOf<OpenApiRoute>('/uiam/open-api-route/list' + qs({ gatewayId })),
+    add: (p: OpenApiRoutePayload) => request<OpenApiRoute>('POST', '/uiam/open-api-route', p),
+    update: (p: OpenApiRoutePayload) => request<OpenApiRoute>('PUT', '/uiam/open-api-route', p),
+    remove: (id: string) => request<unknown>('DELETE', `/uiam/open-api-route/${id}`),
+    reorder: (ids: string[]) => request<number>('POST', '/uiam/open-api-route/reorder', { ids }),
+  },
+  openApiLog: {
+    page: (query: OpenApiCallLogQuery) =>
+      request<OpenApiCallLogPage>('GET', '/uiam/open-api-call-log/page' + qs({ ...query })),
+  },
+  openApi: {
+    debug: (payload: OpenApiDebugPayload) =>
+      request<OpenApiDebugResult>('POST', '/uiam/open-api-debug/run', payload),
   },
   release: {
     /** 历史版本：按版本号倒序（服务端不保证顺序，前端自己排） */

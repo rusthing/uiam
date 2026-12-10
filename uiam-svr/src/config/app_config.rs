@@ -27,6 +27,9 @@ pub struct AppConfig {
     /// 对外 API 客户端。`adm` 用于查询当前用户的角色，选生效桌面布局
     #[serde(default = "HashMap::new")]
     pub api: HashMap<String, ApiClientConfig>,
+    /// NATS 连接；配置后订阅开放 API 调用日志并落库
+    #[serde(default)]
+    pub nats: Option<robotech::mq::nats::NatsConfig>,
 }
 
 /// # Consul KV 配置

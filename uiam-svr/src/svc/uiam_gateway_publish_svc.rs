@@ -73,6 +73,7 @@ use crate::mo::uiam_gateway_release::Entity as ReleaseEntity;
 use crate::mo::uiam_gateway_release::Model as ReleaseModel;
 use crate::mo::uiam_gateway_route::Entity as RouteEntity;
 use crate::mo::uiam_open_api_credential::Entity as OpenApiCredentialEntity;
+use crate::mo::uiam_open_api_route::Entity as OpenApiRouteEntity;
 use crate::mo::uiam_open_api_rule::Entity as OpenApiRuleEntity;
 use crate::render::{PreviousRelease, RenderInput, RenderedConfig, checksum, render};
 use robotech::api::U64;
@@ -988,6 +989,15 @@ where
         .await
         .map_err(db_err)?;
 
+    let api_routes = OpenApiRouteEntity::find()
+        .filter(crate::mo::uiam_open_api_route::Column::GatewayId.eq(gateway_id_i64))
+        .order_by_asc(crate::mo::uiam_open_api_route::Column::ListenerId)
+        .order_by_asc(crate::mo::uiam_open_api_route::Column::SortOrder)
+        .order_by_asc(crate::mo::uiam_open_api_route::Column::Id)
+        .all(db)
+        .await
+        .map_err(db_err)?;
+
     let credentials = OpenApiCredentialEntity::find()
         .filter(crate::mo::uiam_open_api_credential::Column::GatewayId.eq(gateway_id_i64))
         .order_by_asc(crate::mo::uiam_open_api_credential::Column::SortOrder)
@@ -1033,6 +1043,10 @@ where
             .map(UiamGatewayListenerVo::from)
             .collect(),
         routes: routes.into_iter().map(UiamGatewayRouteVo::from).collect(),
+        api_routes: api_routes
+            .into_iter()
+            .map(uiam_api::vo::UiamOpenApiRouteVo::from)
+            .collect(),
         balancers: balancers
             .into_iter()
             .map(UiamGatewayBalancerVo::from)

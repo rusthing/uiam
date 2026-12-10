@@ -36,6 +36,8 @@ async fn setup(
 
     setup_id_worker(app_config.id_worker.clone(), changed).await?;
     setup_db_conn(app_config.db.clone(), changed).await?;
+    // 开放 API 调用日志：NATS 连不上只告警，不阻塞启动。
+    uiam_svr::nats_call_log::setup(&app_config.nats, changed).await?;
     // 放在 Web 之前：Web 一起来就可能有人点「发布」，那时 KV 客户端必须已经就位。
     // 这里失败直接让进程起不来——[consul] 配错了的服务，起来了也发布不了，
     // 与其等用户点发布才发现，不如启动时就报。

@@ -275,6 +275,7 @@ mod tests {
                 updater_id: 1u64.into(),
                 update_ms: 0u64.into(),
             }],
+            api_routes: vec![],
             balancers: vec![UiamGatewayBalancerVo {
                 id: 30u64.into(),
                 gateway_id: 1u64.into(),
