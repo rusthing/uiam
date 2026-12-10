@@ -61,7 +61,7 @@ pub struct UiamGatewayPublishBatchDto {
     ///
     /// 顺序即发布顺序。为空时只返回空结果，不报错——批量发布按钮在没勾选时
     /// 也不该变成一个「参数错误」弹窗。
-    pub ids: Vec<u64>,
+    pub ids: Vec<robotech::api::U64>,
 
     /// 只预检，不写库、不推 KV
     ///

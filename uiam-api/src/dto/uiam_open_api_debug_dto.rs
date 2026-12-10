@@ -1,3 +1,4 @@
+use robotech::api::U64;
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -35,9 +36,9 @@ pub struct UiamOpenApiCallLogQuery {
 #[serde(rename_all = "camelCase")]
 pub struct UiamOpenApiDebugDto {
     /// 网关实例 ID（用于校验授权归属）
-    pub gateway_id: u64,
+    pub gateway_id: U64,
     /// 使用哪个授权（authCode + 私钥）
-    pub credential_id: u64,
+    pub credential_id: U64,
     /// 目标网关根地址，如 `http://127.0.0.1:8080`
     pub base_url: String,
     /// 源请求方法，缺省 POST

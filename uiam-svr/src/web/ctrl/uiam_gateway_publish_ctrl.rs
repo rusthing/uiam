@@ -238,7 +238,7 @@ pub async fn publish_batch_handler(
     let operator_id = get_current_user_id(&headers)?.0;
     let options = BatchPublishOptions {
         operator_id,
-        ids: dto.ids,
+        ids: dto.ids.into_iter().map(|id| id.value()).collect(),
         dry_run: dto.dry_run,
         force: dto.force,
         confirm_restart: dto.confirm_restart,

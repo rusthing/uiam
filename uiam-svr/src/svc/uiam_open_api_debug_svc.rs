@@ -38,12 +38,12 @@ fn bad_request(message: impl Into<String>) -> SvcError {
 /// [`UiamOpenApiDebugVo`]：请求回显 + 响应正文 + 可选签名校验结论
 pub async fn debug_open_api(dto: UiamOpenApiDebugDto) -> Result<UiamOpenApiDebugVo, SvcError> {
     let db = get_db_conn()?;
-    let credential = CredentialEntity::find_by_id(dto.credential_id as i64)
+    let credential = CredentialEntity::find_by_id(dto.credential_id.0 as i64)
         .one(db.as_ref())
         .await
         .map_err(|e| SvcError::Runtime(anyhow::anyhow!("查询开放 API 授权失败: {e}")))?
         .ok_or_else(|| SvcError::NotFound("开放 API 授权不存在".to_string()))?;
-    if credential.gateway_id != dto.gateway_id as i64 {
+    if credential.gateway_id != dto.gateway_id.0 as i64 {
         return Err(bad_request("授权不属于该网关实例"));
     }
     if !credential.enabled {
