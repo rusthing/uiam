@@ -17,9 +17,10 @@
 
 use crate::render::RenderError;
 use gatex_svr::config::{
-    AuthConfig, BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpsConfig,
-    ResponseFilterConfig, RouteConfig, RouteLimitConfig, RouteMatcherConfig, RouteTimeoutConfig,
-    StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig, UpstreamErrorConfig,
+    AuthConfig, BalancerConfig, ListenerAddrConfig, ListenerConfig, LogConfig, OpenApiConfig,
+    OpsConfig, ResponseFilterConfig, RouteConfig, RouteLimitConfig, RouteMatcherConfig,
+    RouteTimeoutConfig, StaticConfig, TcpListenerConfig, TcpRouteConfig, TcpRouteMatcherConfig,
+    UpstreamErrorConfig,
 };
 use robotech::web::route_policy::AccessPolicy;
 use serde::Serialize;
@@ -44,6 +45,8 @@ pub struct RenderInput {
     pub routes: Vec<UiamGatewayRouteVo>,
     /// 该实例下的全部负载均衡器（含停用的）
     pub balancers: Vec<UiamGatewayBalancerVo>,
+    /// 开放 API 授权与限流；None = 没有结构化配置，允许 extra_toml 补该段。
+    pub open_api: Option<OpenApiConfig>,
 }
 
 /// # 渲染中间产物
@@ -93,6 +96,9 @@ pub struct RenderableAppConfig {
     /// null 时不写这一段：老实例的 `[auth]` 还在 extra_toml 里，不能重复渲染。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth: Option<AuthConfig>,
+    /// 旧开放 API 授权与限流（`[open-api]`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_api: Option<OpenApiConfig>,
 }
 
 impl RenderInput {
@@ -221,10 +227,14 @@ impl RenderInput {
                             // 旧 `auth = true` 的路由届时是要判权的；映射成 `authn` 等于
                             // 在那一天悄悄把它们降级成「只要求登录」。要 `authn` 这一档得
                             // 等管理面真的把五档做出来，而不是在这里猜。
-                            access_policy: match route.auth {
-                                Some(true) => Some(AccessPolicy::Authz),
-                                Some(false) => Some(AccessPolicy::Public),
-                                None => None,
+                            access_policy: if route.api_json.as_deref().is_some_and(|v| !v.trim().is_empty()) {
+                                Some(AccessPolicy::Api)
+                            } else {
+                                match route.auth {
+                                    Some(true) => Some(AccessPolicy::Authz),
+                                    Some(false) => Some(AccessPolicy::Public),
+                                    None => None,
+                                }
                             },
                             // 不再写已废弃的 `auth`：两种写法同时出现虽然网关按
                             // 「`access-policy` 优先」处理，但配置里留两个互相表达的键，
@@ -248,6 +258,12 @@ impl RenderInput {
                                 "route",
                                 route.id.0,
                                 "limit_json",
+                            )?,
+                            api: parse_opt_json::<gatex_svr::config::OpenApiRouteConfig>(
+                                &route.api_json,
+                                "route",
+                                route.id.0,
+                                "api_json",
                             )?,
                         });
                     }
@@ -304,6 +320,38 @@ impl RenderInput {
             }
         }
 
+        // ---- 开放 API：全局参数 + 启用中的授权与规则 ----
+        let open_api_base: Option<OpenApiConfig> = parse_opt_json(
+            &self.gateway.open_api_json,
+            "gateway",
+            self.gateway.id.0,
+            "open_api_json",
+        )?;
+        let open_api = match open_api_base.or_else(|| self.open_api.clone()) {
+            None => None,
+            Some(mut config) => {
+            // 子表是授权/规则的真源，覆盖 JSON 中同名字段，避免两处维护。
+            if let Some(children) = self.open_api.as_ref() {
+                config.credentials = children.credentials.clone();
+                config.flow_rules = children.flow_rules.clone();
+            }
+            config = config.normalized();
+            let skipped_credentials = config.credentials.iter().filter(|c| !c.enabled).count();
+            let skipped_rules = config.flow_rules.iter().filter(|r| !r.enabled).count();
+            if skipped_credentials > 0 {
+                warnings.push(format!(
+                    "开放 API：{skipped_credentials} 条停用授权不参与渲染"
+                ));
+            }
+            if skipped_rules > 0 {
+                warnings.push(format!("开放 API：{skipped_rules} 条停用限流规则不参与渲染"));
+            }
+                config.credentials.retain(|c| c.enabled);
+                config.flow_rules.retain(|r| r.enabled);
+                Some(config)
+            }
+        };
+
         // ---- 实例级可选段 ----
         let ops: Option<OpsConfig> =
             parse_opt_json(&self.gateway.ops_json, "gateway", self.gateway.id.0, "ops_json")?;
@@ -335,6 +383,7 @@ impl RenderInput {
                 upstream_error,
                 ops,
                 auth,
+                open_api,
             },
             warnings,
         })

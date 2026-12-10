@@ -6,6 +6,8 @@ pub mod uiam_gateway_publish_ctrl;
 pub mod uiam_gateway_release_ctrl;
 pub mod uiam_gateway_route_ctrl;
 pub mod uiam_gateway_route_reorder_ctrl;
+pub mod uiam_open_api_credential_ctrl;
+pub mod uiam_open_api_rule_ctrl;
 pub mod uiam_pref_ctrl;
 pub mod uiam_site_ctrl;
 pub mod uiam_widget_ctrl;

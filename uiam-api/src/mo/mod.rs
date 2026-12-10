@@ -7,6 +7,8 @@ pub mod uiam_gateway_balancer;
 pub mod uiam_gateway_listener;
 pub mod uiam_gateway_release;
 pub mod uiam_gateway_route;
+pub mod uiam_open_api_credential;
+pub mod uiam_open_api_rule;
 pub mod uiam_option;
 pub mod uiam_user_pref;
 pub mod uiam_widget;

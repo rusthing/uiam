@@ -33,7 +33,9 @@
 //! 能看到 pingora 的线程数。
 
 use crate::render::{RenderError, RenderInput, RenderedConfig};
-use gatex_svr::config::{AppConfig, RouteConfig, RouteMatcherConfig, TcpRouteConfig};
+use gatex_svr::config::{
+    AppConfig, OpenApiConfig, RouteConfig, RouteMatcherConfig, TcpRouteConfig,
+};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use uiam_api::dic::ListenerKind;
@@ -46,10 +48,11 @@ use uiam_api::vo::{
 /// 出现在这份清单里的键**不能**进 `extra_toml`：渲染时它们由数据库生成，
 /// `extra_toml` 里同名段会被忽略（并告警）。反过来，不在这份清单里的顶层键
 /// （`pingora-conf` 及任何未知键）必须进 `extra_toml`，否则会被静默丢掉。
-const STRUCTURED_KEYS: [&str; 7] = [
+const STRUCTURED_KEYS: [&str; 8] = [
     "balancers",
     "static",
     "listeners",
+    "open-api",
     "tcp-listeners",
     "upstream-error",
     "ops",
@@ -77,6 +80,12 @@ pub struct ImportPlan {
     pub upstream_error_json: Option<String>,
     /// 实例级认证配置（gatex `[auth]`）
     pub auth_json: Option<String>,
+    /// 开放 API 全局参数；授权与规则单独拆出
+    pub open_api_json: Option<String>,
+    /// 从 TOML 拆出的开放 API 授权
+    pub open_api_credentials: Vec<PlannedOpenApiCredential>,
+    /// 从 TOML 拆出的限流规则，保留原 ID 以延续 Redis 计数键
+    pub open_api_rules: Vec<PlannedOpenApiRule>,
     /// 监听器（HTTP 在前、TCP 在后，各自保持原始顺序）
     pub listeners: Vec<PlannedListener>,
     /// 负载均衡器（按名字排序，保证同一份 TOML 每次导入结果一致）
@@ -117,8 +126,31 @@ pub struct PlannedRoute {
     pub timeout_json: Option<String>,
     /// 限流（JSON）；没配就留空，等于不限流
     pub limit_json: Option<String>,
+    /// 旧开放 API 协议（JSON）；None = 普通代理路由
+    pub api_json: Option<String>,
     /// 是否要求认证（对应 gatex 路由的 `auth`）；None = TOML 里没写，随实例默认
     pub auth: Option<bool>,
+}
+
+/// 计划中的开放 API 授权。
+#[derive(Debug, Clone)]
+pub struct PlannedOpenApiCredential {
+    pub code: String,
+    pub sign_user_id: String,
+    pub public_key: String,
+    pub private_key: Option<String>,
+    pub seq_no: i32,
+    pub enabled: bool,
+}
+
+/// 计划中的开放 API 限流规则。`id` 是 gatex/Redis 计数键的一部分。
+#[derive(Debug, Clone)]
+pub struct PlannedOpenApiRule {
+    pub id: u64,
+    pub resource_code: String,
+    pub quantity: i32,
+    pub time_cycle: i32,
+    pub enabled: bool,
 }
 
 /// 计划中的一个负载均衡器
@@ -177,6 +209,7 @@ impl ImportPlan {
                     filters_json: route.filters_json.clone(),
                     timeout_json: route.timeout_json.clone(),
                     limit_json: route.limit_json.clone(),
+                    api_json: route.api_json.clone(),
                     auth: route.auth,
                     enabled: true,
                     creater_id: 0u64.into(),
@@ -205,11 +238,46 @@ impl ImportPlan {
             })
             .collect();
 
+        let open_api = if gateway.open_api_json.is_some()
+            || !self.open_api_credentials.is_empty()
+            || !self.open_api_rules.is_empty()
+        {
+            Some(OpenApiConfig {
+                credentials: self
+                    .open_api_credentials
+                    .iter()
+                    .map(|item| gatex_svr::config::OpenApiCredentialConfig {
+                        code: item.code.clone(),
+                        user_id: item.sign_user_id.clone(),
+                        public_key: item.public_key.clone(),
+                        private_key: item.private_key.clone(),
+                        seq_no: item.seq_no,
+                        enabled: item.enabled,
+                    })
+                    .collect(),
+                flow_rules: self
+                    .open_api_rules
+                    .iter()
+                    .map(|item| gatex_svr::config::OpenApiFlowRuleConfig {
+                        id: item.id,
+                        resource_code: item.resource_code.clone(),
+                        quantity: item.quantity.max(0) as u32,
+                        time_cycle: item.time_cycle.max(0) as u64,
+                        enabled: item.enabled,
+                    })
+                    .collect(),
+                ..Default::default()
+            })
+        } else {
+            None
+        };
+
         RenderInput {
             gateway,
             listeners,
             routes,
             balancers,
+            open_api,
         }
     }
 
@@ -344,6 +412,51 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
     } else {
         None
     };
+    // 全局参数列不能存完整 OpenApiConfig：渲染时会用子表覆盖 credentials/
+    // flow-rules，存全量会让界面与数据库出现两份真源。这里只保留三个标量。
+    let open_api_json = if raw.contains_key("open-api") {
+        let value = serde_json::json!({
+            "redis-url": &app.open_api.redis_url,
+            "max-body-bytes": app.open_api.max_body_bytes,
+            "upstream-timeout-ms": app.open_api.upstream_timeout_ms,
+        });
+        Some(value.to_string())
+    } else {
+        None
+    };
+    let open_api_credentials: Vec<PlannedOpenApiCredential> = app
+        .open_api
+        .credentials
+        .iter()
+        .map(|item| PlannedOpenApiCredential {
+            code: item.code.clone(),
+            sign_user_id: item.user_id.clone(),
+            public_key: item.public_key.clone(),
+            private_key: item.private_key.clone(),
+            seq_no: item.seq_no,
+            enabled: item.enabled,
+        })
+        .collect();
+    let open_api_rules: Vec<PlannedOpenApiRule> = app
+        .open_api
+        .flow_rules
+        .iter()
+        .map(|item| PlannedOpenApiRule {
+            id: item.id,
+            resource_code: item.resource_code.clone(),
+            quantity: i32::try_from(item.quantity).unwrap_or(i32::MAX),
+            time_cycle: i32::try_from(item.time_cycle).unwrap_or(i32::MAX),
+            enabled: item.enabled,
+        })
+        .collect();
+    if raw.contains_key("open-api") {
+        warnings.push(format!(
+            "开放 API 已拆成 {} 条授权与 {} 条限流规则；规则 ID 原样保留，避免 Redis 计数键变化。\
+             导入会整段替换该实例现有的授权与规则",
+            open_api_credentials.len(),
+            open_api_rules.len()
+        ));
+    }
 
     // ---- 监听器 ----
     let mut listeners = Vec::new();
@@ -395,6 +508,9 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
         static_json,
         upstream_error_json,
         auth_json,
+        open_api_json,
+        open_api_credentials,
+        open_api_rules,
         listeners,
         balancers,
         warnings,
@@ -534,6 +650,7 @@ pub fn signature(app: &AppConfig) -> Result<BTreeMap<String, String>, RenderErro
         to_json(&app.upstream_error)?,
     );
     parts.insert("ops".to_string(), to_json(&app.ops)?);
+    parts.insert("open-api".to_string(), to_json(&app.open_api)?);
 
     Ok(parts)
 }
@@ -605,6 +722,7 @@ fn plan_http_routes(routes: &[RouteConfig]) -> Result<Vec<PlannedRoute>, RenderE
             // 「没配」和「配成默认值」必须是两种状态，否则上游改默认值这边不会跟。
             timeout_json: route.timeout.as_ref().map(to_json).transpose()?,
             limit_json: route.limit.as_ref().map(to_json).transpose()?,
+            api_json: route.api.as_ref().map(to_json).transpose()?,
             auth: route.auth,
         });
     }
@@ -629,6 +747,7 @@ fn plan_tcp_routes(routes: &[TcpRouteConfig]) -> Result<Vec<PlannedRoute>, Rende
             // TCP 路由的 `timeout` / `limit` 是 HTTP 概念，TCP 监听器上不生效
             timeout_json: None,
             limit_json: None,
+            api_json: None,
             // TCP 层没有 HTTP 头也没有令牌，认证是 HTTP 路由的概念
             auth: None,
         });
@@ -762,6 +881,7 @@ root-dir = "static"
             static_json: None,
             upstream_error_json: None,
             auth_json: None,
+            open_api_json: None,
             remark: None,
             enabled: true,
             creater_id: 1u64.into(),
@@ -779,6 +899,7 @@ root-dir = "static"
             static_json: plan.static_json.clone(),
             upstream_error_json: plan.upstream_error_json.clone(),
             auth_json: plan.auth_json.clone(),
+            open_api_json: plan.open_api_json.clone(),
             ..gateway_vo()
         }
     }
@@ -846,6 +967,55 @@ root-dir = "static"
             .collect();
         assert_eq!(names, vec!["前缀 /adm", "精确 /health", "正则 ^/v[0-9]+/"]);
         assert_eq!(plan.listeners[1].routes[0].name, "TCP 默认 #1");
+    }
+
+    #[test]
+    fn 开放_api_配置导入后可无损往返() {
+        // 仅验证拆解/渲染往返；密钥使用旧 signTest 的测试私钥，公钥由
+        // gatex 在试装配时从私钥推导的路径不在导入器内，因此这里直接使用
+        // 一对已知可解析的测试编码，避免依赖真实环境密钥。
+        let text = format!(
+            r#"{SAMPLE}
+
+[[listeners.routes]]
+matcher = {{ type = "Prefix", urn = ["POST:/legacy/person"] }}
+to = {{ type = "Host", addr = "127.0.0.1:8080" }}
+access-policy = "api"
+api = {{ dest-method = "POST", dest-uri = "/person/save", is-body = true }}
+
+[open-api]
+redis-url = "redis://127.0.0.1:6379/9"
+max-body-bytes = 2097152
+upstream-timeout-ms = 30000
+
+[[open-api.credentials]]
+code = "ORG_A"
+user-id = "LlHhLlJiTtYiSsFfRrZzPpTt20231226"
+public-key = "MDNiNzU5YTYwYjJjYzAzNmM3ZWM2Y2Q2M2JjMWVjZjZmODExMGEwYTFjMWM1MDUwZDAyOGUzOTQ1ODZlNDQ4NjU2"
+private-key = "M2RjOWJmNzcxOTQ5Y2VjNDk3MjY3YTQ3YTE2OWUxNmNkMmNkOWIxY2QyZDdhMGQ5MDQ0NjUzZDgzZWFjOWFmMA=="
+seq-no = 2
+enabled = true
+
+[[open-api.flow-rules]]
+id = 42
+resource-code = "POST:/legacy/person:ORG_A"
+quantity = 100
+time-cycle = 60
+enabled = true
+"#
+        );
+        let plan = plan_from_toml(&text).expect("应当解析成功");
+        assert_eq!(plan.open_api_credentials.len(), 1);
+        assert_eq!(plan.open_api_rules.len(), 1);
+        assert_eq!(plan.open_api_rules[0].id, 42);
+        assert!(plan.open_api_json.as_deref().is_some_and(|v| v.contains("redis-url")));
+
+        let original: AppConfig = toml::from_str(&text).unwrap();
+        let original_raw: toml::Table = toml::from_str(&text).unwrap();
+        let rendered = render(&plan.to_render_input(plan_to_gateway(&plan)), None)
+            .expect("模拟渲染应当成功");
+        let diffs = verify(&original, &original_raw, &rendered).expect("比对");
+        assert!(diffs.is_empty(), "开放 API 往返必须无损：{diffs:#?}");
     }
 
     #[test]

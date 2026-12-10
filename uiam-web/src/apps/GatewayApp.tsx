@@ -438,6 +438,8 @@ export function GatewayApp() {
                 listeners={tree.listeners}
                 routes={tree.routes}
                 balancers={tree.balancers}
+                credentials={tree.credentials}
+                openApiRules={tree.openApiRules}
                 loading={tree.loading}
                 onChanged={tree.reload}
                 onEditGateway={() => setEditOpen(true)}

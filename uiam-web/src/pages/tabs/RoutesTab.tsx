@@ -181,11 +181,14 @@ export function RoutesTab({
                                   上一条「{describeMatcher(prev?.matcherJson)}」会吃掉这条
                                 </span>
                               )}
-                              {route.auth === true && (
+                              {route.auth === true && !route.apiJson && (
                                 <span className="text-[11px] text-warn">需认证 · 需令牌</span>
                               )}
-                              {route.auth === false && (
+                              {route.auth === false && !route.apiJson && (
                                 <span className="text-[11px] text-ink-soft">显式免认证</span>
+                              )}
+                              {route.apiJson && (
+                                <span className="text-[11px] text-brand">旧开放 API · SM2 验签</span>
                               )}
                             </div>
                           </td>

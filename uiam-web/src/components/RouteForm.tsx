@@ -21,6 +21,7 @@ import {
   FormNotice,
   Modal,
   Spinner,
+  Toggle,
   cx,
   type FormIssue,
 } from './ui'
@@ -56,6 +57,7 @@ const FIELD_TAB: Record<string, TabKey> = {
   filters: 'advanced',
   timeout: 'advanced',
   limit: 'advanced',
+  api: 'advanced',
 }
 
 interface FormState {
@@ -67,6 +69,12 @@ interface FormState {
   filtersJson: string
   timeoutJson: string
   limitJson: string
+  apiEnabled: boolean
+  destMethod: string
+  destUri: string
+  isBody: boolean
+  scriptType: string
+  scriptText: string
   auth: boolean | null
 }
 
@@ -91,7 +99,29 @@ function defaultForm(listenerId: string): FormState {
     filtersJson: '',
     timeoutJson: '',
     limitJson: '',
+    apiEnabled: false,
+    destMethod: 'POST',
+    destUri: '',
+    isBody: true,
+    scriptType: '',
+    scriptText: '',
     auth: null,
+  }
+}
+
+function readApiFields(apiJson?: string | null) {
+  if (!apiJson) return null
+  try {
+    const value = JSON.parse(apiJson) as Record<string, unknown>
+    return {
+      destMethod: typeof value['dest-method'] === 'string' ? String(value['dest-method']) : 'POST',
+      destUri: typeof value['dest-uri'] === 'string' ? String(value['dest-uri']) : '',
+      isBody: value['is-body'] !== false,
+      scriptType: typeof value['script-type'] === 'string' ? String(value['script-type']) : '',
+      scriptText: typeof value['script-text'] === 'string' ? String(value['script-text']) : '',
+    }
+  } catch {
+    return null
   }
 }
 
@@ -125,6 +155,7 @@ export function RouteForm({
 
   useEffect(() => {
     if (!open) return
+    const api = readApiFields(route?.apiJson)
     const next = route
       ? {
           listenerId: route.listenerId,
@@ -135,6 +166,12 @@ export function RouteForm({
           filtersJson: route.filtersJson ?? '',
           timeoutJson: route.timeoutJson ?? '',
           limitJson: route.limitJson ?? '',
+          apiEnabled: Boolean(route.apiJson?.trim()),
+          destMethod: api?.destMethod ?? 'POST',
+          destUri: api?.destUri ?? '',
+          isBody: api?.isBody ?? true,
+          scriptType: api?.scriptType ?? '',
+          scriptText: api?.scriptText ?? '',
           auth: route.auth,
         }
       : defaultForm(presetListenerId ?? listeners[0]?.id ?? '')
@@ -163,12 +200,26 @@ export function RouteForm({
     .filter((f) => f.value.trim() && !isValidJson(f.value))
     .map((f) => ({ text: `${f.label}的 JSON 语法有误`, target: f.key }))
 
+  const destUri = form.destUri.trim()
+  const apiMissing = form.apiEnabled &&
+    (!destUri.startsWith('/') || destUri.startsWith('//'))
+    ? [{ text: '开放 API 上游路径必须是以单个 / 开头的精确路径', target: 'api' }]
+    : []
   const issues: FormIssue[] = [
     ...jsonIssues,
-    ...(attempted ? missing : []),
+    ...(attempted ? [...missing, ...apiMissing] : []),
     ...(noListener ? [{ text: '这个实例还没有监听器，先建一个再挂路由' }] : []),
   ]
-  const canSubmit = missing.length === 0 && jsonIssues.length === 0 && !noListener
+  const canSubmit = missing.length === 0 && jsonIssues.length === 0 && apiMissing.length === 0 && !noListener
+  const apiJson = form.apiEnabled
+    ? JSON.stringify({
+        'dest-method': form.destMethod,
+        'dest-uri': destUri,
+        'is-body': form.isBody,
+        ...(form.scriptType.trim() ? { 'script-type': form.scriptType.trim() } : {}),
+        ...(form.scriptText.trim() ? { 'script-text': form.scriptText } : {}),
+      })
+    : null
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline)
   const listener = listeners.find((l) => l.id === (route?.listenerId ?? form.listenerId))
   const listenerLabel = listener
@@ -198,6 +249,7 @@ export function RouteForm({
           filtersJson: form.filtersJson.trim() || null,
           timeoutJson: jsonOrNull(form.timeoutJson),
           limitJson: jsonOrNull(form.limitJson),
+          apiJson,
           auth: form.auth,
         }
       : {
@@ -209,6 +261,7 @@ export function RouteForm({
           filtersJson: form.filtersJson.trim() || null,
           timeoutJson: jsonOrNull(form.timeoutJson),
           limitJson: jsonOrNull(form.limitJson),
+          apiJson,
           auth: form.auth,
           enabled: true,
         }
@@ -322,7 +375,12 @@ export function RouteForm({
               <option value="off">不认证</option>
             </select>
           </Field>
-          {form.auth !== null && (
+          {form.apiEnabled ? (
+            <FormNotice tone="warn">
+              这条路由已启用旧开放 API，访问策略固定为 <span className="mono">api</span>：
+              按 authCode + SM2 签名验证机器调用，上面的普通用户认证三态不再参与判断。
+            </FormNotice>
+          ) : form.auth !== null && (
             <FormNotice>
               {form.auth
                 ? '这条路由要求 Bearer 令牌，验签通过才转发并注入 X-User-Id。登录、探活这类入口仍会被网关的全局白名单放行；实例没配公钥时会返回 503。'
@@ -351,6 +409,86 @@ export function RouteForm({
 
       {tab === 'advanced' && (
         <div className="grid gap-4">
+          <section className="df-sec" data-field="api">
+            <h3 className="df-sec-t">旧开放 API（ApiTo / Vro）</h3>
+            <p className="df-sec-d">
+              启用后访问策略固定为 <span className="mono">api</span>，不再走普通用户 JWT 认证。
+              源方法与源路径仍在「匹配」页配置；这里只定义验签通过后如何调用上游。
+            </p>
+            <div className="mb-3 flex items-center gap-3">
+              <Toggle checked={form.apiEnabled} onChange={(v) => set('apiEnabled', v)} label="启用开放 API 协议转换" />
+              {form.apiEnabled && <span className="text-[11.5px] text-warn">保存后需重新发布</span>}
+            </div>
+            {form.apiEnabled && (
+              <div className="grid gap-3.5">
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <Field label="上游方法" required>
+                    <select
+                      className="select"
+                      value={form.destMethod}
+                      onChange={(e) => set('destMethod', e.target.value)}
+                    >
+                      {['POST', 'GET', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'HEAD'].map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field
+                    label="参数放在"
+                    hint="BODY：业务 JSON 作为请求体；QUERY：一级字段逐项放到 URL query"
+                  >
+                    <select
+                      className="select"
+                      value={form.isBody ? 'body' : 'query'}
+                      onChange={(e) => set('isBody', e.target.value === 'body')}
+                    >
+                      <option value="body">BODY（JSON 请求体）</option>
+                      <option value="query">QUERY（URL 查询参数）</option>
+                    </select>
+                  </Field>
+                </div>
+                <Field
+                  label="上游精确路径"
+                  required
+                  error={attempted && apiMissing.length > 0 ? '必须是以单个 / 开头的上游路径，可带固定 query' : undefined}
+                  hint="例如 /adm/person/save?source=openapi；不使用「转发」页的 URI 改写规则。目标 Host / 负载均衡器仍在「转发」页选择。"
+                >
+                  <input
+                    className="input mono"
+                    value={form.destUri}
+                    onChange={(e) => set('destUri', e.target.value)}
+                    placeholder="/api/person/save"
+                  />
+                </Field>
+                <details className="df-raw-json">
+                  <summary>旧转换脚本归档（不执行）</summary>
+                  <div className="df-raw-json-body grid gap-3">
+                    <Field label="脚本类型" hint="仅迁移旧配置供查阅，gatex 不会执行脚本">
+                      <input
+                        className="input mono"
+                        value={form.scriptType}
+                        onChange={(e) => set('scriptType', e.target.value)}
+                        placeholder="例如 groovy；可留空"
+                      />
+                    </Field>
+                    <Field label="脚本内容">
+                      <textarea
+                        className="textarea mono"
+                        rows={5}
+                        spellCheck={false}
+                        value={form.scriptText}
+                        onChange={(e) => set('scriptText', e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                </details>
+                <FormNotice tone="warn">
+                  开放 API 响应会缓冲完整上游 JSON 并重新签名，不适合文件上传/下载或流式接口；
+                  授权公钥与响应签名私钥在「开放 API」视图维护。
+                </FormNotice>
+              </div>
+            )}
+          </section>
           <section className="df-sec">
             <h3 className="df-sec-t">日志（可选）</h3>
             <p className="df-sec-d">留空表示用默认（不额外记录）。</p>

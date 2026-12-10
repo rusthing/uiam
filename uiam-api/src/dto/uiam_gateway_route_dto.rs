@@ -50,6 +50,12 @@ pub struct UiamGatewayRouteDto {
     /// 不限流。桶状态在网关进程内，所以是**每副本**近似限流：三副本合计约
     /// `3 × qps`。`per-user` 要求路由已开启认证，否则所有请求共用匿名桶。
     pub limit_json: Option<String>,
+    /// 旧开放 API 协议（JSON 文本）
+    ///
+    /// 有值时渲染为 `access-policy = "api"`，并对应 gatex 的 `api` 段：
+    /// `dest-method` / `dest-uri` / `is-body` / 旧脚本归档。
+    /// 为空时仍按 `auth` 三态映射普通用户访问策略。
+    pub api_json: Option<String>,
     /// 跳过认证
     ///
     /// 对应 gatex 路由的 `auth`，三态：

@@ -23,6 +23,8 @@ pub struct UiamGatewayRouteVo {
     pub timeout_json: Option<String>,
     /// 限流（JSON 文本）；None = 不限流
     pub limit_json: Option<String>,
+    /// 旧开放 API 协议（JSON 文本）；有值即 access-policy=api
+    pub api_json: Option<String>,
     /// 是否要求认证；None = 随实例默认
     pub auth: Option<bool>,
     /// 启用

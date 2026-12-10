@@ -34,7 +34,14 @@ import {
   subscribeRouteClip,
   type RouteClip,
 } from '../../lib/routeClipboard'
-import type { Balancer, Gateway, Listener, Route } from '../../lib/types'
+import type {
+  Balancer,
+  Gateway,
+  Listener,
+  OpenApiCredential,
+  OpenApiRule,
+  Route,
+} from '../../lib/types'
 import { BalancerForm } from '../../components/BalancerForm'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ListenerForm } from '../../components/ListenerForm'
@@ -49,8 +56,9 @@ import { Inspector } from '../graph/Inspector'
 import { BalancersTab } from './BalancersTab'
 import { ListenersTab } from './ListenersTab'
 import { RoutesTab } from './RoutesTab'
+import { OpenApiTab } from './OpenApiTab'
 
-type View = 'graph' | 'table'
+type View = 'graph' | 'table' | 'openapi'
 
 const INS_OPEN_KEY = 'uiam-inspector-open'
 
@@ -60,6 +68,8 @@ export function ConfigTab({
   listeners,
   routes,
   balancers,
+  credentials,
+  openApiRules,
   loading,
   onChanged,
   onEditGateway,
@@ -70,6 +80,8 @@ export function ConfigTab({
   listeners: Listener[]
   routes: Route[]
   balancers: Balancer[]
+  credentials: OpenApiCredential[]
+  openApiRules: OpenApiRule[]
   loading: boolean
   onChanged: () => void
   onEditGateway: () => void
@@ -335,6 +347,7 @@ export function ConfigTab({
         filtersJson: source.filtersJson,
         timeoutJson: source.timeoutJson,
         limitJson: source.limitJson,
+        apiJson: source.apiJson,
         auth: source.auth,
         enabled: source.enabled,
       }
@@ -425,6 +438,13 @@ export function ConfigTab({
             onClick={() => setView('table')}
           >
             表格
+          </button>
+          <button
+            className={cx('seg-item', view === 'openapi' && 'on')}
+            onClick={() => setView('openapi')}
+            title="旧开放 API 的组织授权、SM2 密钥与限流规则"
+          >
+            开放 API
           </button>
         </div>
       </div>
@@ -518,7 +538,7 @@ export function ConfigTab({
             )}
           </aside>
         </div>
-      ) : (
+      ) : view === 'table' ? (
         <div className="cfg-tables">
           <ListenersTab
             gatewayId={gatewayId}
@@ -544,6 +564,15 @@ export function ConfigTab({
             onChanged={onChanged}
           />
         </div>
+      ) : (
+        <OpenApiTab
+          gatewayId={gatewayId}
+          credentials={credentials}
+          rules={openApiRules}
+          routes={routes}
+          loading={loading}
+          onChanged={onChanged}
+        />
       )}
 
       <TargetPicker
@@ -619,7 +648,7 @@ export function ConfigTab({
             <>
               监听器 <b className="mono">{listenerLabel(pasteTarget.listener)}</b> 下已有同名路由{' '}
               <b>{pasteTarget.clip.name}</b>。粘贴会用剪贴板里的配置覆盖它——匹配条件、转发目标、
-              过滤器、认证和启停状态都会替换，不会新建第二条。
+              过滤器、开放 API 协议、认证和启停状态都会替换，不会新建第二条。
               {pasteTarget.clip.source.gatewayName && (
                 <span className="mt-1.5 block text-ink-soft">
                   剪贴板来源：{pasteTarget.clip.source.gatewayName}

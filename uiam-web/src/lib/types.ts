@@ -45,6 +45,8 @@ export interface Gateway extends Audit {
   upstreamErrorJson?: string | null
   /** 实例级认证配置（gatex [auth] 的 JSON 形态） */
   authJson?: string | null
+  /** 开放 API 全局参数；授权与规则在独立接口维护 */
+  openApiJson?: string | null
   remark?: string | null
   enabled: boolean
 }
@@ -73,6 +75,8 @@ export interface Route extends Audit {
   timeoutJson?: string | null
   /** 限流（JSON 文本）：qps / burst / per-user，空 = 不限流；桶在网关进程内，是每副本限流 */
   limitJson?: string | null
+  /** 旧开放 API 协议；有值即 access-policy=api，空 = 普通用户访问策略 */
+  apiJson?: string | null
   /** 认证：true = 要令牌，false = 显式不认证，null = 随实例默认 */
   auth: boolean | null
   enabled: boolean
@@ -210,6 +214,8 @@ export interface GatewayPayload {
   upstreamErrorJson?: string | null
   /** 实例级认证配置（gatex [auth] 的 JSON 形态） */
   authJson?: string | null
+  /** 开放 API 全局参数；授权与规则在独立接口维护 */
+  openApiJson?: string | null
   remark?: string | null
   enabled: boolean
 }
@@ -236,6 +242,7 @@ export interface RoutePayload {
   filtersJson?: string | null
   timeoutJson?: string | null
   limitJson?: string | null
+  apiJson?: string | null
   auth: boolean | null
   enabled: boolean
 }
@@ -247,6 +254,61 @@ export interface BalancerPayload {
   configJson: string
   remark?: string | null
   enabled: boolean
+}
+
+/** 旧开放 API 授权；服务端从不返回 privateKey */
+export interface OpenApiCredential extends Audit {
+  gatewayId: string
+  orgId?: string | null
+  code: string
+  signUserId: string
+  publicKey: string
+  seqNo: number
+  enabled: boolean
+  remark?: string | null
+}
+
+export interface OpenApiCredentialPayload {
+  id?: string
+  gatewayId: string
+  orgId?: string | null
+  code: string
+  signUserId: string
+  publicKey: string
+  /** 编辑时留空 = 保留原私钥；显式 null = 清除 */
+  privateKey?: string | null
+  seqNo: number
+  /** 仅列表行内启停时提交；新增由数据库默认值兜底，编辑表单不提交 */
+  enabled?: boolean
+  remark?: string | null
+}
+
+export interface OpenApiRule extends Audit {
+  gatewayId: string
+  credentialId?: string | null
+  resourceCode: string
+  scope: 'credential' | 'route_credential' | 'global' | string
+  method?: string | null
+  path?: string | null
+  quantity: number
+  timeCycle: number
+  enabled: boolean
+  remark?: string | null
+}
+
+export interface OpenApiRulePayload {
+  id?: string
+  gatewayId: string
+  credentialId?: string | null
+  resourceCode: string
+  scope: string
+  method?: string | null
+  path?: string | null
+  quantity: number
+  timeCycle: number
+  /** 仅列表行内启停时提交；新增由数据库默认值兜底，编辑表单不提交 */
+  enabled?: boolean
+  remark?: string | null
 }
 
 /**

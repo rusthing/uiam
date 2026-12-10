@@ -39,6 +39,7 @@ export function asRoutePayload(r: Route): RoutePayload {
     // 漏带就等于把库里手写好的配置清空，所以铺底时一定要带上。
     timeoutJson: r.timeoutJson ?? null,
     limitJson: r.limitJson ?? null,
+    apiJson: r.apiJson ?? null,
     auth: r.auth,
     enabled: r.enabled,
   }

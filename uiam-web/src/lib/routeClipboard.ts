@@ -1,7 +1,7 @@
 /**
  * 路由剪贴板：在网关配置里「复制一条路由」，再粘到某个监听器下。
  *
- * 为什么不用系统剪贴板：这里复制的是**六个 JSON 字段加认证/启停状态**，不是一段
+ * 为什么不用系统剪贴板：这里复制的是**七个 JSON 字段加认证/启停状态**，不是一段
  * 给人读的文本。系统剪贴板一旦被别的应用覆盖，粘贴就会失败；而且换一台浏览器
  * 就没有了。localStorage 让它在刷新页面、切换实例后仍然在，且不会和用户复制的
  * 普通文本互相打架。
@@ -25,6 +25,7 @@ export interface RouteClip {
   filtersJson: string | null
   timeoutJson: string | null
   limitJson: string | null
+  apiJson: string | null
   auth: boolean | null
   enabled: boolean
   source: RouteClipSource
@@ -65,6 +66,7 @@ function parse(raw: string): RouteClip | null {
       filtersJson: nullableString(value.filtersJson),
       timeoutJson: nullableString(value.timeoutJson),
       limitJson: nullableString(value.limitJson),
+      apiJson: nullableString(value.apiJson),
       auth: value.auth === true ? true : value.auth === false ? false : null,
       enabled: value.enabled !== false,
       source: {
@@ -111,6 +113,7 @@ export function copyRoute(route: Route, source: RouteClipSource): RouteClip {
     filtersJson: route.filtersJson ?? null,
     timeoutJson: route.timeoutJson ?? null,
     limitJson: route.limitJson ?? null,
+    apiJson: route.apiJson ?? null,
     auth: route.auth,
     enabled: route.enabled,
     source,

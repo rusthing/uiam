@@ -23,7 +23,10 @@
 //! 多的留）听起来温柔，实际会留下「这份 TOML 里没有、但库里还挂着」的路由
 //! ——那正好是接管时最危险的状态：以为对齐了，实际线上多跑几条规则。
 
-use crate::dao::{UiamGatewayBalancerDao, UiamGatewayListenerDao, UiamGatewayRouteDao};
+use crate::dao::{
+    UiamGatewayBalancerDao, UiamGatewayListenerDao, UiamGatewayRouteDao,
+    UiamOpenApiCredentialDao, UiamOpenApiRuleDao,
+};
 use crate::kv::get_consul_kv;
 use crate::mo::uiam_gateway::ActiveModel as GatewayActiveModel;
 use crate::mo::uiam_gateway::Entity as GatewayEntity;
@@ -36,6 +39,12 @@ use crate::mo::uiam_gateway_listener::Entity as ListenerEntity;
 use crate::mo::uiam_gateway_route::ActiveModel as RouteActiveModel;
 use crate::mo::uiam_gateway_route::Column as RouteColumn;
 use crate::mo::uiam_gateway_route::Entity as RouteEntity;
+use crate::mo::uiam_open_api_credential::ActiveModel as CredentialActiveModel;
+use crate::mo::uiam_open_api_credential::Column as CredentialColumn;
+use crate::mo::uiam_open_api_credential::Entity as CredentialEntity;
+use crate::mo::uiam_open_api_rule::ActiveModel as RuleActiveModel;
+use crate::mo::uiam_open_api_rule::Column as RuleColumn;
+use crate::mo::uiam_open_api_rule::Entity as RuleEntity;
 use crate::render::{ImportPlan, RenderInput, RenderedConfig, compare, parse_source, plan_from_source, render, verify};
 use gatex_svr::config::AppConfig;
 use robotech::api::U64;
@@ -321,6 +330,7 @@ where
         static_json: Set(plan.static_json.clone()),
         upstream_error_json: Set(plan.upstream_error_json.clone()),
         auth_json: Set(plan.auth_json.clone()),
+        open_api_json: Set(plan.open_api_json.clone()),
         consul_key: Set(consul_key.to_string()),
         updater_id: Set(operator_id_i64),
         update_ms: Set(now),
@@ -360,6 +370,17 @@ where
         .exec(db)
         .await
         .map_err(db_err)?;
+    // 先规则后授权：规则可能引用授权，外键是 Restrict。
+    RuleEntity::delete_many()
+        .filter(RuleColumn::GatewayId.eq(gateway_id))
+        .exec(db)
+        .await
+        .map_err(db_err)?;
+    CredentialEntity::delete_many()
+        .filter(CredentialColumn::GatewayId.eq(gateway_id))
+        .exec(db)
+        .await
+        .map_err(db_err)?;
 
     // ---- 插入新数据 ----
     for listener in &plan.listeners {
@@ -390,6 +411,7 @@ where
                     filters_json: Set(route.filters_json.clone()),
                     timeout_json: Set(route.timeout_json.clone()),
                     limit_json: Set(route.limit_json.clone()),
+                    api_json: Set(route.api_json.clone()),
                     auth: Set(route.auth),
                     enabled: Set(true),
                     creater_id: Set(operator_id_i64),
@@ -409,6 +431,65 @@ where
                 name: Set(balancer.name.clone()),
                 config_json: Set(balancer.config_json.clone()),
                 enabled: Set(true),
+                creater_id: Set(operator_id_i64),
+                ..Default::default()
+            },
+            db,
+        )
+        .await
+        .map_err(SvcError::from)?;
+    }
+
+    // TOML 里没有数据库 id，授权由 idworker 生成；规则必须保留原 id，
+    // 否则 `resource-flow-algorithm::token-bucket::{id}` 会整体换名。
+    for credential in &plan.open_api_credentials {
+        UiamOpenApiCredentialDao::insert(
+            CredentialActiveModel {
+                gateway_id: Set(gateway_id),
+                org_id: Set(None),
+                code: Set(credential.code.clone()),
+                sign_user_id: Set(credential.sign_user_id.clone()),
+                public_key: Set(credential.public_key.clone()),
+                private_key: Set(credential.private_key.clone()),
+                seq_no: Set(credential.seq_no),
+                enabled: Set(credential.enabled),
+                remark: Set(Some("从 gatex TOML 导入".to_string())),
+                creater_id: Set(operator_id_i64),
+                ..Default::default()
+            },
+            db,
+        )
+        .await
+        .map_err(SvcError::from)?;
+    }
+    for rule in &plan.open_api_rules {
+        let rule_id = i64::try_from(rule.id).map_err(|_| {
+            SvcError::Validation(
+                validator::ValidationError::new("open_api_rule_id_invalid")
+                    .with_message(Cow::Owned(format!("限流规则 ID {} 超出 PostgreSQL INT8", rule.id))),
+            )
+        })?;
+        UiamOpenApiRuleDao::insert(
+            RuleActiveModel {
+                id: Set(rule_id),
+                gateway_id: Set(gateway_id),
+                credential_id: Set(None),
+                resource_code: Set(rule.resource_code.clone()),
+                // TOML 只有 code；scope/method/path 仅用于管理页展示，
+                // 运行时仍以 resource_code 原文匹配。
+                scope: Set(if rule.resource_code == "*" {
+                    "global".to_string()
+                } else if rule.resource_code.matches(':').count() >= 2 {
+                    "route_credential".to_string()
+                } else {
+                    "credential".to_string()
+                }),
+                method: Set(None),
+                path: Set(None),
+                quantity: Set(rule.quantity),
+                time_cycle: Set(rule.time_cycle),
+                enabled: Set(rule.enabled),
+                remark: Set(Some("从 gatex TOML 导入".to_string())),
                 creater_id: Set(operator_id_i64),
                 ..Default::default()
             },
@@ -507,6 +588,7 @@ fn simulated_gateway(
     vo.static_json = plan.static_json.clone();
     vo.upstream_error_json = plan.upstream_error_json.clone();
     vo.auth_json = plan.auth_json.clone();
+    vo.open_api_json = plan.open_api_json.clone();
     vo.consul_key = consul_key.to_string();
     vo
 }

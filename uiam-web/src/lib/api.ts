@@ -36,6 +36,10 @@ import type {
   GatewayReceipts,
   Listener,
   ListenerPayload,
+  OpenApiCredential,
+  OpenApiCredentialPayload,
+  OpenApiRule,
+  OpenApiRulePayload,
   PublishResult,
   Release,
   RenderPreview,
@@ -261,6 +265,22 @@ export const api = {
     add: (p: BalancerPayload) => request<Balancer>('POST', '/uiam/gateway-balancer', p),
     update: (p: BalancerPayload) => request<Balancer>('PUT', '/uiam/gateway-balancer', p),
     remove: (id: string) => request<unknown>('DELETE', `/uiam/gateway-balancer/${id}`),
+  },
+  openApiCredential: {
+    listByGateway: (gatewayId: string) =>
+      listOf<OpenApiCredential>('/uiam/open-api-credential/list' + qs({ gatewayId })),
+    add: (p: OpenApiCredentialPayload) =>
+      request<OpenApiCredential>('POST', '/uiam/open-api-credential', p),
+    update: (p: OpenApiCredentialPayload) =>
+      request<OpenApiCredential>('PUT', '/uiam/open-api-credential', p),
+    remove: (id: string) => request<unknown>('DELETE', `/uiam/open-api-credential/${id}`),
+  },
+  openApiRule: {
+    listByGateway: (gatewayId: string) =>
+      listOf<OpenApiRule>('/uiam/open-api-rule/list' + qs({ gatewayId })),
+    add: (p: OpenApiRulePayload) => request<OpenApiRule>('POST', '/uiam/open-api-rule', p),
+    update: (p: OpenApiRulePayload) => request<OpenApiRule>('PUT', '/uiam/open-api-rule', p),
+    remove: (id: string) => request<unknown>('DELETE', `/uiam/open-api-rule/${id}`),
   },
   release: {
     /** 历史版本：按版本号倒序（服务端不保证顺序，前端自己排） */

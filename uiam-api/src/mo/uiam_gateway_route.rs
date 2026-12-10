@@ -20,6 +20,8 @@ pub struct Model {
     pub timeout_json: Option<String>,
     /// 限流（`RouteLimitConfig` 的 JSON），空 = 不限流
     pub limit_json: Option<String>,
+    /// 有值即旧开放 API 协议（access-policy=api）。
+    pub api_json: Option<String>,
     pub auth: Option<bool>,
     pub enabled: bool,
     pub creater_id: i64,

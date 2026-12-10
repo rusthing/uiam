@@ -102,7 +102,9 @@ pub fn render(
     // 路由写了要认证（或实例默认要认证）却没有公钥时，网关只能对每个请求
     // 返回 503 auth_not_configured。与其上线后才发现，不如在这里直接拒绝发布。
     let any_requires_auth = input.routes.iter().any(|route| {
-        route.enabled && app_config.auth.requires_auth(route.auth)
+        route.enabled
+            && route.api_json.as_deref().is_none_or(str::is_empty)
+            && app_config.auth.requires_auth(route.auth)
     });
     if any_requires_auth && !app_config.auth.enabled() {
         return Err(RenderError::AuthNotConfigured(
@@ -230,6 +232,7 @@ mod tests {
                 consul_key: "gatex/svr01.toml".to_string(),
                 extra_toml: None,
                 auth_json: Some(r#"{"public-key":"test-public-key"}"#.to_string()),
+                open_api_json: None,
                 ops_json: None,
                 static_json: None,
                 upstream_error_json: None,
@@ -264,6 +267,7 @@ mod tests {
                 filters_json: None,
                 timeout_json: None,
                 limit_json: None,
+                api_json: None,
                 auth: None,
                 enabled: true,
                 creater_id: 1u64.into(),
@@ -283,6 +287,7 @@ mod tests {
                 updater_id: 1u64.into(),
                 update_ms: 0u64.into(),
             }],
+            open_api: None,
         }
     }
 

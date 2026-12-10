@@ -56,6 +56,12 @@ const UPSTREAM_TEMPLATE = `{
   "expose-detail": true
 }`
 
+const OPEN_API_TEMPLATE = `{
+  "redis-url": "redis://redis:6379",
+  "max-body-bytes": 1048576,
+  "upstream-timeout-ms": 60000
+}`
+
 const EXTRA_TEMPLATE = `[pingora-conf]
 threads = 8
 grace-period-seconds = 5
@@ -239,6 +245,7 @@ interface FormState {
   staticJson: string
   upstreamErrorJson: string
   authJson: string
+  openApiJson: string
 }
 
 function toForm(gateway?: Gateway | null): FormState {
@@ -253,6 +260,7 @@ function toForm(gateway?: Gateway | null): FormState {
     staticJson: gateway?.staticJson ?? '',
     upstreamErrorJson: gateway?.upstreamErrorJson ?? '',
     authJson: gateway?.authJson ?? '',
+    openApiJson: gateway?.openApiJson ?? '',
   }
 }
 
@@ -285,6 +293,7 @@ const FIELD_TAB: Record<string, TabKey> = {
   ops: 'advanced',
   static: 'advanced',
   upstream: 'advanced',
+  'open-api': 'advanced',
 }
 
 export function GatewayForm({
@@ -329,6 +338,7 @@ export function GatewayForm({
     { key: 'static', label: '静态资源', value: form.staticJson },
     { key: 'upstream', label: '上游异常', value: form.upstreamErrorJson },
     { key: 'auth', label: '认证配置', value: form.authJson },
+    { key: 'open-api', label: '开放 API 全局参数', value: form.openApiJson },
   ] as const
   const jsonIssues: FormIssue[] = jsonFields
     .filter((f) => !isValidJson(f.value))
@@ -338,9 +348,13 @@ export function GatewayForm({
   const issues: FormIssue[] = attempted ? allIssues : jsonIssues
   const canSubmit = missing.length === 0 && jsonIssues.length === 0
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(gateway))
-  const advancedFilled = [form.extraToml, form.opsJson, form.staticJson, form.upstreamErrorJson].filter(
-    (v) => v.trim(),
-  ).length
+  const advancedFilled = [
+    form.extraToml,
+    form.opsJson,
+    form.staticJson,
+    form.upstreamErrorJson,
+    form.openApiJson,
+  ].filter((v) => v.trim()).length
 
   const publicKey = objText(form.authJson, 'public-key')
   const authConfigured = Boolean(form.authJson.trim())
@@ -390,6 +404,7 @@ export function GatewayForm({
       staticJson: form.staticJson.trim() || null,
       upstreamErrorJson: form.upstreamErrorJson.trim() || null,
       authJson: form.authJson.trim() || null,
+      openApiJson: form.openApiJson.trim() || null,
     }
     setSaving(true)
     try {
@@ -842,6 +857,50 @@ export function GatewayForm({
               rows={4}
               placeholder={STATIC_TEMPLATE}
               templates={[{ label: 'SPA 站点', json: STATIC_TEMPLATE }]}
+            />
+          </FormSection>
+
+          <FormSection
+            title="开放 API 全局参数（open_api_json）"
+            description="只配置 Redis、请求体上限与上游超时；接入授权和限流规则在网关配置的「开放 API」视图维护，不要把 credentials / flow-rules 写进这里。"
+          >
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <Field label="限流 Redis 地址" name="openapi-redis" hint="留空则复用认证配置的 redis-url；启用限流规则时必须有可用地址">
+                <input
+                  className="input mono"
+                  value={objText(form.openApiJson, 'redis-url')}
+                  placeholder="redis://redis:6379"
+                  onChange={(e) => set('openApiJson', patchObj(form.openApiJson, 'redis-url', e.target.value))}
+                />
+              </Field>
+              <Field label="上游超时（毫秒）" name="openapi-timeout" hint="默认 60000；超时后按旧 Vro 错误信封返回">
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  value={objText(form.openApiJson, 'upstream-timeout-ms')}
+                  placeholder="60000"
+                  onChange={(e) => set('openApiJson', patchNumber(form.openApiJson, 'upstream-timeout-ms', e.target.value))}
+                />
+              </Field>
+              <Field label="请求/响应体上限（字节）" name="openapi-body" hint="默认 1048576（1 MiB）；开放 API 会完整缓冲报文">
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  value={objText(form.openApiJson, 'max-body-bytes')}
+                  placeholder="1048576"
+                  onChange={(e) => set('openApiJson', patchNumber(form.openApiJson, 'max-body-bytes', e.target.value))}
+                />
+              </Field>
+            </div>
+            <RawJson
+              label="完整开放 API 全局参数 JSON"
+              value={form.openApiJson}
+              onChange={(v) => set('openApiJson', v)}
+              rows={5}
+              placeholder={OPEN_API_TEMPLATE}
+              templates={[{ label: '全局参数默认模板', json: OPEN_API_TEMPLATE }]}
             />
           </FormSection>
 

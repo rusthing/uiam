@@ -6,6 +6,8 @@ mod uiam_gateway_release_router;
 mod uiam_gateway_route_reorder_router;
 mod uiam_gateway_route_router;
 mod uiam_gateway_router;
+mod uiam_open_api_credential_router;
+mod uiam_open_api_rule_router;
 mod uiam_pref_router;
 mod uiam_site_router;
 mod uiam_widget_router;

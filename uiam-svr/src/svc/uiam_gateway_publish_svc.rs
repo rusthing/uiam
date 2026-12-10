@@ -72,6 +72,8 @@ use crate::mo::uiam_gateway_release::ActiveModel as ReleaseActiveModel;
 use crate::mo::uiam_gateway_release::Entity as ReleaseEntity;
 use crate::mo::uiam_gateway_release::Model as ReleaseModel;
 use crate::mo::uiam_gateway_route::Entity as RouteEntity;
+use crate::mo::uiam_open_api_credential::Entity as OpenApiCredentialEntity;
+use crate::mo::uiam_open_api_rule::Entity as OpenApiRuleEntity;
 use crate::render::{PreviousRelease, RenderInput, RenderedConfig, checksum, render};
 use robotech::api::U64;
 use robotech::dao::DaoError;
@@ -986,6 +988,44 @@ where
         .await
         .map_err(db_err)?;
 
+    let credentials = OpenApiCredentialEntity::find()
+        .filter(crate::mo::uiam_open_api_credential::Column::GatewayId.eq(gateway_id_i64))
+        .order_by_asc(crate::mo::uiam_open_api_credential::Column::SeqNo)
+        .order_by_asc(crate::mo::uiam_open_api_credential::Column::Code)
+        .all(db)
+        .await
+        .map_err(db_err)?;
+    let flow_rules = OpenApiRuleEntity::find()
+        .filter(crate::mo::uiam_open_api_rule::Column::GatewayId.eq(gateway_id_i64))
+        .order_by_asc(crate::mo::uiam_open_api_rule::Column::Id)
+        .all(db)
+        .await
+        .map_err(db_err)?;
+    let open_api = gatex_svr::config::OpenApiConfig {
+        credentials: credentials
+            .into_iter()
+            .map(|item| gatex_svr::config::OpenApiCredentialConfig {
+                code: item.code,
+                user_id: item.sign_user_id,
+                public_key: item.public_key,
+                private_key: item.private_key,
+                seq_no: item.seq_no,
+                enabled: item.enabled,
+            })
+            .collect(),
+        flow_rules: flow_rules
+            .into_iter()
+            .map(|item| gatex_svr::config::OpenApiFlowRuleConfig {
+                id: item.id as u64,
+                resource_code: item.resource_code,
+                quantity: item.quantity.max(0) as u32,
+                time_cycle: item.time_cycle.max(0) as u64,
+                enabled: item.enabled,
+            })
+            .collect(),
+        ..Default::default()
+    };
+
     Ok(RenderInput {
         gateway: UiamGatewayVo::from(gateway),
         listeners: listeners
@@ -997,6 +1037,9 @@ where
             .into_iter()
             .map(UiamGatewayBalancerVo::from)
             .collect(),
+        // 即使子表为空也给 Some：确保导入/接管后，JSON 全局参数不会被
+        // extra_toml 中旧的 credentials/flow-rules 覆盖。
+        open_api: Some(open_api),
     })
 }
 

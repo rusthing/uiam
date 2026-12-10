@@ -7,16 +7,32 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
-import type { Balancer, Listener, Release, Route } from '../lib/types'
+import type {
+  Balancer,
+  Listener,
+  OpenApiCredential,
+  OpenApiRule,
+  Release,
+  Route,
+} from '../lib/types'
 
 export interface GatewayTree {
   listeners: Listener[]
   routes: Route[]
   balancers: Balancer[]
+  credentials: OpenApiCredential[]
+  openApiRules: OpenApiRule[]
   releases: Release[]
 }
 
-const EMPTY: GatewayTree = { listeners: [], routes: [], balancers: [], releases: [] }
+const EMPTY: GatewayTree = {
+  listeners: [],
+  routes: [],
+  balancers: [],
+  credentials: [],
+  openApiRules: [],
+  releases: [],
+}
 
 export function useGatewayTree(gatewayId: string | undefined) {
   const [tree, setTree] = useState<GatewayTree>(EMPTY)
@@ -41,10 +57,12 @@ export function useGatewayTree(gatewayId: string | undefined) {
     let cancelled = false
     setLoading(true)
     ;(async () => {
-      const [listeners, balancers, releases] = await Promise.all([
+      const [listeners, balancers, releases, credentials, openApiRules] = await Promise.all([
         api.listener.listByGateway(gatewayId),
         api.balancer.listByGateway(gatewayId),
         api.release.listByGateway(gatewayId),
+        api.openApiCredential.listByGateway(gatewayId),
+        api.openApiRule.listByGateway(gatewayId),
       ])
       const routeGroups = await Promise.all(
         listeners.map((l) => api.route.listByListener(l.id)),
@@ -57,6 +75,8 @@ export function useGatewayTree(gatewayId: string | undefined) {
         listeners: [...listeners].sort(bySort),
         routes: [...routes].sort(bySort),
         balancers: [...balancers].sort((a, b) => a.name.localeCompare(b.name)),
+        credentials: [...credentials].sort((a, b) => a.seqNo - b.seqNo || a.code.localeCompare(b.code)),
+        openApiRules,
         releases,
       })
       setError(undefined)

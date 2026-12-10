@@ -20,6 +20,8 @@ pub struct Model {
     pub upstream_error_json: Option<String>,
     /// 实例级认证配置（gatex `[auth]` 段的 JSON 形态）
     pub auth_json: Option<String>,
+    /// 开放 API 全局参数（授权与规则在子表）。
+    pub open_api_json: Option<String>,
     pub remark: Option<String>,
     pub enabled: bool,
     pub creater_id: i64,
@@ -32,6 +34,10 @@ pub struct Model {
     pub uiam_gateway_balancers: HasMany<super::uiam_gateway_balancer::Entity>,
     #[sea_orm(has_many)]
     pub uiam_gateway_releases: HasMany<super::uiam_gateway_release::Entity>,
+    #[sea_orm(has_many)]
+    pub uiam_open_api_credentials: HasMany<super::uiam_open_api_credential::Entity>,
+    #[sea_orm(has_many)]
+    pub uiam_open_api_rules: HasMany<super::uiam_open_api_rule::Entity>,
 }
 
 impl ActiveModelBehavior for ActiveModel {}

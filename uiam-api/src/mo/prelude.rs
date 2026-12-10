@@ -5,6 +5,8 @@ pub use super::uiam_gateway_balancer::Entity as UiamGatewayBalancer;
 pub use super::uiam_gateway_listener::Entity as UiamGatewayListener;
 pub use super::uiam_gateway_release::Entity as UiamGatewayRelease;
 pub use super::uiam_gateway_route::Entity as UiamGatewayRoute;
+pub use super::uiam_open_api_credential::Entity as UiamOpenApiCredential;
+pub use super::uiam_open_api_rule::Entity as UiamOpenApiRule;
 pub use super::uiam_option::Entity as UiamOption;
 pub use super::uiam_user_pref::Entity as UiamUserPref;
 pub use super::uiam_widget::Entity as UiamWidget;

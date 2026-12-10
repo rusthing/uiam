@@ -6,6 +6,8 @@ pub mod uiam_gateway_publish_api_doc;
 pub mod uiam_gateway_release_api_doc;
 pub mod uiam_gateway_route_api_doc;
 pub mod uiam_gateway_route_reorder_api_doc;
+pub mod uiam_open_api_credential_api_doc;
+pub mod uiam_open_api_rule_api_doc;
 pub mod uiam_pref_api_doc;
 pub mod uiam_site_api_doc;
 pub mod uiam_widget_api_doc;
