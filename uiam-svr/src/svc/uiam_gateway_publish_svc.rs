@@ -990,7 +990,7 @@ where
 
     let credentials = OpenApiCredentialEntity::find()
         .filter(crate::mo::uiam_open_api_credential::Column::GatewayId.eq(gateway_id_i64))
-        .order_by_asc(crate::mo::uiam_open_api_credential::Column::SeqNo)
+        .order_by_asc(crate::mo::uiam_open_api_credential::Column::SortOrder)
         .order_by_asc(crate::mo::uiam_open_api_credential::Column::Code)
         .all(db)
         .await
@@ -1009,7 +1009,7 @@ where
                 user_id: item.sign_user_id,
                 public_key: item.public_key,
                 private_key: item.private_key,
-                seq_no: item.seq_no,
+                sort_order: item.sort_order,
                 enabled: item.enabled,
             })
             .collect(),

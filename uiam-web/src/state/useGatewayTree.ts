@@ -75,7 +75,7 @@ export function useGatewayTree(gatewayId: string | undefined) {
         listeners: [...listeners].sort(bySort),
         routes: [...routes].sort(bySort),
         balancers: [...balancers].sort((a, b) => a.name.localeCompare(b.name)),
-        credentials: [...credentials].sort((a, b) => a.seqNo - b.seqNo || a.code.localeCompare(b.code)),
+        credentials: [...credentials].sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code)),
         openApiRules,
         releases,
       })

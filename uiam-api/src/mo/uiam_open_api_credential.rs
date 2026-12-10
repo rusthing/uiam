@@ -17,7 +17,7 @@ pub struct Model {
     pub public_key: String,
     /// 私钥只写不回显；VO 不映射这一列。
     pub private_key: Option<String>,
-    pub seq_no: i32,
+    pub sort_order: i32,
     pub enabled: bool,
     pub remark: Option<String>,
     pub creater_id: i64,

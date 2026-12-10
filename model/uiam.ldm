@@ -3203,13 +3203,13 @@ Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 
 </o:EntityAttribute>
 <o:EntityAttribute Id="o254">
 <a:ObjectID>92D7E475-1BBB-405A-93A8-71993E85B259</a:ObjectID>
-<a:Name>顺序号</a:Name>
-<a:Code>seq_no</a:Code>
+<a:Name>排序号</a:Name>
+<a:Code>sort_order</a:Code>
 <a:CreationDate>1796181350</a:CreationDate>
 <a:Creator>张柏子</a:Creator>
 <a:ModificationDate>1796181350</a:ModificationDate>
 <a:Modifier>张柏子</a:Modifier>
-<a:Comment>响应签名身份取 seq_no 最小的启用授权</a:Comment>
+<a:Comment>响应签名身份取排序号最小的启用授权</a:Comment>
 <a:DataType>I</a:DataType>
 <a:Length>4</a:Length>
 <a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>

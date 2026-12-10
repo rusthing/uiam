@@ -6775,13 +6775,13 @@ Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 
 </o:Column>
 <o:Column Id="o307">
 <a:ObjectID>B344E34E-315C-46CB-9A7C-54AE1D3C2021</a:ObjectID>
-<a:Name>顺序号</a:Name>
-<a:Code>seq_no</a:Code>
+<a:Name>排序号</a:Name>
+<a:Code>sort_order</a:Code>
 <a:CreationDate>1796181350</a:CreationDate>
 <a:Creator>张柏子</a:Creator>
 <a:ModificationDate>1796181350</a:ModificationDate>
 <a:Modifier>张柏子</a:Modifier>
-<a:Comment>响应签名身份取 seq_no 最小的启用授权</a:Comment>
+<a:Comment>响应签名身份取排序号最小的启用授权</a:Comment>
 <a:DataType>INT4(4)</a:DataType>
 <a:Length>4</a:Length>
 <a:Column.Mandatory>1</a:Column.Mandatory>

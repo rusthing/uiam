@@ -451,7 +451,7 @@ where
                 sign_user_id: Set(credential.sign_user_id.clone()),
                 public_key: Set(credential.public_key.clone()),
                 private_key: Set(credential.private_key.clone()),
-                seq_no: Set(credential.seq_no),
+                sort_order: Set(credential.sort_order),
                 enabled: Set(credential.enabled),
                 remark: Set(Some("从 gatex TOML 导入".to_string())),
                 creater_id: Set(operator_id_i64),

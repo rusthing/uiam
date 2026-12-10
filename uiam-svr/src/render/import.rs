@@ -139,7 +139,7 @@ pub struct PlannedOpenApiCredential {
     pub sign_user_id: String,
     pub public_key: String,
     pub private_key: Option<String>,
-    pub seq_no: i32,
+    pub sort_order: i32,
     pub enabled: bool,
 }
 
@@ -251,7 +251,7 @@ impl ImportPlan {
                         user_id: item.sign_user_id.clone(),
                         public_key: item.public_key.clone(),
                         private_key: item.private_key.clone(),
-                        seq_no: item.seq_no,
+                        sort_order: item.sort_order,
                         enabled: item.enabled,
                     })
                     .collect(),
@@ -433,7 +433,7 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
             sign_user_id: item.user_id.clone(),
             public_key: item.public_key.clone(),
             private_key: item.private_key.clone(),
-            seq_no: item.seq_no,
+            sort_order: item.sort_order,
             enabled: item.enabled,
         })
         .collect();
@@ -993,7 +993,7 @@ code = "ORG_A"
 user-id = "LlHhLlJiTtYiSsFfRrZzPpTt20231226"
 public-key = "MDNiNzU5YTYwYjJjYzAzNmM3ZWM2Y2Q2M2JjMWVjZjZmODExMGEwYTFjMWM1MDUwZDAyOGUzOTQ1ODZlNDQ4NjU2"
 private-key = "M2RjOWJmNzcxOTQ5Y2VjNDk3MjY3YTQ3YTE2OWUxNmNkMmNkOWIxY2QyZDdhMGQ5MDQ0NjUzZDgzZWFjOWFmMA=="
-seq-no = 2
+sort-order = 2
 enabled = true
 
 [[open-api.flow-rules]]

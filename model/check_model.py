@@ -25,6 +25,7 @@ COL_RE = re.compile(r"(\w+)\s+([A-Z0-9]+(?:\s*\(\s*\d+\s*\))?)\s*(not null|null)
 PK_RE = re.compile(r"constraint\s+(\w+)\s+primary key\s*\(([^)]*)\)", re.I)
 UK_RE = re.compile(r"constraint\s+(\w+)\s+unique\s*\(([^)]*)\)", re.I)
 ALTER_COL_RE = re.compile(r"alter\s+table\s+(\w+)\s+add\s+column\s+if\s+not\s+exists\s+(\w+)\s+([A-Z0-9]+(?:\s*\(\s*\d+\s*\))?)\s*(not null|null)?", re.I)
+ALTER_RENAME_RE = re.compile(r"alter\s+table\s+(\w+)\s+rename\s+column\s+(\w+)\s+to\s+(\w+)", re.I)
 INDEX_RE = re.compile(r"create\s+index\s+(\w+)\s+on\s+(\w+)\s+using\s+btree\s*\(([^)]*)\)", re.I | re.S)
 
 ENTITY_RE = re.compile(r'<o:Entity Id="(o\d+)">(.*?)</o:Entity>', re.S)
@@ -74,6 +75,9 @@ def parse_schema(paths: Iterable[Path]) -> tuple[dict[str, dict[str, str]], set[
                     cols[cm.group(1)] = norm_type(cm.group(2))
         for m in ALTER_COL_RE.finditer(text):
             tables.setdefault(m.group(1), {})[m.group(2)] = norm_type(m.group(3))
+        for m in ALTER_RENAME_RE.finditer(text):
+            cols = tables.setdefault(m.group(1), {})
+            cols[m.group(3)] = cols.pop(m.group(2), '')
         for m in INDEX_RE.finditer(text):
             indexes.add(m.group(1))
     return tables, indexes

@@ -263,7 +263,7 @@ export interface OpenApiCredential extends Audit {
   code: string
   signUserId: string
   publicKey: string
-  seqNo: number
+  sortOrder: number
   enabled: boolean
   remark?: string | null
 }
@@ -277,7 +277,7 @@ export interface OpenApiCredentialPayload {
   publicKey: string
   /** 编辑时留空 = 保留原私钥；显式 null = 清除 */
   privateKey?: string | null
-  seqNo: number
+  sortOrder: number
   /** 仅列表行内启停时提交；新增由数据库默认值兜底，编辑表单不提交 */
   enabled?: boolean
   remark?: string | null

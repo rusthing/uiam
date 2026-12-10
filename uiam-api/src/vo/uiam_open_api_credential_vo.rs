@@ -12,7 +12,7 @@ pub struct UiamOpenApiCredentialVo {
     pub code: String,
     pub sign_user_id: String,
     pub public_key: String,
-    pub seq_no: i32,
+    pub sort_order: i32,
     pub enabled: bool,
     pub remark: Option<String>,
     pub creater_id: u64,

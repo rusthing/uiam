@@ -445,7 +445,7 @@ create table uiam_open_api_credential (
    sign_user_id         VARCHAR(100)         not null,
    public_key           VARCHAR(500)         not null,
    private_key          VARCHAR(500),
-   seq_no               INT4                 not null default 0,
+   sort_order           INT4                 not null default 0,
    enabled              BOOL                 not null default true,
    remark               VARCHAR(200),
    creater_id           INT8                 not null,
@@ -471,7 +471,7 @@ comment on column uiam_open_api_credential.public_key is 'Hex/Base64/Hex+Base64 
 @len 1..=500';
 comment on column uiam_open_api_credential.private_key is '仅本网关作为响应方时使用；任何查询接口不回显
 @len 0..=500';
-comment on column uiam_open_api_credential.seq_no is '响应签名身份取 seq_no 最小的启用授权';
+comment on column uiam_open_api_credential.sort_order is '响应签名身份取排序号最小的启用授权';
 comment on column uiam_open_api_credential.enabled is '启用';
 comment on column uiam_open_api_credential.remark is '备注
 @len 0..=200';

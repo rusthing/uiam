@@ -60,7 +60,7 @@ function asCredentialPayload(row: OpenApiCredential): OpenApiCredentialPayload {
     publicKey: row.publicKey,
     // VO 不回显私钥；PUT 全量时留空，后端保留原值。
     privateKey: '',
-    seqNo: row.seqNo,
+    sortOrder: row.sortOrder,
     remark: row.remark ?? null,
   }
 }
@@ -194,13 +194,13 @@ function CredentialsPanel({
           <IconPlus size={13} /> 新增授权
         </button>
         <span className="text-[11.5px] leading-relaxed text-ink-mute">
-          私钥只写不回显；顺序号最小的启用授权负责响应签名。
+          私钥只写不回显；排序号最小的启用授权负责响应签名。
         </span>
       </div>
       {rows.length === 0 ? <Empty title="还没有开放 API 授权" description="先为旧调用方建立 authCode 与 SM2 公钥，再把路由切到开放 API。" /> : (
         <div className="table-wrap m-4 mt-0">
           <table className="tbl">
-            <thead><tr><th className="w-[150px]">authCode</th><th className="w-[160px]">签名用户 ID</th><th>公钥</th><th className="w-[70px]">顺序</th><th className="w-[110px]">状态</th><th>备注</th><th className="w-[90px] text-right">操作</th></tr></thead>
+            <thead><tr><th className="w-[150px]">authCode</th><th className="w-[160px]">签名用户 ID</th><th>公钥</th><th className="w-[70px]">排序</th><th className="w-[110px]">状态</th><th>备注</th><th className="w-[90px] text-right">操作</th></tr></thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
@@ -209,7 +209,7 @@ function CredentialsPanel({
                   <td className="mono max-w-[260px] truncate text-[11.5px] text-ink-mute" title={row.publicKey}>
                     {row.publicKey.length > 32 ? `${row.publicKey.slice(0, 32)}…` : row.publicKey}
                   </td>
-                  <td>{row.seqNo}</td>
+                  <td>{row.sortOrder}</td>
                   <td>
                     <Switch
                       on={row.enabled}
@@ -268,7 +268,7 @@ function CredentialForm({
   const [userId, setUserId] = useState('')
   const [publicKey, setPublicKey] = useState('')
   const [privateKey, setPrivateKey] = useState('')
-  const [seqNo, setSeqNo] = useState(0)
+  const [sortOrder, setSortOrder] = useState(0)
   const [remark, setRemark] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -278,7 +278,7 @@ function CredentialForm({
     setUserId(row?.signUserId ?? '')
     setPublicKey(row?.publicKey ?? '')
     setPrivateKey('')
-    setSeqNo(row?.seqNo ?? 0)
+    setSortOrder(row?.sortOrder ?? 0)
     setRemark(row?.remark ?? '')
   }, [open, row])
 
@@ -293,7 +293,7 @@ function CredentialForm({
       signUserId: userId.trim(),
       publicKey: publicKey.trim(),
       privateKey: privateKey.trim(),
-      seqNo,
+      sortOrder,
       remark: remark.trim() || null,
     }
     setSaving(true)
@@ -326,7 +326,7 @@ function CredentialForm({
         <input className="input mono" type="password" autoComplete="new-password" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} placeholder={row ? '留空不修改' : '可稍后配置'} />
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="顺序号" hint="越小越优先选为响应签名身份"><input className="input" type="number" min={0} value={seqNo} onChange={(e) => setSeqNo(Number(e.target.value))} /></Field>
+        <Field label="排序号" hint="越小越优先选为响应签名身份"><input className="input" type="number" min={0} value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} /></Field>
         <Field label="备注"><input className="input" value={remark} onChange={(e) => setRemark(e.target.value)} /></Field>
       </div>
     </Modal>

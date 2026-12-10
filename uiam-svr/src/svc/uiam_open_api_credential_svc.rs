@@ -56,16 +56,16 @@ where
     if code.is_empty() || user_id.is_empty() || public_key.is_empty() {
         return Err(validation_error("授权编码、签名用户ID、公钥不能为空"));
     }
-    let seq_no = dto.seq_no.unwrap_or(0);
-    if seq_no < 0 {
-        return Err(validation_error("顺序号不能为负数"));
+    let sort_order = dto.sort_order.unwrap_or(0);
+    if sort_order < 0 {
+        return Err(validation_error("排序号不能为负数"));
     }
     let private_key = dto.private_key.clone().flatten();
     validate_key_pair(&user_id, &public_key, private_key.as_deref())?;
     dto.code = Some(code);
     dto.sign_user_id = Some(user_id);
     dto.public_key = Some(public_key);
-    dto.seq_no = Some(seq_no);
+    dto.sort_order = Some(sort_order);
     if let Some(Some(key)) = dto.private_key.as_mut() {
         *key = key.trim().to_string();
     }
@@ -129,8 +129,8 @@ where
             return Err(validation_error("公钥不能为空"));
         }
     }
-    if dto.seq_no.is_some_and(|value| value < 0) {
-        return Err(validation_error("顺序号不能为负数"));
+    if dto.sort_order.is_some_and(|value| value < 0) {
+        return Err(validation_error("排序号不能为负数"));
     }
 
     // None = 未提交；Some(Some("")) = 表单留空。两者都保留原私钥。

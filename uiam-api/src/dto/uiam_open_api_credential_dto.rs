@@ -22,9 +22,9 @@ pub struct UiamOpenApiCredentialDto {
     /// 响应签名私钥；查询接口永不返回
     /// @len 0..=500
     pub private_key: Option<String>,
-    /// 顺序号；响应签名取最小的启用授权
+    /// 排序号；响应签名取最小的启用授权
     /// @range 0..=9999
-    pub seq_no: i32,
+    pub sort_order: i32,
     /// 启用（仅列表行内操作；新建使用数据库默认）
     #[db_default]
     pub enabled: bool,
