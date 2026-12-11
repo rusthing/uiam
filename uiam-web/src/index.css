@@ -567,6 +567,30 @@ code,
     transform: translateY(72px) scale(0.6);
   }
 }
+/* 「在新页面打开」：不是关窗，是被新标签页吸上去。
+   原点放在右上角（浏览器标签栏那一侧），窗口朝自己右上角缩成一点并淡出，
+   读起来是「这扇窗被交给上面那条标签栏」，而不是「在原地碎掉」。
+   时长和 state.tsx 的 EJECT_MS 对齐。 */
+.window.anim-ejecting {
+  transform-origin: 100% 0%;
+  animation: winEject 0.24s cubic-bezier(0.4, 0, 0.85, 1) both;
+  pointer-events: none;
+}
+@keyframes winEject {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  /* 先轻轻一收，像被「抓住」再抽走，比一路线性缩小更像有外力 */
+  38% {
+    opacity: 0.96;
+    transform: translate3d(-2px, -4px, 0) scale(0.975);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(26px, -44px, 0) scale(0.16);
+  }
+}
 
 .win-bar {
   height: var(--bar-h);
@@ -1707,7 +1731,10 @@ body.editing .wg-add {
   );
   border-radius: 24px;
   z-index: 9500;
-  transition: background 0.28s;
+  transition:
+    background 0.28s,
+    transform 0.24s var(--ease),
+    opacity 0.2s;
   box-shadow:
     0 0 0 0.5px rgba(255, 255, 255, 0.32),
     0 30px 60px -18px rgba(4, 8, 20, 0.5),
@@ -1728,6 +1755,17 @@ body.editing .wg-add {
     0 30px 60px -18px rgba(0, 0, 0, 0.72),
     0 4px 12px rgba(0, 0, 0, 0.34),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+}
+/* 编辑桌面时 Dock 让位。
+   编辑栏（作用域切换 / 保存布局）就在底部同一片位置，z-index 还比 Dock 低一级，
+   不藏起来永远看不见——原来「挡住的东西」指的就是它。
+   往下滑走而不是 display:none，才有「腾出地方」的因果感；`.widgets` 的 bottom
+   仍锁在 94px，所以组件网格不会因为 Dock 消失而跳动。退出编辑的显式入口补在
+   编辑栏的「完成」上（Esc 也还能用）。 */
+body.editing .dock {
+  transform: translate(-50%, 130%);
+  opacity: 0;
+  pointer-events: none;
 }
 .dock-group {
   display: flex;
@@ -2119,6 +2157,61 @@ body.editing .wg-add {
 }
 [data-theme='dark'] .ctx-sep {
   background: rgba(255, 255, 255, 0.1);
+}
+
+/* 「应用信息」：把 adm 目录下发给端上的字段原样摊开，不做措辞加工 */
+.app-info {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.app-info-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.app-info-tile {
+  width: 46px;
+  height: 46px;
+  border-radius: 22%;
+  flex: 0 0 auto;
+}
+.app-info-who {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.app-info-who b {
+  font-size: 14px;
+  color: var(--t1);
+}
+.app-info-who span {
+  font-size: 12px;
+  color: var(--t2);
+}
+.app-info-rows {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.app-info-rows > div {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12.5px;
+}
+.app-info-rows dt {
+  color: var(--t2);
+}
+.app-info-rows dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--t1);
+  /* 入口地址是一整串，窄窗口里宁可折行也别撑破弹窗 */
+  overflow-wrap: anywhere;
 }
 
 /* ============================================================
@@ -4481,11 +4574,16 @@ html.theme-fading * {
   .slide-in-right,
   .window.open,
   .window.anim-closing,
-  .window.anim-minimizing {
+  .window.anim-minimizing,
+  .window.anim-ejecting {
     animation: none;
   }
   /* 几何过渡也一并关掉；关窗 / 最小化的定时器照旧，只是屏幕上不再有位移 */
   .window {
+    transition: none;
+  }
+  /* 编辑态 Dock 让位也同样不做滑出 */
+  .dock {
     transition: none;
   }
 }
@@ -7142,6 +7240,21 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
 .wg-scope-save:disabled {
   opacity: .45;
   cursor: default;
+}
+/* 「完成」：编辑态隐藏了 Dock，这是退出编辑唯一的可见按钮（Esc 之外） */
+.wg-scope-done {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 12px;
+  background: var(--soft, rgba(127, 127, 127, .16));
+  color: inherit;
+  font: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.wg-scope-done:hover {
+  background: var(--soft, rgba(127, 127, 127, .28));
 }
 
 /* ============================================================

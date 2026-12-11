@@ -20,9 +20,11 @@
  */
 import { Activity, memo, useEffect, useRef, useState } from 'react'
 import { AppBody } from '../apps'
-import { APP_MAP, type AppMeta } from '../apps/meta'
+import { APP_MAP } from '../apps/meta'
 import { AppIcon } from '../apps/AppIcon'
 import { capsOf } from '../apps/runtime'
+import { openInNewPage, standaloneUrl } from '../apps/standalone'
+import { useToast } from '../components/Toast'
 import { useShellActions, useShellRoutes, type WinState } from './state'
 import { useWindowView, type WindowView } from './window-store'
 import { emitWindowNav, resetNav, useNavSnapshot } from './navigation'
@@ -124,30 +126,6 @@ const TL_FORWARD = (
   </svg>
 )
 
-/**
- * 把窗口里的应用还原成它在浏览器里的独立地址。
- *
- * 窗口内跑的是 MemoryRouter（路径相对应用根，如 `/rules/7`），独立页却挂在
- * `/<app>-web/` 下，所以必须 base + 子路由拼一次；只开 base 会把用户从详情页
- * 丢回首页。`path` 还没回报时用 meta 的 route 兜底；两者都没有就开 base。
- *
- * 没有 url 的应用（四个内置应用）返回 null——它们没有独立页面可开。
- */
-function standaloneUrl(app: AppMeta, path?: string): string | null {
-  if (!app.url) return null
-  const sub = (path ?? app.route ?? '').replace(/^\/+/, '')
-  try {
-    const url = new URL(app.url, window.location.origin)
-    const base = url.pathname.replace(/\/+$/, '')
-    // 无子路由时保留 base 的尾斜杠：`/msg-web` 这类目录地址少了斜杠会被静态站
-    // 先 301 一次，遇到网关前缀改写还可能落到 404
-    url.pathname = sub ? `${base}/${sub}` : `${base}/`
-    return url.toString()
-  } catch {
-    return app.url
-  }
-}
-
 interface WindowFrameProps {
   /** 只传 id：几何 / 焦点 / 标题 / 路径自己按 id 订阅，避免被别的窗口重渲带着走 */
   id: string
@@ -160,7 +138,10 @@ export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
    * 让下面的 hooks 照常调用（hooks 不能放进条件分支）。
    */
   const { win, focused, title, path } = view ?? EMPTY_VIEW
-  const { focusWin, closeWin, minimizeWin, toggleMax, moveWin, resizeWin } = useShellActions()
+  const { focusWin, closeWin, minimizeWin, toggleMax, moveWin, resizeWin, ejectWin } =
+    useShellActions()
+  /** 弹窗被拦截时要说清楚，否则用户点了按钮只看到窗口没动 */
+  const toast = useToast()
   /** 低频表：刷新要把历史重置到应用入口，和联邦适配器的 initialPath 保持同一口径 */
   const routes = useShellRoutes()
   const app = APP_MAP[win.id]
@@ -439,9 +420,21 @@ export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
             <button
               className="win-open"
               type="button"
-              title="在新页面打开"
+              title="在新页面打开（关闭当前窗口）"
               aria-label="在新页面打开"
-              onClick={() => window.open(openHref, '_blank', 'noopener,noreferrer')}
+              onClick={() => {
+                if (!app) return
+                /*
+                 * 顺序不能反：`window.open` 必须留在这次点击的手势里，先演动画
+                 * 再开就会被浏览器当成非用户操作拦掉。所以先开新页面，再看结果
+                 * ——被拦截就什么都不关，成功才让这扇窗演「被吸走」退场。
+                 */
+                if (openInNewPage(app, path) === 'blocked') {
+                  toast.error('浏览器拦截了新页面，请允许本站打开弹窗后再试')
+                  return
+                }
+                ejectWin(win.id)
+              }}
               // 标题栏双击是「最大化」；在按钮上连点两下不该顺手把窗口拉全屏
               onDoubleClick={(e) => e.stopPropagation()}
             >

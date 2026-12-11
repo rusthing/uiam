@@ -33,13 +33,16 @@ export interface WinState {
   max: boolean
   z: number
   /**
-   * 退场相位：`closing` / `minimizing`。
+   * 退场相位：`closing` / `minimizing` / `ejecting`。
    *
    * 窗口不是「点了就消失」：先在屏幕上把 CSS 动画演完，定时器到点才真正卸载
-   * （close）或落到 `min` 被 `display:none` 藏起来（minimize）。入场不占这个字段——
+   * （close / eject）或落到 `min` 被 `display:none` 藏起来（minimize）。入场不占这个字段——
    * `.window.open` 常驻一条 `winIn`，挂载和被还原时浏览器都会重放一次。
+   *
+   * `ejecting` 是「在新页面打开」的收尾：和 `closing` 一样会卸载，只是动画朝向
+   * 窗口右上角（浏览器的标签栏），读起来是「被新标签页吸走」而不是「被关掉」。
    */
-  anim?: 'closing' | 'minimizing'
+  anim?: 'closing' | 'minimizing' | 'ejecting'
 }
 
 /**
@@ -73,6 +76,8 @@ interface ShellApi {
   routes: Record<string, string>
   openApp: (id: string, route?: string) => void
   closeWin: (id: string) => void
+  /** 「在新页面打开」之后收尾：演完「被吸走」的退场再卸载（见 ejecting 相位） */
+  ejectWin: (id: string) => void
   minimizeWin: (id: string) => void
   /** 回到桌面：把所有开着的窗口收起来，再点一次还原（Dock 上的「回到桌面」） */
   toggleDesktop: () => void
@@ -104,6 +109,7 @@ type ShellActionKey =
   | 'setWinPath'
   | 'openApp'
   | 'closeWin'
+  | 'ejectWin'
   | 'minimizeWin'
   | 'toggleDesktop'
   | 'toggleMax'
@@ -160,6 +166,8 @@ const MIN_Y = 26
 /** 和 index.css 里 winOut / winMin 的时长对齐，多留一帧再收尾 */
 const CLOSE_MS = 190
 const MINIMIZE_MS = 200
+/** 和 winEject 对齐：比关窗略长一点，才有「被吸走」的过程感 */
+const EJECT_MS = 240
 
 type Geo = { x: number; y: number; w: number; h: number }
 
@@ -486,6 +494,28 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   )
 
   /**
+   * 「在新页面打开」的收尾：窗口不是被关掉，而是被新标签页吸走。
+   *
+   * 和 `closeWin` 只差动画相位和时长，卸载路径完全一样——Dock 上仍会留成
+   * 「最近关掉」的临时项，用户想回来点一下就有。调用方负责先 `window.open`
+   * 成功、再调这里：弹窗被拦截时不该把窗口也演没了。
+   */
+  const ejectWin = useCallback(
+    (id: string) => {
+      const cur = winsRef.current.find((w) => w.id === id)
+      if (!cur || cur.anim) return
+      cancelAnim(id)
+      setWins((prev) => prev.map((w) => (w.id === id ? { ...w, anim: 'ejecting' } : w)))
+      setFocusId((cur) => (cur === id ? null : cur))
+      animTimers.current[id] = window.setTimeout(() => {
+        delete animTimers.current[id]
+        unmountWin(id)
+      }, EJECT_MS)
+    },
+    [cancelAnim, unmountWin],
+  )
+
+  /**
    * 最小化：同样先演「往 Dock 收下去」的 200ms，到点才置 `min`（`display:none`）。
    * 只在那里落 `min`，是为了窗口全程留在 DOM 里，动画才有东西可动。
    */
@@ -642,6 +672,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setWinPath,
       openApp,
       closeWin,
+      ejectWin,
       minimizeWin,
       toggleDesktop,
       toggleMax,
@@ -658,6 +689,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setWinPath,
       openApp,
       closeWin,
+      ejectWin,
       minimizeWin,
       toggleDesktop,
       toggleMax,

@@ -12,6 +12,7 @@
  * 展开列表/表盘/整月。不是把小卡内容等比放大去填满大卡。
  */
 import { memo, useEffect, useState, type FormEvent as ReactFormEvent } from 'react'
+import { useAppMenu } from '../apps/AppMenu'
 import { AppTile } from '../apps/AppTile'
 import { selectGateway } from '../apps/selection'
 import { cx } from '../components/ui'
@@ -771,6 +772,8 @@ function EnabledWidget({ size }: { size: WidgetSize }) {
 /* ---------- 快捷应用：用得最多的在前，最多 12 个；矮卡只放得下 6 个 ---------- */
 function AppsWidget({ size }: { size: WidgetSize }) {
   const { openApp } = useShellActions()
+  /** 图标右键：和 Dock 图标同一份菜单（含「在新页面打开」） */
+  const menu = useAppMenu()
   const apps = useAppsByUsage()
   const max = size === 'medium' ? Math.min(QUICK_APP_MAX, 6) : QUICK_APP_MAX
   return (
@@ -778,12 +781,19 @@ function AppsWidget({ size }: { size: WidgetSize }) {
       <div className="wg-k">快捷应用</div>
       <div className="wg-apps">
         {apps.slice(0, max).map((a) => (
-          <button key={a.id} className="wg-app" onClick={() => openApp(a.id)} title={a.desc}>
+          <button
+            key={a.id}
+            className="wg-app"
+            onClick={() => openApp(a.id)}
+            onContextMenu={(e) => menu.open(e, a.id)}
+            title={a.desc}
+          >
             <AppTile id={a.id} />
             <span>{a.name}</span>
           </button>
         ))}
       </div>
+      {menu.node}
     </>
   )
 }

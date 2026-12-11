@@ -53,14 +53,19 @@ const OPS_WIDGETS = new Set<WidgetId>([
   'count', 'enabled', 'nodes', 'releases', 'unpushed', 'attention',
 ])
 
-const WIDGET_APP: Record<WidgetId, string> = {
+/**
+ * 卡片 → 应用。
+ *
+ * 「快捷应用」故意不在这张表里：它本身就是一堆应用的入口，点卡片空白处没有
+ * 「这一个应用」可开，语义上只能是唤出启动台（见 `openWidget`）。
+ */
+const WIDGET_APP: Partial<Record<WidgetId, string>> = {
   clock: 'life',
   'clock-digital': 'life',
   weather: 'life',
   calendar: 'life',
   count: 'gateway',
   enabled: 'gateway',
-  apps: 'settings',
   user: 'adm',
   nodes: 'gateway',
   releases: 'gateway',
@@ -212,7 +217,15 @@ const DesktopWidget = memo(function DesktopWidget({
       style={style}
       role="button"
       tabIndex={0}
-      aria-label={`${def.name}，按回车打开${WIDGET_APP[item.id] === 'gateway' ? '网关配置' : WIDGET_APP[item.id] === 'life' ? '生活应用' : '对应应用'}`}
+      aria-label={`${def.name}，按回车${
+        WIDGET_APP[item.id] === 'gateway'
+          ? '打开网关配置'
+          : WIDGET_APP[item.id] === 'life'
+            ? '打开生活应用'
+            : WIDGET_APP[item.id]
+              ? '打开对应应用'
+              : '打开启动台'
+      }`}
       onPointerDown={(e) => onPointerDown(e, item)}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -460,6 +473,8 @@ export function Desktop() {
     (e: ReactPointerEvent<HTMLDivElement>, it: LayoutItem) => {
       // 非编辑态组件只是入口：点开应用，不进入拖动
       if (!editing) return
+      // 右键是菜单，不是拖拽起点
+      if (e.button !== 0) return
       if ((e.target as HTMLElement).closest('button, a, input, select, [role="switch"], [data-wg-no-drag]')) return
       const m = refreshMetrics()
       const g = gridOf(it.size, m.columns)
@@ -596,8 +611,16 @@ export function Desktop() {
   )
 
   const openWidget = useCallback(
-    (id: WidgetId) => shell.openApp(WIDGET_APP[id], WIDGET_ROUTE[id]),
-    [shell.openApp],
+    (id: WidgetId) => {
+      const appId = WIDGET_APP[id]
+      // 快捷应用卡：点图标之外的地方 = 打开启动台
+      if (!appId) {
+        shell.setLaunchpad(true)
+        return
+      }
+      shell.openApp(appId, WIDGET_ROUTE[id])
+    },
+    [shell.openApp, shell.setLaunchpad],
   )
 
   const onActivate = useCallback(
@@ -731,6 +754,19 @@ export function Desktop() {
               {saving ? '保存中…' : dirty ? '保存布局' : '已保存'}
             </button>
           )}
+          {/*
+           * 编辑态把 Dock 藏了（它压着这条栏），于是「怎么退出编辑」少了一个
+           * 顺手的出口：只留 Esc 和组件库里的「完成」，用户会卡住。这里补一个。
+           */}
+          <button
+            className="wg-scope-done"
+            onClick={() => {
+              setGalleryOpen(false)
+              setEditing(false)
+            }}
+          >
+            完成
+          </button>
         </div>
       )}
 

@@ -10,10 +10,10 @@
  * 「回到桌面」是系统动作，不是应用：放到最右边，用一条分隔线和应用区分开，
  * 位置固定，不参与固定栏的拖拽重排。
  */
-import { useEffect, useState } from 'react'
-import { APPS, APP_MAP, useRegistryVersion } from '../apps/meta'
+import { useState } from 'react'
+import { useAppMenu } from '../apps/AppMenu'
+import { APP_MAP, useRegistryVersion } from '../apps/meta'
 import { AppTile } from '../apps/AppTile'
-import { useToast } from '../components/Toast'
 import { cx } from '../components/ui'
 import { useShell } from './state'
 
@@ -49,20 +49,13 @@ const DESK_ICON = (
 
 export function Dock() {
   const shell = useShell()
-  const toast = useToast()
   // 目录到位、快捷方式增删都会原地重建 `APP_MAP`：不订阅这份信号，
   // Dock 就会留着已经从 adm 目录里删掉的图标（或漏掉新加的应用）
   useRegistryVersion()
-  const [ctx, setCtx] = useState<{ id: string; x: number; y: number } | null>(null)
+  /** 图标右键菜单（打开 / 新页面 / 固定 / 关闭 / 应用信息）与快捷应用卡片共用 */
+  const menu = useAppMenu()
   /** 正在被拖的固定项。拖拽过程中经过别的图标就即时换位，松手不用再算落点 */
   const [dragId, setDragId] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!ctx) return
-    const close = () => setCtx(null)
-    document.addEventListener('click', close)
-    return () => document.removeEventListener('click', close)
-  }, [ctx])
 
   const temp = shell.temp
   const isRunning = (id: string) => shell.wins.some((w) => w.id === id)
@@ -110,14 +103,7 @@ export function Dock() {
           if (dragId) e.preventDefault()
           setDragId(null)
         }}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          setCtx({
-            id,
-            x: Math.min(e.clientX, window.innerWidth - 190),
-            y: Math.min(e.clientY, window.innerHeight - 120),
-          })
-        }}
+        onContextMenu={(e) => menu.open(e, id)}
         aria-label={app.name}
       >
         <AppTile id={id} />
@@ -158,46 +144,7 @@ export function Dock() {
         </button>
       </div>
 
-      <div
-        className={cx('ctx', ctx && 'show')}
-        style={{ left: ctx?.x ?? 0, top: ctx?.y ?? 0 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {ctx && (
-          <>
-            <button
-              className="ctx-item"
-              onClick={() => {
-                shell.togglePin(ctx.id)
-                setCtx(null)
-              }}
-            >
-              {shell.pinned.includes(ctx.id) ? '从 Dock 中移除' : '在 Dock 中保留'}
-            </button>
-            {isRunning(ctx.id) && (
-              <button
-                className="ctx-item"
-                onClick={() => {
-                  shell.closeWin(ctx.id)
-                  setCtx(null)
-                }}
-              >
-                关闭窗口
-              </button>
-            )}
-            <div className="ctx-sep" />
-            <button
-              className="ctx-item"
-              onClick={() => {
-                toast.info(`「${APP_MAP[ctx.id]?.name ?? ctx.id}」共 ${APPS.length} 个应用，可在启动台查看全部`)
-                setCtx(null)
-              }}
-            >
-              应用信息…
-            </button>
-          </>
-        )}
-      </div>
+      {menu.node}
     </>
   )
 }
