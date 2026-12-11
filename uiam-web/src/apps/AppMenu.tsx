@@ -104,7 +104,10 @@ function AppMenuPanel({
   const app = APP_MAP[anchor.id]
   if (!app) return null
 
-  const running = shell.wins.some((w) => w.id === anchor.id)
+  const win = shell.wins.find((w) => w.id === anchor.id)
+  const running = Boolean(win)
+  /** 窗口收进 Dock（最小化）时，「隐藏」要变成「显示」 */
+  const hidden = Boolean(win?.min)
   const pinned = shell.pinned.includes(anchor.id)
   /** external 模式的「打开」本来就是开新标签页，再给一条就是重复动作 */
   const canFloat = Boolean(app.url) && app.mode !== 'external'
@@ -144,6 +147,29 @@ function AppMenuPanel({
         >
           在新页面打开
         </button>
+      )}
+      {running && (
+        <>
+          {/*
+           * 和 macOS Dock 同一组：先「显示所有窗口」，再「隐藏 / 显示」。
+           * 这里一个应用只有一扇窗，「显示所有窗口」实际就是把它还原并置顶；
+           * 仍然保留这一条，是因为它在 macOS 的菜单里是固定位置，用户会下意识去找。
+           */}
+          <button
+            className="ctx-item"
+            role="menuitem"
+            onClick={act(() => shell.showWin(anchor.id))}
+          >
+            显示所有窗口
+          </button>
+          <button
+            className="ctx-item"
+            role="menuitem"
+            onClick={act(() => (hidden ? shell.showWin(anchor.id) : shell.minimizeWin(anchor.id)))}
+          >
+            {hidden ? '显示' : '隐藏'}
+          </button>
+        </>
       )}
       <div className="ctx-sep" />
       <button

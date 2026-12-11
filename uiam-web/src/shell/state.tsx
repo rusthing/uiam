@@ -79,6 +79,14 @@ interface ShellApi {
   /** 「在新页面打开」之后收尾：演完「被吸走」的退场再卸载（见 ejecting 相位） */
   ejectWin: (id: string) => void
   minimizeWin: (id: string) => void
+  /**
+   * 还原并置顶（Dock 菜单的「显示 / 显示所有窗口」）。
+   *
+   * 和 `openApp` 的区别只有一个但很关键：**不计一次打开**。从 Dock 上把收起来的
+   * 窗口捞回来不是「又开了一次应用」，次数排序不该被这个动作带偏；也不做新开窗
+   * 那一套（放位置、进临时栏、重置历史）。
+   */
+  showWin: (id: string) => void
   /** 回到桌面：把所有开着的窗口收起来，再点一次还原（Dock 上的「回到桌面」） */
   toggleDesktop: () => void
   toggleMax: (id: string) => void
@@ -111,6 +119,7 @@ type ShellActionKey =
   | 'closeWin'
   | 'ejectWin'
   | 'minimizeWin'
+  | 'showWin'
   | 'toggleDesktop'
   | 'toggleMax'
   | 'focusWin'
@@ -538,6 +547,29 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   )
 
   /**
+   * 显示 / 还原：把收起来的窗口拿回前台（Dock 菜单的「显示」与「显示所有窗口」）。
+   *
+   * 和 `openApp` 的差别只有一条：**不计一次打开**——从 Dock 菜单把窗口捞回来不是
+   * 又开了一次应用，快捷应用卡按次数排序不该被它带偏；也不做新开窗那一套
+   * （放位置、进临时栏、重置历史）。窗口本来就在前台时，结果只是抬到最上。
+   */
+  const showWin = useCallback(
+    (id: string) => {
+      const cur = winsRef.current.find((w) => w.id === id)
+      if (!cur) return
+      // 正在演最小化 / 关窗 / 被吸走：那条命续上，旧定时器作废
+      cancelAnim(id)
+      zRef.current += 1
+      const z = zRef.current
+      setWins((prev) =>
+        prev.map((w) => (w.id === id ? { ...w, min: false, anim: undefined, z } : w)),
+      )
+      setFocusId(id)
+    },
+    [cancelAnim],
+  )
+
+  /**
    * 回到桌面：一个动作、两种方向。
    *
    * 还有窗口露在外面 → 全部收起来，并记下「这一刻可见的是哪几个」；已经全部收着 →
@@ -674,6 +706,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       closeWin,
       ejectWin,
       minimizeWin,
+      showWin,
       toggleDesktop,
       toggleMax,
       focusWin,
@@ -691,6 +724,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       closeWin,
       ejectWin,
       minimizeWin,
+      showWin,
       toggleDesktop,
       toggleMax,
       focusWin,
