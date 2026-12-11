@@ -100,7 +100,8 @@ interface ShellApi {
   /** 临时栏：开着但没固定的 + 最近关掉还没被挤掉的，按进栏顺序排 */
   temp: TempDockItem[]
   editing: boolean
-  setEditing: (v: boolean) => void
+  /** 返回 false 表示未保存检查取消了退出；切到编辑态总是返回 true。 */
+  setEditing: (v: boolean) => boolean
   launchpad: boolean
   setLaunchpad: (v: boolean) => void
 }
@@ -157,7 +158,8 @@ interface ShellUi {
   togglePin: (id: string) => void
   movePin: (id: string, to: number) => void
   editing: boolean
-  setEditing: (v: boolean) => void
+  /** 返回 false 表示未保存检查取消了退出；切到编辑态总是返回 true。 */
+  setEditing: (v: boolean) => boolean
   launchpad: boolean
   setLaunchpad: (v: boolean) => void
 }
@@ -166,6 +168,12 @@ const ShellUiContext = createContext<ShellUi | null>(null)
 
 const PIN_KEY = 'uiam-dock-pinned'
 const GEO_KEY = 'uiam-win-geo'
+
+/**
+ * 退出桌面前的可取消检查。Desktop 在这里确认角色/默认布局的未保存草稿；
+ * 菜单栏、设置页、Esc 和“完成”都经过同一个 setEditing(false)，不会绕开。
+ */
+export const BEFORE_STOP_EDITING_EVENT = 'uiam-before-stop-editing'
 
 /** 和 `Window.tsx` 里的下限保持一致，否则存下来的值再读回来会被这里放大/缩小一次 */
 const MIN_W = 460
@@ -285,7 +293,19 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   pinnedRef.current = pinned
   /** 关闭序号，只用于临时栏的先进先出淘汰 */
   const closeSeq = useRef(0)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditingState] = useState(false)
+  const editingRef = useRef(false)
+  const setEditing = useCallback((next: boolean) => {
+    if (!next && editingRef.current) {
+      const allowed = window.dispatchEvent(
+        new CustomEvent(BEFORE_STOP_EDITING_EVENT, { cancelable: true }),
+      )
+      if (!allowed) return false
+    }
+    editingRef.current = next
+    setEditingState(next)
+    return true
+  }, [])
   const [launchpad, setLaunchpad] = useState(false)
   const zRef = useRef(100)
   const cascadeRef = useRef(0)

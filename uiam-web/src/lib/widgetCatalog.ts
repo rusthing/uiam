@@ -7,7 +7,8 @@
  *
  * 取数失败不抛错：桌面仍用内置定义和 localStorage 布局，断网/后端未升级都能打开。
  */
-import { ADM_API_BASE, API_BASE, getOperatorId } from './api'
+import { ADM_API_BASE, API_BASE, ApiError, getOperatorId } from './api'
+import { authHeaders } from './auth-core'
 
 export type WidgetSize = 'small' | 'medium' | 'large' | 'xl'
 export type RenderType = 'builtin' | 'iframe' | 'data' | 'placeholder'
@@ -48,11 +49,12 @@ export interface CatalogLayout {
 export interface RoleOption {
   id: string
   name: string
+  sortOrder?: number
 }
 
 /** 保存默认/角色布局的载荷，字段与 UiamWidgetLayoutSaveDto 对齐 */
 export interface ManagedLayoutPayload {
-  roleId: number
+  roleId: string
   roleName: string | null
   name: string
   items: CatalogLayoutItem[]
@@ -75,6 +77,74 @@ const listeners = new Set<() => void>()
 
 let catalog: CatalogWidget[] | null = null
 let layout: CatalogLayout | null = null
+
+export const DESKTOP_LAYOUT_QUERY_URN = 'GET:/uiam/widgets/layout/manage'
+export const DESKTOP_LAYOUT_MODIFY_URN = 'PUT:/uiam/widgets/layout'
+
+let permUrns: ReadonlySet<string> = new Set()
+let permsLoaded = false
+let permsLoading: Promise<void> | null = null
+let permsForceRequested = false
+
+/** 读取 /adm/auth/me 的权限 URN；失败按“没有管理权限”处理，不影响个人桌面。 */
+export async function loadDesktopPerms(force = false): Promise<void> {
+  if (permsLoaded && !force) return
+  if (permsLoading) {
+    // 登录后的强制刷新不能合并到登录前发出的旧请求；标记后在它结束时再取一次。
+    if (force) permsForceRequested = true
+    return permsLoading
+  }
+  permsForceRequested = false
+  permsLoading = (async () => {
+    try {
+      const res = await fetch(`${ADM_API_BASE}/adm/auth/me`, {
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+          ...authHeaders(),
+          // 与 uiam 业务请求保持同一操作者；生产网关会覆盖客户端自带的身份头。
+          'X-User-Id': getOperatorId(),
+        },
+      })
+      if (!res.ok) {
+        permUrns = new Set()
+        return
+      }
+      const body = (await res.json()) as {
+        result?: number | string
+        extra?: { permUrns?: unknown } | null
+      } | null
+      if (!body || (body.result !== 1 && body.result !== '1')) {
+        permUrns = new Set()
+        return
+      }
+      const urns = body.extra?.permUrns
+      permUrns = new Set(
+        Array.isArray(urns) ? urns.filter((urn): urn is string => typeof urn === 'string') : [],
+      )
+    } catch {
+      permUrns = new Set()
+    } finally {
+      permsLoaded = true
+      notify()
+    }
+  })().finally(() => {
+    permsLoading = null
+  })
+  await permsLoading
+  if (permsForceRequested) {
+    permsForceRequested = false
+    await loadDesktopPerms(true)
+  }
+}
+
+export function hasDesktopLayoutPerm(urn: string): boolean {
+  return permUrns.has(urn)
+}
+
+export function desktopPermsReady(): boolean {
+  return permsLoaded
+}
 
 export function subscribeWidgetCatalog(listener: () => void): () => void {
   listeners.add(listener)
@@ -170,9 +240,10 @@ function normalizeLayout(raw: Record<string, unknown>): CatalogLayout | null {
   }
 }
 
-/** 启动时拉一次目录与生效布局；两者独立失败，不阻塞彼此 */
+/** 启动时拉一次权限、目录与生效布局；三者独立失败，不阻塞彼此 */
 export async function initWidgetCatalog(): Promise<void> {
-  const [widgets, currentLayout] = await Promise.all([
+  const [, widgets, currentLayout] = await Promise.all([
+    loadDesktopPerms(),
     getEnvelope<unknown[]>('/uiam/widgets'),
     getEnvelope<Record<string, unknown>>('/uiam/widgets/layout'),
   ])
@@ -187,34 +258,64 @@ export async function initWidgetCatalog(): Promise<void> {
   notify()
 }
 
-/** 读 adm 角色列表，供桌面编辑的作用域切换使用；失败只返回空列表 */
+/** 桌面布局专用角色选项；失败抛错，由编辑栏显示重试，而不是误报“没有角色”。 */
 export async function fetchRoleOptions(): Promise<RoleOption[]> {
+  let res: Response
   try {
-    const res = await fetch(`${ADM_API_BASE}/adm/role/list?enabled=true&_orderBy=sort_order:asc`, {
+    res = await fetch(`${ADM_API_BASE}/adm/role/options/desktop-layout`, {
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json',
+        ...authHeaders(),
+        'X-User-Id': getOperatorId(),
+      },
+    })
+  } catch (error) {
+    throw new ApiError(error instanceof Error ? error.message : '读取角色选项失败', 0)
+  }
+  const body = (await res.json().catch(() => null)) as {
+    result?: number | string
+    msg?: string
+    detail?: string
+    extra?: unknown
+  } | null
+  if (!res.ok || !body || (body.result !== 1 && body.result !== '1')) {
+    throw new ApiError(body?.msg || `读取角色选项失败（HTTP ${res.status}）`, res.status, body?.detail)
+  }
+  if (!Array.isArray(body.extra)) return []
+  return body.extra.flatMap((row): RoleOption[] => {
+    if (!row || typeof row !== 'object') return []
+    const r = row as Record<string, unknown>
+    if ((typeof r.id !== 'string' && typeof r.id !== 'number') || typeof r.name !== 'string') return []
+    return [{
+      id: String(r.id),
+      name: r.name,
+      sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : undefined,
+    }]
+  })
+}
+
+/** 读指定 roleId 的原始布局（编辑用，不吃个人偏好与角色优先级）；没配过返回 null。 */
+export async function fetchManagedLayout(roleId: string): Promise<CatalogLayout | null> {
+  let res: Response
+  try {
+    res = await fetch(url(`/uiam/widgets/layout/manage?roleId=${encodeURIComponent(roleId)}`), {
       credentials: 'include',
       headers: { Accept: 'application/json', 'X-User-Id': getOperatorId() },
     })
-    if (!res.ok) return []
-    const payload = (await res.json()) as { result?: number | string; extra?: unknown } | null
-    if (!payload || (payload.result !== 1 && payload.result !== '1')) return []
-    if (!Array.isArray(payload.extra)) return []
-    return payload.extra.flatMap((row): RoleOption[] => {
-      if (!row || typeof row !== 'object') return []
-      const r = row as Record<string, unknown>
-      if (typeof r.id !== 'string' || typeof r.name !== 'string') return []
-      return [{ id: r.id, name: r.name }]
-    })
-  } catch {
-    return []
+  } catch (error) {
+    throw new ApiError(error instanceof Error ? error.message : '读取布局失败', 0)
   }
-}
-
-/** 读指定 roleId 的原始布局（编辑用，不吃个人偏好与角色优先级）；没配过返回 null */
-export async function fetchManagedLayout(roleId: number): Promise<CatalogLayout | null> {
-  const raw = await getEnvelope<Record<string, unknown>>(
-    `/uiam/widgets/layout/manage?roleId=${encodeURIComponent(String(roleId))}`,
-  )
-  return raw ? normalizeLayout(raw) : null
+  const body = (await res.json().catch(() => null)) as {
+    result?: number | string
+    msg?: string
+    detail?: string
+    extra?: Record<string, unknown> | null
+  } | null
+  if (!res.ok || !body || (body.result !== 1 && body.result !== '1')) {
+    throw new ApiError(body?.msg || `读取布局失败（HTTP ${res.status}）`, res.status, body?.detail)
+  }
+  return body.extra ? normalizeLayout(body.extra) : null
 }
 
 /** 保存默认/角色布局；抛错交给调用方提示，不在这里吞掉 */

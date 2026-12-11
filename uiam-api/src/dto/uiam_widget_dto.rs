@@ -2,6 +2,7 @@
 //!
 //! 应用注册定义、管理员维护默认/角色布局。编码统一用 camelCase 下发到前端。
 
+use robotech::api::U64;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -71,8 +72,9 @@ pub struct UiamLayoutItemDto {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UiamWidgetLayoutSaveDto {
-    /// `0` 表示默认布局；非 0 为 adm 角色 ID
-    pub role_id: u64,
+    /// `0` 表示默认布局；非 0 为 adm 角色 ID。
+    /// 使用 U64 兼容前端字符串形式的雪花 ID，避免 JS Number 丢精度。
+    pub role_id: U64,
     /// adm 角色名冗余，可为空
     #[serde(default)]
     pub role_name: Option<String>,

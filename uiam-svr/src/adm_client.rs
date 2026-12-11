@@ -8,7 +8,7 @@
 //! 不能因为下游抖动就整屏打不开。
 
 use arc_swap::ArcSwap;
-use axum::http::header::{COOKIE, HeaderMap, HeaderValue};
+use axum::http::header::{COOKIE, HeaderMap, HeaderName, HeaderValue};
 use robotech::api::{Ro, RoResult};
 use robotech::api_client::ApiClientConfig;
 use reqwest::Method;
@@ -65,18 +65,40 @@ pub struct AdmUserContext {
     pub perm_urns: Vec<String>,
 }
 
+impl AdmUserContext {
+    /// 是否持有指定 URN。adm 只下发启用权限与启用 URN 的并集。
+    pub fn has_urn(&self, urn: &str) -> bool {
+        self.perm_urns.iter().any(|allowed| allowed == urn)
+    }
+}
+
 /// # 读取当前用户上下文
 ///
-/// 参数 `cookie` 是浏览器请求里原样的 Cookie 头。adm 用 HttpOnly Cookie 认人，
-/// uiam 不接触令牌内容。
-pub async fn load_user_context(cookie: Option<&str>) -> Option<AdmUserContext> {
-    let cookie = cookie?;
+/// 参数 `cookie` 是浏览器请求里原样的 Cookie 头；`user_id` 是网关注入（或本地
+/// 开发模式）的当前用户。两者都透传：adm 非 dev 模式以可信的 `X-User-Id` 为准，
+/// Cookie 保留给需要完整登录态的链路，不能因为本地免登录没有 Cookie 就无法鉴权。
+pub async fn load_user_context(
+    cookie: Option<&str>,
+    user_id: Option<u64>,
+) -> Option<AdmUserContext> {
+    if cookie.is_none() && user_id.is_none() {
+        return None;
+    }
     let guard = ADM_CLIENT.load();
     let client = guard.as_ref().as_ref()?;
 
     let mut headers = HeaderMap::new();
-    let value = HeaderValue::from_str(cookie).ok()?;
-    headers.insert(COOKIE, value);
+    if let Some(cookie) = cookie {
+        let value = HeaderValue::from_str(cookie).ok()?;
+        headers.insert(COOKIE, value);
+    }
+    if let Some(user_id) = user_id {
+        let value = HeaderValue::from_str(&user_id.to_string()).ok()?;
+        headers.insert(
+            HeaderName::from_static("x-user-id"),
+            value,
+        );
+    }
 
     let response: Ro<MeProjection> = match client
         .request::<(), MeProjection>(Method::GET, "/adm/auth/me", None, None, Some(&headers))

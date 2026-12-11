@@ -18,7 +18,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { cx } from '../components/ui'
-import { useShell } from './state'
+import { useToast } from '../components/Toast'
+import { BEFORE_STOP_EDITING_EVENT, useShell } from './state'
 import {
   gridOf,
   SIZE_FAMILY,
@@ -298,19 +299,67 @@ const DesktopWidget = memo(function DesktopWidget({
 export function Desktop() {
   const shell = useShell()
   const {
-    layout, layoutSource, scope, roles, dirty, saving,
-    selectScope, saveScope, add, addAt, remove, setSize, cycleSize, move, reset, rest,
+    layout, layoutSource, scope, roles, rolesLoading, rolesError,
+    canViewManagedLayout, canModifyManagedLayout, dirty, saving,
+    selectScope, saveScope, refreshRoles, add, addAt, remove, setSize, cycleSize, move, reset, rest,
   } = useWidgetLayout()
   const [galleryOpen, setGalleryOpen] = useState(false)
+  const [scopeLoading, setScopeLoading] = useState(false)
+  const toast = useToast()
+  const managed = scope.kind !== 'user'
+  const readOnly = managed && !canModifyManagedLayout
+  const editingWidgets = shell.editing && (!managed || canModifyManagedLayout)
 
-  // 角色/默认布局有未保存草稿时，切作用域要先确认，别让白拖一场。
+  const discardChanges = useCallback(() => {
+    if (!dirty) return true
+    return window.confirm('当前布局有未保存的改动，继续将丢失这些改动。确定继续吗？')
+  }, [dirty])
+
+  // 角色/默认布局有未保存草稿时，切作用域要先确认；读取失败保留原作用域。
   const switchScope = useCallback(
-    (next: Parameters<typeof selectScope>[0]) => {
-      if (dirty && !window.confirm('当前布局有未保存的改动，切换后将丢失。确定切换吗？')) return
-      return selectScope(next)
+    async (next: Parameters<typeof selectScope>[0]) => {
+      if (
+        next.kind === scope.kind &&
+        (next.kind !== 'role' || scope.kind !== 'role' || next.roleId === scope.roleId)
+      ) {
+        return
+      }
+      if (!discardChanges()) return
+      setScopeLoading(true)
+      try {
+        await selectScope(next)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '读取布局失败')
+      } finally {
+        setScopeLoading(false)
+      }
     },
-    [dirty, selectScope],
+    [discardChanges, scope, selectScope, toast],
   )
+
+  // 所有退出入口（菜单栏、设置页、Esc、完成）统一经 Shell 的 setEditing(false)。
+  useEffect(() => {
+    const onBeforeStop = (event: Event) => {
+      if (dirty && !window.confirm('当前布局有未保存的改动，退出编辑不会保存它们。确定退出吗？')) {
+        event.preventDefault()
+      }
+    }
+    window.addEventListener(BEFORE_STOP_EDITING_EVENT, onBeforeStop)
+    return () => window.removeEventListener(BEFORE_STOP_EDITING_EVENT, onBeforeStop)
+  }, [dirty])
+
+  const finishEditing = useCallback(() => {
+    if (shell.setEditing(false)) setGalleryOpen(false)
+  }, [shell.setEditing])
+
+  const onSaveScope = useCallback(async () => {
+    try {
+      await saveScope()
+      toast.success('桌面布局已保存')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '保存布局失败')
+    }
+  }, [saveScope, toast])
 
   const [dropHint, setDropHint] = useState<{
     x: number
@@ -331,7 +380,7 @@ export function Desktop() {
     () => layout.map((it) => `${it.id}.${it.size}.${it.x}.${it.y}`).join('|'),
     [layout],
   )
-  useWidgetGeometry(widgetsRef, layoutKey, shell.editing)
+  useWidgetGeometry(widgetsRef, layoutKey, editingWidgets)
 
   const hasVisibleWindow = shell.wins.some((w) => !w.min)
 
@@ -380,11 +429,11 @@ export function Desktop() {
   }, [refreshMetrics])
 
   useEffect(() => {
-    document.body.classList.toggle('editing', shell.editing)
+    document.body.classList.toggle('editing', editingWidgets)
     return () => document.body.classList.remove('editing')
-  }, [shell.editing])
+  }, [editingWidgets])
 
-  const { editing, setEditing, setLaunchpad } = shell
+  const { editing, setLaunchpad } = shell
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -393,21 +442,25 @@ export function Desktop() {
         return
       }
       setLaunchpad(false)
-      if (editing) setEditing(false)
+      if (editing) finishEditing()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [editing, setEditing, setLaunchpad, galleryOpen])
+  }, [editing, setLaunchpad, galleryOpen, finishEditing])
 
   useEffect(() => {
-    const onReset = () => reset()
+    const onReset = () => {
+      void Promise.resolve(reset()).catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : '重新读取布局失败，已保留当前草稿')
+      })
+    }
     window.addEventListener('uiam-reset-desktop', onReset)
     return () => window.removeEventListener('uiam-reset-desktop', onReset)
-  }, [reset])
+  }, [reset, toast])
 
   useEffect(() => {
-    if (!shell.editing) setGalleryOpen(false)
-  }, [shell.editing])
+    if (!editingWidgets) setGalleryOpen(false)
+  }, [editingWidgets])
 
   // 拖出画廊后无论落在哪、或中途取消，都要收掉落点预览
   useEffect(() => {
@@ -472,7 +525,7 @@ export function Desktop() {
   const onWidgetPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>, it: LayoutItem) => {
       // 非编辑态组件只是入口：点开应用，不进入拖动
-      if (!editing) return
+      if (!editingWidgets) return
       // 右键是菜单，不是拖拽起点
       if (e.button !== 0) return
       if ((e.target as HTMLElement).closest('button, a, input, select, [role="switch"], [data-wg-no-drag]')) return
@@ -492,7 +545,7 @@ export function Desktop() {
       }
       ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     },
-    [editing, refreshMetrics],
+    [editingWidgets, refreshMetrics],
   )
 
   const onWidgetPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -626,25 +679,26 @@ export function Desktop() {
   const onActivate = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>, id: WidgetId) => {
       if (suppressClick.current) return
-      if (editing) return
+      // 只读预览仍是“编辑桌面”状态：点卡片不能意外打开应用。
+      if (shell.editing) return
       if ((e.target as HTMLElement).closest('button, a, input, select, [role="switch"], [data-wg-no-drag]')) return
       openWidget(id)
     },
-    [editing, openWidget],
+    [shell.editing, openWidget],
   )
 
   const onContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('.widget, .window, .dock, .menubar, .gallery')) return
     e.preventDefault()
     shell.setEditing(true)
-    setGalleryOpen(true)
+    if (scope.kind === 'user' || canModifyManagedLayout) setGalleryOpen(true)
   }
 
   return (
     <>
       <div className="desktop" onContextMenu={onContextMenu}>
         <div
-          className={cx('widgets', shell.editing && 'editing')}
+          className={cx('widgets', editingWidgets && 'editing', readOnly && 'readonly')}
           ref={widgetsRef}
           onDragOver={onGalleryDragOver}
           onDrop={onGalleryDrop}
@@ -658,7 +712,7 @@ export function Desktop() {
               item={it}
               index={i}
               metrics={metrics}
-              editing={shell.editing}
+              editing={Boolean(editingWidgets)}
               pos={pointerPos?.id === it.id ? pointerPos : null}
               onPointerDown={onWidgetPointerDown}
               onPointerMove={onWidgetPointerMove}
@@ -702,7 +756,7 @@ export function Desktop() {
       </div>
 
       {shell.editing && (
-        <div className="wg-edit-bar" role="status">
+        <div className="wg-edit-bar" role="status" aria-busy={scopeLoading || saving}>
           <div className="wg-scope-tabs">
             <button
               className={cx('wg-scope-tab', scope.kind === 'user' && 'on')}
@@ -710,31 +764,48 @@ export function Desktop() {
             >
               个人
             </button>
-            <button
-              className={cx('wg-scope-tab', scope.kind === 'default' && 'on')}
-              onClick={() => void switchScope({ kind: 'default' })}
-            >
-              默认
-            </button>
-            <select
-              className="wg-scope-select"
-              value={scope.kind === 'role' ? scope.roleId : ''}
-              onChange={(e) => {
-                const id = e.target.value
-                if (!id) return
-                const role = roles.find((r) => r.id === id)
-                if (role) void switchScope({ kind: 'role', roleId: role.id, roleName: role.name })
-              }}
-            >
-              <option value="" disabled>
-                {roles.length ? '角色…' : '角色（不可读）'}
-              </option>
-              {roles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+            {canViewManagedLayout && (
+              <>
+                <button
+                  className={cx('wg-scope-tab', scope.kind === 'default' && 'on')}
+                  disabled={scopeLoading || saving}
+                  onClick={() => void switchScope({ kind: 'default' })}
+                >
+                  默认
+                </button>
+                <select
+                  className="wg-scope-select"
+                  value={scope.kind === 'role' ? scope.roleId : ''}
+                  disabled={scopeLoading || saving || rolesLoading || !roles.length}
+                  title={rolesError ?? (rolesLoading ? '正在读取角色…' : '选择要配置桌面的角色')}
+                  onChange={(e) => {
+                    const id = e.target.value
+                    if (!id) return
+                    const role = roles.find((r) => r.id === id)
+                    if (role) void switchScope({ kind: 'role', roleId: role.id, roleName: role.name })
+                  }}
+                >
+                  <option value="" disabled>
+                    {rolesLoading ? '角色加载中…' : rolesError ? '角色加载失败' : roles.length ? '角色…' : '暂无启用角色'}
+                  </option>
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                {rolesError && (
+                  <button
+                    className="wg-scope-retry"
+                    disabled={scopeLoading || rolesLoading}
+                    onClick={() => void refreshRoles()}
+                    title={rolesError}
+                  >
+                    重试
+                  </button>
+                )}
+              </>
+            )}
           </div>
           <span className="wg-edit-tip">
             {scope.kind === 'user'
@@ -742,14 +813,21 @@ export function Desktop() {
                 ? '个人桌面：改动即时生效，只影响你自己。'
                 : '当前按角色/默认布局展示，一改动就生成个人桌面并优先。'
               : scope.kind === 'role'
-                ? `正在编辑「${scope.roleName}」角色布局，改动需点保存才生效。`
-                : '正在编辑默认布局，改动需点保存才生效。'}
+                ? readOnly
+                  ? `正在查看「${scope.roleName}」角色布局，仅可查看；该布局只对未保存个人桌面的成员生效。`
+                  : `正在编辑「${scope.roleName}」角色布局，保存后对未保存个人桌面的成员生效。`
+                  : readOnly
+                    ? '正在查看默认布局，仅可查看。'
+                    : '正在编辑默认布局，改动需点保存才生效。'}
           </span>
-          {scope.kind !== 'user' && (
+          {managed && !canModifyManagedLayout && (
+            <span className="wg-scope-readonly">只读</span>
+          )}
+          {managed && canModifyManagedLayout && (
             <button
               className="wg-scope-save"
-              disabled={!dirty || saving}
-              onClick={() => void saveScope()}
+              disabled={!dirty || saving || scopeLoading}
+              onClick={() => void onSaveScope()}
             >
               {saving ? '保存中…' : dirty ? '保存布局' : '已保存'}
             </button>
@@ -758,19 +836,13 @@ export function Desktop() {
            * 编辑态把 Dock 藏了（它压着这条栏），于是「怎么退出编辑」少了一个
            * 顺手的出口：只留 Esc 和组件库里的「完成」，用户会卡住。这里补一个。
            */}
-          <button
-            className="wg-scope-done"
-            onClick={() => {
-              setGalleryOpen(false)
-              setEditing(false)
-            }}
-          >
+          <button className="wg-scope-done" onClick={finishEditing}>
             完成
           </button>
         </div>
       )}
 
-      {shell.editing && (
+      {shell.editing && (!managed || canModifyManagedLayout) && (
         <button
           className="wg-add"
           onClick={() => setGalleryOpen((v) => !v)}
@@ -788,7 +860,7 @@ export function Desktop() {
           onDragSize={setDropSize}
           onClose={() => {
             setGalleryOpen(false)
-            shell.setEditing(false)
+            finishEditing()
           }}
         />
       )}

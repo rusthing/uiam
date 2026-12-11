@@ -7183,7 +7183,7 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: min(760px, 92vw);
+  max-width: min(900px, 94vw);
   padding: 6px 10px;
   border: 1px solid var(--line, rgba(127, 127, 127, .25));
   border-radius: 14px;
@@ -7237,9 +7237,36 @@ html[data-theme='light']:not([data-wg-style='clear']):not([data-wg-style='tinted
   font-family: inherit;
   cursor: pointer;
 }
+.wg-scope-tab:disabled,
+.wg-scope-select:disabled,
+.wg-scope-retry:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.wg-scope-retry {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: var(--soft, rgba(127, 127, 127, .16));
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.wg-scope-readonly {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--soft, rgba(127, 127, 127, .16));
+  color: var(--t2, #666);
+  font-size: 10.5px;
+}
+.widgets.readonly .widget {
+  cursor: default;
+}
 .wg-scope-save:disabled {
   opacity: .45;
-  cursor: default;
+  cursor: not-allowed;
 }
 /* 「完成」：编辑态隐藏了 Dock，这是退出编辑唯一的可见按钮（Esc 之外） */
 .wg-scope-done {

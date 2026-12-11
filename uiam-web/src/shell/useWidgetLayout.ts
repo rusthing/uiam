@@ -13,9 +13,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readPref, removePref, subscribePrefs, writePref } from '../lib/preferences'
 import {
+  DESKTOP_LAYOUT_MODIFY_URN,
+  DESKTOP_LAYOUT_QUERY_URN,
+  desktopPermsReady,
   fetchManagedLayout,
   fetchRoleOptions,
   getRemoteCatalog,
+  hasDesktopLayoutPerm,
+  loadDesktopPerms,
   getRemoteLayout,
   initWidgetCatalog,
   keyParts,
@@ -536,12 +541,12 @@ function remoteState(): LayoutState {
  * 没配过时：角色布局以服务端默认布局为模板，默认布局用内置默认，
  * 让管理员「基于现状改」而不是面对空桌面。
  */
-async function loadManaged(roleId: number): Promise<LayoutState> {
+async function loadManaged(roleId: string): Promise<LayoutState> {
   applyCatalog()
   const own = await fetchManagedLayout(roleId)
   if (own) return layoutFromCatalog(own)
-  if (roleId !== 0) {
-    const def = await fetchManagedLayout(0)
+  if (roleId !== '0') {
+    const def = await fetchManagedLayout('0')
     if (def) return layoutFromCatalog(def)
   }
   return DEFAULT_STATE
@@ -581,16 +586,57 @@ export function useWidgetLayout() {
   const [state, setState] = useState<LayoutState>(load)
   const [scope, setScope] = useState<LayoutScope>({ kind: 'user' })
   const [roles, setRoles] = useState<RoleOption[]>([])
+  const [rolesLoading, setRolesLoading] = useState(false)
+  const [rolesError, setRolesError] = useState<string | null>(null)
+  const [permsVersion, setPermsVersion] = useState(0)
+  const couldViewRef = useRef(false)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const scopeRef = useRef(scope)
   scopeRef.current = scope
+  const scopeRequestSeq = useRef(0)
 
-  // 角色列表只在编辑态的选择器里用；失败就只剩「个人 / 默认」两个作用域。
-  const refreshRoles = useCallback(() => {
-    void fetchRoleOptions().then(setRoles)
+  useEffect(
+    () =>
+      subscribeWidgetCatalog(() => {
+        // 权限加载结束也会广播；用版本号触发 has* 重新读取模块快照。
+        if (desktopPermsReady()) setPermsVersion((v) => v + 1)
+      }),
+    [],
+  )
+  useEffect(() => {
+    void loadDesktopPerms(true)
   }, [])
-  useEffect(refreshRoles, [refreshRoles])
+
+  const canViewManagedLayout = useMemo(
+    () => desktopPermsReady() && hasDesktopLayoutPerm(DESKTOP_LAYOUT_QUERY_URN),
+    // permsVersion 在权限模块广播时递增，是这里读取模块快照的渲染依赖。
+    [permsVersion],
+  )
+  const canModifyManagedLayout = useMemo(
+    () => canViewManagedLayout && hasDesktopLayoutPerm(DESKTOP_LAYOUT_MODIFY_URN),
+    [canViewManagedLayout, permsVersion],
+  )
+
+  const refreshRoles = useCallback(async () => {
+    if (!hasDesktopLayoutPerm(DESKTOP_LAYOUT_QUERY_URN)) return
+    setRolesLoading(true)
+    setRolesError(null)
+    try {
+      setRoles(await fetchRoleOptions())
+    } catch (error) {
+      setRolesError(error instanceof Error ? error.message : '读取角色列表失败')
+    } finally {
+      setRolesLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    // initWidgetCatalog 保存后也会广播；只在权限从“不可看”变为“可看”时首载角色，
+    // 避免每次目录刷新都重复请求。失败后的重试由编辑栏按钮显式触发。
+    if (canViewManagedLayout && !couldViewRef.current) void refreshRoles()
+    couldViewRef.current = canViewManagedLayout
+  }, [canViewManagedLayout, refreshRoles])
 
   // 目录/布局是异步到的：到了以后重建 defs；只有个人作用域、且用户没摆过才套用服务端布局。
   // 角色/默认作用域正在编辑草稿，目录刷新不能把草稿冲掉。
@@ -610,6 +656,12 @@ export function useWidgetLayout() {
   const update = useCallback(
     (next: LayoutState | ((prev: LayoutState) => LayoutState)) => {
       setState((prev) => {
+        if (
+          scopeRef.current.kind !== 'user' &&
+          !hasDesktopLayoutPerm(DESKTOP_LAYOUT_MODIFY_URN)
+        ) {
+          return prev
+        }
         const value = typeof next === 'function' ? next(prev) : next
         if (scopeRef.current.kind === 'user') {
           // 个人桌面保持原语义：一动就写偏好，个人配置始终优先。
@@ -629,26 +681,40 @@ export function useWidgetLayout() {
     if (next.kind === scopeRef.current.kind &&
         (next.kind !== 'role' || scopeRef.current.kind !== 'role' ||
          next.roleId === scopeRef.current.roleId)) return
+    const requestId = ++scopeRequestSeq.current
     if (next.kind === 'user') {
       setScope(next)
       setDirty(false)
       setState(load())
       return
     }
-    const roleId = next.kind === 'role' ? Number(next.roleId) : 0
-    const draft = await loadManaged(roleId)
-    setScope(next)
-    setDirty(false)
-    setState(draft)
+    if (!hasDesktopLayoutPerm(DESKTOP_LAYOUT_QUERY_URN)) {
+      throw new Error('没有查看默认/角色桌面布局的权限')
+    }
+    const roleId = next.kind === 'role' ? next.roleId : '0'
+    try {
+      const draft = await loadManaged(roleId)
+      if (requestId !== scopeRequestSeq.current) return
+      setScope(next)
+      setDirty(false)
+      setState(draft)
+    } catch (error) {
+      if (requestId !== scopeRequestSeq.current) return
+      // 读取失败不能先把作用域切走，否则界面显示“正在编辑新角色”，实际还是旧草稿。
+      throw error
+    }
   }, [])
 
   /** 保存当前角色/默认布局草稿；个人作用域由 `update` 即时落盘，无需保存。 */
   const saveScope = useCallback(async () => {
     const current = scopeRef.current
     if (current.kind === 'user') return
+    if (!hasDesktopLayoutPerm(DESKTOP_LAYOUT_MODIFY_URN)) {
+      throw new Error('没有修改默认/角色桌面布局的权限')
+    }
     setSaving(true)
     try {
-      const roleId = current.kind === 'role' ? Number(current.roleId) : 0
+      const roleId = current.kind === 'role' ? current.roleId : '0'
       await saveManagedLayout({
         roleId,
         roleName: current.kind === 'role' ? current.roleName : null,
@@ -799,8 +865,8 @@ export function useWidgetLayout() {
       setState(remoteState())
       return
     }
-    const roleId = current.kind === 'role' ? Number(current.roleId) : 0
-    void loadManaged(roleId).then((draft) => {
+    const roleId = current.kind === 'role' ? current.roleId : '0'
+    return loadManaged(roleId).then((draft) => {
       setState(draft)
       setDirty(false)
     })
@@ -834,6 +900,10 @@ export function useWidgetLayout() {
     layoutSource,
     scope,
     roles,
+    rolesLoading,
+    rolesError,
+    canViewManagedLayout,
+    canModifyManagedLayout,
     dirty,
     saving,
     selectScope,

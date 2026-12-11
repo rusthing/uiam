@@ -166,7 +166,7 @@ pub async fn effective_layout(user_id: u64, cookie: Option<&str>) -> Result<Uiam
     }
 
     // 2/3. 角色布局 → 默认布局
-    let context = adm_client::load_user_context(cookie).await;
+    let context = adm_client::load_user_context(cookie, Some(user_id)).await;
     effective_layout_with_context(user_id, context.as_ref()).await
 }
 
@@ -273,7 +273,7 @@ pub async fn save_layout(
     validate_layout(&dto)?;
     let db = get_db_conn()?;
     let operator = to_i64(operator_id)?;
-    let role_id = to_i64(dto.role_id)?;
+    let role_id = to_i64(dto.role_id.value())?;
     let now = wheel_rs::time_utils::now_ms() as i64;
     let items_json = serde_json::to_string(&dto.items)
         .map_err(|err| SvcError::Runtime(anyhow::anyhow!("布局序列化失败：{err}")))?;
@@ -285,12 +285,15 @@ pub async fn save_layout(
         .map_err(db_err)?;
     let row = match existing {
         Some(row) => {
+            // 编辑内容与启停状态分离：保存布局不能把管理员刻意停用的角色布局重新启用。
+            // 如需停用/启用，应在列表提供独立操作（当前桌面编辑不提供该开关）。
+            let enabled = row.enabled;
             let mut active: LayoutActive = row.into();
             active.role_name = Set(dto.role_name.clone());
             active.name = Set(dto.name.clone());
             active.items = Set(items_json);
             active.version = Set(dto.version);
-            active.enabled = Set(dto.enabled);
+            active.enabled = Set(enabled);
             active.remark = Set(dto.remark.clone());
             active.updater_id = Set(operator);
             active.update_ms = Set(now);

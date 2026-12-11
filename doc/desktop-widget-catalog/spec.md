@@ -74,12 +74,27 @@
 | GET | `/uiam/widgets` | 当前用户可见的 widget 定义（已过滤停用/权限） |
 | POST | `/uiam/widgets/register` | 应用按来源注册/更新 widget 定义 |
 | GET | `/uiam/widgets/layout` | 生效布局：`{source, roleId, roleName, items}`；`source` 为 `user` / `role` / `default` |
-| GET | `/uiam/widgets/layout/manage?roleId=X` | 指定 `roleId` 的原始布局（编辑用，不吃用户偏好与角色优先级）；没配过返回 `null` |
-| PUT | `/uiam/widgets/layout` | 管理员维护默认/角色布局（按 `roleId`，0=默认） |
+| GET | `/uiam/widgets/layout/manage?roleId=X` | 指定 `roleId` 的原始布局（编辑用，不吃用户偏好与角色优先级）；没配过返回 `null`；需要“桌面布局/query” |
+| PUT | `/uiam/widgets/layout` | 维护默认/角色布局（按 `roleId`，0=默认）；需要“桌面布局/modify” |
 
-角色列表在桌面编辑的作用域选择器里由前端直接读 adm `GET /adm/role/list?enabled=true`；读不到时只剩「个人 / 默认」两个作用域。
+角色选项由 adm 专用接口 `GET /adm/role/options/desktop-layout` 提供，只返回启用角色的
+`id/name/sortOrder`，并要求“桌面布局/query”；不要求调用者拥有完整的 `/adm/role/list`
+角色管理权限。`roleId` 在 JSON 与查询参数中使用字符串形式的 U64，避免雪花 ID 经 JS
+`Number` 丢精度。
 
-沿用 `X-User-Id`；写接口审计也落在这个 ID 上。Cookie 只用于向 adm 取角色。
+权限口径：
+
+- 个人桌面编辑、读取自己的生效布局只要求登录，不新增权限点；
+- “桌面布局/query”：读取默认/角色布局与角色选项，可只读预览；
+- “桌面布局/modify”：保存默认/角色布局；必须同时具有查询权限才能进入管理作用域；
+- 初始仅角色 1、2 授予查询和修改，角色 5 不自动获得；后续在角色权限页按需分配；
+- uiam-svr 对管理读取/保存做最终 URN 校验，adm 不可达时 fail-closed；普通生效布局
+  仍按原有降级逻辑处理。
+
+沿用 `X-User-Id`；写接口审计也落在这个 ID 上。Cookie 用于向 adm 取角色与权限。
+两条 `/uiam/widgets/**` URN 只作为 adm 权限标识和 uiam 服务内鉴权依据，不写入
+`adm_route_registry`；uiam 全量接入网关权限注册前，避免只登记少量路由导致其他
+uiam 接口被网关按“未受控”处理。
 
 ## 5. 前端改动
 
@@ -95,9 +110,13 @@
 交互与吸附逻辑。
 
 - **个人**：改动即时写 `uiam-desktop` 偏好，仍是最优先；「恢复服务端布局」清除个人配置。
-- **默认 / 角色**：选作用域时读 `GET /uiam/widgets/layout/manage?roleId=X` 当草稿
-  （没配过则以服务端默认布局为模板）；拖动只改内存草稿，点「保存布局」才走
-  `PUT /uiam/widgets/layout`；未保存时切作用域会二次确认；「放弃改动」重读服务端原始布局。
+- **默认 / 角色**：需要“桌面布局/query”。选作用域时读
+  `GET /uiam/widgets/layout/manage?roleId=X` 当草稿（没配过则以服务端默认布局为模板）；
+  有“桌面布局/modify”时拖动只改内存草稿，点「保存布局」才走
+  `PUT /uiam/widgets/layout`；只有查询权限时隐藏编辑控件并显示“只读”。
+  未保存时切作用域、完成或 Esc 退出会二次确认；「放弃改动」重读服务端原始布局。
+  角色布局仅对没有个人桌面配置的成员生效，不批量清除成员已有个人布局。
+  保存已有布局不会改变其 `enabled` 状态，避免编辑内容时意外重新启用已停用布局。
 
 落盘格式统一为 `{source, code, size, x, y}`。个人配置始终优先，角色/默认布局只在没有
 个人配置时生效；编辑角色/默认布局不会写个人偏好，管理员自己的桌面不受影响。
