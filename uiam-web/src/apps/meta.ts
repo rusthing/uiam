@@ -399,6 +399,8 @@ export const APP_MAP: Record<string, AppMeta> = {}
 let directoryRows: DirectoryRow[] = []
 /** 目录是否真正到过：`true` 时即使 0 行也按「授权为空」处理，不再回落内置清单。 */
 let directoryLoaded = false
+/** 最近一次目录请求是否成功；网络/HTTP 失败不能当成“授权被收窄”。 */
+let directoryAuthoritative = false
 let customApps: AppMeta[] = []
 let version = 0
 const listeners = new Set<() => void>()
@@ -422,13 +424,40 @@ function rebuild(): void {
 export function applyDirectory(rows: DirectoryRow[]): void {
   directoryRows = rows
   directoryLoaded = true
+  directoryAuthoritative = true
   rebuild()
+}
+
+/**
+ * 目录读取失败：撤下受管应用，但保留“最近一次成功目录”的授权事实。
+ * 固定栏据此只隐藏、不删除用户选择，请求恢复后可以原样回来。
+ */
+export function markDirectoryUnavailable(): void {
+  // 失败时不继续展示上一次授权清单；但不要清空固定栏偏好里的 id。
+  directoryRows = []
+  directoryLoaded = true
+  directoryAuthoritative = false
+  rebuild()
+}
+
+/** 当前 APP_MAP 是否来自一次成功的目录响应。 */
+export function isDirectoryAuthoritative(): boolean {
+  return directoryAuthoritative
 }
 
 /** 开发免登录等场景：目录没到过，继续用内置清单当兜底 */
 export function clearDirectory(): void {
   directoryRows = []
   directoryLoaded = false
+  directoryAuthoritative = false
+  rebuild()
+}
+
+/** 登录账号切换：立刻撤下上一账号的目录，等待新会话的权威响应。 */
+export function resetDirectoryForAccount(): void {
+  directoryRows = []
+  directoryLoaded = true
+  directoryAuthoritative = false
   rebuild()
 }
 

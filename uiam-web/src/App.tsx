@@ -6,8 +6,10 @@
  * 聚合数据）→ `Shell`（窗口与 Dock 状态）→ 桌面本体。反过来会让某个组件在挂载时
  * 拿不到 context 而抛错，且报错位置离真正的原因很远。
  */
+import { useEffect } from 'react'
 import { ToastProvider } from './components/Toast'
 import { AuthProvider, useAuth } from './lib/auth-context'
+import { loadDirectory } from './apps/directory'
 import { SessionLockWatcher } from './lib/session-watch'
 import { GatewayListProvider } from './state/GatewayList'
 import { OverviewProvider } from './shell/overview'
@@ -20,10 +22,18 @@ import { LoginScreen } from './shell/LoginScreen'
 
 /** 已登录的桌面：这些 Provider 只在有会话时挂载，未登录时不发任何业务请求。 */
 function DesktopShell() {
+  const { session } = useAuth()
+
+  // 未登录时 main.tsx 的首次目录请求会拿到 401；登录成功后桌面才挂载，
+  // 必须按当前会话重新拉取，否则会一直停留在登录前的空注册表。
+  useEffect(() => {
+    void loadDirectory({ reset: true })
+  }, [session?.userId])
+
   return (
     <GatewayListProvider>
       <OverviewProvider>
-        <ShellProvider>
+        <ShellProvider key={session?.userId ?? 'anonymous'}>
           <Desktop />
           <MenuBar />
           <Dock />

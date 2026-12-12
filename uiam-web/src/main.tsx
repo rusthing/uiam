@@ -8,6 +8,7 @@ import { attachStorageSync, initPreferences } from './lib/preferences'
 import { initWidgetCatalog } from './lib/widgetCatalog'
 import { initSite } from './lib/site'
 import { syncOperatorFromSession } from './lib/session'
+import { readSession } from './lib/auth-core'
 import { initAppearance } from './shell/widgetAppearance'
 // 副作用导入：把偏好里的个人快捷方式在首次渲染前并进应用注册表，
 // 否则 Dock 的固定项、窗口几何这些启动时就读表的逻辑会先按「内置应用」筛一遍。
@@ -29,9 +30,9 @@ attachStorageSync()
 void initPreferences()
 // widget 定义与生效布局（用户 > 角色 > 默认）：失败时前端保留内置兜底
 void initWidgetCatalog()
-// 应用目录（adm 定义 + 角色应用范围授权）：拿到后重建注册表，Dock / 启动台 /
-// 窗口标题自动跟上。已登录时失败只记状态并撤下受管应用，不回落内置清单、不阻塞渲染。
-void loadDirectory()
+// 已存在会话时预拉应用目录；未登录的首次 401 不改动注册表，登录成功后由
+// DesktopShell 按当前 userId 再拉一次。这里不阻塞登录门的首屏渲染。
+if (readSession()) void loadDirectory()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root 不存在')

@@ -17,7 +17,21 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { APP_MAP, DEFAULT_PINNED, useRegistryVersion } from '../apps/meta'
+import {
+  APP_MAP,
+  APPS,
+  DEFAULT_PINNED,
+  isDirectoryAuthoritative,
+  useRegistryVersion,
+} from '../apps/meta'
+import { readSession } from '../lib/auth-core'
+import {
+  reconcilePinned,
+  readPinPreference,
+  writePinPreference,
+  pinStorageKey,
+  type PinPreference,
+} from './dockPins'
 import { recordAppOpen } from '../lib/app-usage'
 import { clearNav, resetNav } from './navigation'
 import { cancelOcclusion, recomputeOcclusion } from './occlusion'
@@ -167,7 +181,45 @@ interface ShellUi {
 const ShellUiContext = createContext<ShellUi | null>(null)
 
 const PIN_KEY = 'uiam-dock-pinned'
+/** 旧版本把固定项存在全局 key；首次按账号迁移后不再使用。 */
+const LEGACY_PIN_KEY = PIN_KEY
 const GEO_KEY = 'uiam-win-geo'
+
+function currentUserKey(): string {
+  return readSession()?.userId?.trim() || 'anonymous'
+}
+
+function storageKey(): string {
+  return pinStorageKey(PIN_KEY, currentUserKey())
+}
+
+function loadPinPreference(): PinPreference {
+  const key = storageKey()
+  const stored = readPinPreference(localStorage, key)
+  if (stored) return stored
+
+  const legacy = readPinPreference(localStorage, LEGACY_PIN_KEY)
+  if (legacy) {
+    // 故障版本会在未登录 401 后把旧全局 key 写成 []。空数组无法证明是用户
+    // 主动清空，迁移时恢复默认；非空顺序保留，之后不再跨账号共用。
+    const migrated = {
+      ids: legacy.ids.length > 0 ? legacy.ids : DEFAULT_PINNED.slice(),
+      catalog: [],
+    }
+    writePinPreference(localStorage, key, migrated)
+    try {
+      localStorage.removeItem(LEGACY_PIN_KEY)
+    } catch {
+      // 忽略清理失败；新 key 优先生效。
+    }
+    return migrated
+  }
+  return { ids: DEFAULT_PINNED.slice(), catalog: [] }
+}
+
+function visiblePinned(ids: string[]): string[] {
+  return ids.filter((id) => APP_MAP[id])
+}
 
 /**
  * 退出桌面前的可取消检查。Desktop 在这里确认角色/默认布局的未保存草稿；
@@ -187,19 +239,6 @@ const MINIMIZE_MS = 200
 const EJECT_MS = 240
 
 type Geo = { x: number; y: number; w: number; h: number }
-
-function loadPinned(): string[] {
-  try {
-    const raw = localStorage.getItem(PIN_KEY)
-    if (raw) {
-      const arr = JSON.parse(raw)
-      if (Array.isArray(arr)) return arr.filter((id) => typeof id === 'string' && APP_MAP[id])
-    }
-  } catch {
-    // 隐私模式 / 脏数据：退回默认值即可，不值得打断启动
-  }
-  return DEFAULT_PINNED
-}
 
 /**
  * 每个应用上次关掉时的窗口几何。
@@ -286,7 +325,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [titles, setTitles] = useState<Record<string, string>>({})
   const [paths, setPaths] = useState<Record<string, string>>({})
   const [routes, setRoutes] = useState<Record<string, string>>({})
-  const [pinned, setPinned] = useState<string[]>(loadPinned)
+  const [pinPref, setPinPref] = useState<PinPreference>(loadPinPreference)
+  const pinPrefRef = useRef(pinPref)
+  pinPrefRef.current = pinPref
+  const [pinned, setPinned] = useState<string[]>(() => visiblePinned(pinPref.ids))
   const [temp, setTemp] = useState<TempDockItem[]>([])
   /** `pinned` 的镜像：`openApp` / `closeWin` 的 setState 回调里读不到最新的 pinned */
   const pinnedRef = useRef(pinned)
@@ -318,23 +360,32 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   /** 「回到桌面」收起时那一刻还可见的窗口；只还原这批，用户自己最小化的不动 */
   const deskHidden = useRef<string[]>([])
 
-  // 授权目录变化后，Dock 固定项和已开窗口里不属于新清单的应用要跟着撤下，
-  // 否则取消授权后图标还留在屏幕上，点开又是同一份应用。
+  // 注册表变化时只改变“可见的固定项”，不立即从偏好里删除未授权 id。
+  // 目录失败会临时清空 APP_MAP；若此时写回，就会把用户的固定选择永久抹掉。
   const registryVersion = useRegistryVersion()
+  const catalogSignature = APPS.map((app) => app.id).join('\n')
   useEffect(() => {
-    const allowed = (id: string) => Boolean(APP_MAP[id])
-    setPinned((prev) => {
-      const next = prev.filter(allowed)
-      if (next.length === prev.length) return prev
-      try {
-        localStorage.setItem(PIN_KEY, JSON.stringify(next))
-      } catch {
-        // 隐私模式：只在本次会话里撤下，不影响桌面可用性
-      }
-      return next
-    })
-    setWins((prev) => prev.filter((win) => allowed(win.id)))
-  }, [registryVersion])
+    const available = APPS.map((app) => app.id)
+    // 只有成功目录才提供授权基线；首次内置清单和失败空表都只做可见性过滤。
+    const authoritative = isDirectoryAuthoritative()
+    const previous = pinPrefRef.current
+    const catalog = authoritative ? available : previous.catalog
+    const next = reconcilePinned(previous, { available, catalog }, DEFAULT_PINNED)
+    const changed =
+      next.ids.length !== previous.ids.length ||
+      next.ids.some((id, index) => id !== previous.ids[index]) ||
+      next.catalog.length !== previous.catalog.length ||
+      next.catalog.some((id, index) => id !== previous.catalog[index])
+    if (changed) {
+      pinPrefRef.current = next
+      setPinPref(next)
+      if (authoritative) writePinPreference(localStorage, storageKey(), next)
+    }
+    setPinned(visiblePinned(next.ids))
+    setWins((prev) => prev.filter((win) => Boolean(APP_MAP[win.id])))
+    // catalogSignature 在应用增删时变化；registryVersion 同时覆盖目录失败/恢复。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registryVersion, catalogSignature])
 
   /**
    * 退场定时器：窗口在演关窗 / 最小化的动画时才转，到点才真正卸载或藏起来。
@@ -661,7 +712,19 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     [saveGeo],
   )
 
-  /** 拖拽重排固定栏。存 localStorage，和 `togglePin` 走同一个 key */
+  /** 把当前可见顺序合并回完整选择，保留暂时未授权的隐藏项。 */
+  const commitPinned = useCallback((visible: string[]) => {
+    const previous = pinPrefRef.current
+    const hidden = previous.ids.filter((id) => !APP_MAP[id] && !visible.includes(id))
+    const next = { ids: [...visible, ...hidden], catalog: previous.catalog }
+    pinPrefRef.current = next
+    setPinPref(next)
+    writePinPreference(localStorage, storageKey(), next)
+    pinnedRef.current = visible
+    setPinned(visible)
+  }, [])
+
+  /** 拖拽重排固定栏。存当前账号的偏好，和 `togglePin` 走同一份数据。 */
   const movePin = useCallback((id: string, to: number) => {
     const cur = pinnedRef.current
     const from = cur.indexOf(id)
@@ -671,27 +734,15 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     const next = cur.slice()
     next.splice(from, 1)
     next.splice(target, 0, id)
-    pinnedRef.current = next
-    setPinned(next)
-    try {
-      localStorage.setItem(PIN_KEY, JSON.stringify(next))
-    } catch {
-      // 存不下就只在本页生效
-    }
-  }, [])
+    commitPinned(next)
+  }, [commitPinned])
 
   const togglePin = useCallback((id: string) => {
     const wasPinned = pinnedRef.current.includes(id)
     const next = wasPinned
       ? pinnedRef.current.filter((x) => x !== id)
       : [...pinnedRef.current, id]
-    pinnedRef.current = next
-    setPinned(next)
-    try {
-      localStorage.setItem(PIN_KEY, JSON.stringify(next))
-    } catch {
-      // 存不下就只在本页生效
-    }
+    commitPinned(next)
     setTemp((prev) => {
       // 变固定：从临时栏搬到固定栏
       if (!wasPinned) return prev.filter((i) => i.id !== id)
@@ -700,7 +751,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       const running = winsRef.current.some((w) => w.id === id)
       return running ? [...prev, { id, closedAt: null }] : prev
     })
-  }, [])
+  }, [commitPinned])
 
   // 视口变小后把越界的窗口拉回来，否则最大化过的窗口缩屏后会「消失」
   useEffect(() => {

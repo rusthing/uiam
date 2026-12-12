@@ -21,8 +21,14 @@
  */
 import { useSyncExternalStore } from 'react'
 import { ADM_API_BASE } from '../lib/api'
-import { AUTH_REQUIRED, authHeaders, handleUnauthorized } from '../lib/auth-core'
-import { applyDirectory, clearDirectory, type DirectoryRow } from './meta'
+import { AUTH_REQUIRED, authHeaders, handleUnauthorized, readSession } from '../lib/auth-core'
+import {
+  applyDirectory,
+  clearDirectory,
+  markDirectoryUnavailable,
+  resetDirectoryForAccount,
+  type DirectoryRow,
+} from './meta'
 
 export type DirectoryStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error'
 
@@ -119,8 +125,13 @@ interface RoLike {
 /** adm 侧应用范围变更后触发（联邦内与 adm-web 共享 window） */
 export const DIRECTORY_CHANGED_EVENT = 'adm:app-directory-changed'
 
+let requestSeq = 0
+
 /** 拉一次应用目录。失败只改状态，不抛：调用方（启动流程）不该被它打断。 */
-export async function loadDirectory(): Promise<void> {
+export async function loadDirectory(options: { reset?: boolean } = {}): Promise<void> {
+  const seq = ++requestSeq
+  const requestUserId = readSession()?.userId ?? null
+  if (options.reset) resetDirectoryForAccount()
   setState({ ...state, status: 'loading', error: undefined })
   try {
     const res = await fetch(`${ADM_API_BASE}/adm/app/directory`, {
@@ -131,7 +142,15 @@ export async function loadDirectory(): Promise<void> {
       headers: { Accept: 'application/json', ...authHeaders() },
     })
     if (!res.ok) {
-      if (res.status === 401) handleUnauthorized()
+      if (res.status === 401) {
+        // 登录前的探测请求不能把“没有身份”误判成“这个账号没有应用”，
+        // 更不能触发固定栏持久化清空。旧请求晚到也不能清掉新会话。
+        if (seq !== requestSeq || requestUserId !== (readSession()?.userId ?? null)) return
+        // 已有会话却收到 401：仍走统一会话失效流程；只有登录前探测保持静默。
+        if (requestUserId !== null) handleUnauthorized()
+        setState({ ...state, status: requestUserId === null ? 'idle' : 'error', error: undefined })
+        return
+      }
       throw new Error(
         res.status === 401 || res.status === 403
           ? `没有读取应用目录的权限（HTTP ${res.status}）`
@@ -139,6 +158,7 @@ export async function loadDirectory(): Promise<void> {
       )
     }
     const payload = (await res.json()) as RoLike
+    if (seq !== requestSeq || requestUserId !== (readSession()?.userId ?? null)) return
     if (payload && typeof payload.result === 'number' && payload.result !== 1) {
       throw new Error(payload.msg || '应用目录返回失败')
     }
@@ -152,9 +172,10 @@ export async function loadDirectory(): Promise<void> {
     applyDirectory(rows)
     setState({ status: 'ready', rows, loadedMs: Date.now() })
   } catch (e) {
+    if (seq !== requestSeq || requestUserId !== (readSession()?.userId ?? null)) return
     // 只有本地免登录才允许内置兜底；生产里 failure 不能变成「看起来正常」。
     if (!AUTH_REQUIRED) clearDirectory()
-    else applyDirectory([])
+    else markDirectoryUnavailable()
     setState({
       status: 'error',
       rows: [],
