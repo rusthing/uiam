@@ -143,6 +143,11 @@ export default defineConfig(({ command, mode }) => {
         },
         // 「从 adm 拉取验签公钥」：开发态没有网关，直接反代 adm-svr（9007）。
         // 生产走同源 /adm-rs-svr/adm/auth/public-key，由网关 StripPrefix 后落到 adm。
+        '/adm-rs-svr': {
+          target: env.VITE_ADM_PROXY_TARGET?.trim() || 'http://127.0.0.1:9007',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/adm-rs-svr/, ''),
+        },
         '/adm': {
           target: env.VITE_ADM_PROXY_TARGET?.trim() || 'http://127.0.0.1:9007',
           changeOrigin: true,
