@@ -1,0 +1,497 @@
+/**
+ * 当前登录用户的个人消息/报警收件箱。
+ *
+ * 数据只来自 msg-svr 的 `/msg/my/inbox/*`：用户身份由网关注入，前端不传 userId。
+ * 桌面多个组件和顶栏共用一个 store，避免每个卡片各自轮询、各自弹重复提示。
+ */
+import { useSyncExternalStore } from 'react'
+import { authHeaders, handleUnauthorized, readSession } from './auth-core'
+
+export const MSG_API_BASE = (
+  import.meta.env.VITE_MSG_API_BASE ?? (import.meta.env.PROD ? '/msg-svr' : '')
+).replace(/\/+$/, '')
+
+export type MyMessageKind = 'message' | 'alarm'
+
+export interface MyMessage {
+  targetId: string
+  deliveryId: string
+  eventCode: string
+  categoryCode?: string | null
+  eventSourceCode?: string | null
+  kind: MyMessageKind
+  levelCode?: string | null
+  levelValue?: number | null
+  title: string
+  content: string
+  ext?: string | null
+  businessId: string
+  businessTriggerMs: string
+  receiveMs: string
+  read: boolean
+}
+
+export interface MyMessageSummary {
+  unreadTotal: number
+  unreadMessage: number
+  unreadAlarm: number
+  latestMessage?: MyMessage | null
+  latestAlarm?: MyMessage | null
+}
+
+interface PageRx<T> {
+  pageNum: string | number
+  total: string | number
+  list: T[]
+}
+
+interface Ro<T> {
+  result: number
+  msg?: string
+  extra?: T
+  code?: string
+}
+
+interface MessagesState {
+  summary: MyMessageSummary
+  /** 两种分类各自保留最近列表；切换分类/组件不丢失已加载内容 */
+  lists: Record<MyMessageKind, MyMessage[]>
+  loading: boolean
+  refreshing: boolean
+  error: string | null
+  /** 服务不可用通常是网关尚未配置 /msg-svr；与空收件箱明确区分 */
+  available: boolean
+  lastSyncMs: number
+}
+
+const EMPTY_SUMMARY: MyMessageSummary = {
+  unreadTotal: 0,
+  unreadMessage: 0,
+  unreadAlarm: 0,
+  latestMessage: null,
+  latestAlarm: null,
+}
+
+const EMPTY_STATE: MessagesState = {
+  summary: EMPTY_SUMMARY,
+  lists: { message: [], alarm: [] },
+  loading: true,
+  refreshing: false,
+  error: null,
+  available: true,
+  lastSyncMs: 0,
+}
+
+const POLL_MS = 20_000
+const MAX_LIST = 30
+const listeners = new Set<() => void>()
+let state = EMPTY_STATE
+let started = false
+let timer: number | undefined
+let inFlight: Promise<void> | null = null
+let inFlightGeneration = -1
+let refreshAgain = false
+let mutationSeq = 0
+let socket: WebSocket | null = null
+let reconnectTimer: number | undefined
+let reconnectAttempt = 0
+let activeUserId = ''
+let sessionGeneration = 0
+let toastHandler: ((title: string, content: string, kind: MyMessageKind) => void) | null = null
+let seenLive = new Set<string>()
+let hasSynced = false
+
+function emit(next: MessagesState) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  ensureStarted()
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function getSnapshot() {
+  return state
+}
+
+export function useMyMessages() {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+export function setMessageToastHandler(
+  handler: ((title: string, content: string, kind: MyMessageKind) => void) | null,
+) {
+  toastHandler = handler
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${MSG_API_BASE}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: { ...authHeaders(), ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
+  })
+  const text = await res.text()
+  let payload: Ro<T> | undefined
+  try {
+    payload = text ? (JSON.parse(text) as Ro<T>) : undefined
+  } catch {
+    throw new Error(`消息服务返回异常（HTTP ${res.status}）`)
+  }
+  if (res.status === 401 || payload?.code === 'ADM00005') {
+    handleUnauthorized()
+    throw new Error('登录状态已失效')
+  }
+  if (!res.ok || payload?.result !== 1) {
+    throw new Error(payload?.msg || `消息服务暂不可用（HTTP ${res.status}）`)
+  }
+  // 已读动作返回 Ro<()>，没有 extra；查询接口由调用方保证 extra 存在。
+  return payload.extra as T
+}
+
+function sameItem(a: MyMessage, b: MyMessage) {
+  return a.targetId === b.targetId && a.read === b.read && a.title === b.title
+}
+
+async function refresh(): Promise<void> {
+  // AuthProvider 的 storage 事件与焦点回调可能稍后才到；任何刷新入口都先核对
+  // 当前会话，避免跨标签页退出/换号后仍用旧 activeUserId 发请求。
+  if ((readSession()?.userId || '') !== activeUserId) {
+    syncUser()
+    return
+  }
+  const generation = sessionGeneration
+  if (!isCurrent(generation)) return
+  if (inFlight && inFlightGeneration === generation) {
+    refreshAgain = true
+    return inFlight
+  }
+  const mutationAtStart = mutationSeq
+  const task = (async () => {
+    const first = !hasSynced
+    emit({ ...state, loading: first, refreshing: !first })
+    try {
+      const [summary, messagePage, alarmPage] = await Promise.all([
+        request<MyMessageSummary>('/msg/my/inbox/summary'),
+        request<PageRx<MyMessage>>('/msg/my/inbox/page?kind=message&pageNum=1&pageSize=20'),
+        request<PageRx<MyMessage>>('/msg/my/inbox/page?kind=alarm&pageNum=1&pageSize=20'),
+      ])
+      if (!isCurrent(generation)) return
+      if (mutationSeq === mutationAtStart) {
+        const lists = {
+          message: mergeList(state.lists.message, messagePage.list),
+          alarm: mergeList(state.lists.alarm, alarmPage.list),
+        }
+        detectLiveToast(summary, lists)
+        hasSynced = true
+        emit({
+          summary,
+          lists,
+          loading: false,
+          refreshing: false,
+          error: null,
+          available: true,
+          lastSyncMs: Date.now(),
+        })
+      } else {
+        refreshAgain = true
+      }
+    } catch (error) {
+      if (!isCurrent(generation)) return
+      // 轮询失败不能把已经加载的列表清空，也不能把服务不可用伪装成空收件箱。
+      emit({
+        ...state,
+        loading: false,
+        refreshing: false,
+        available: false,
+        error: error instanceof Error ? error.message : '消息服务暂不可用',
+      })
+    } finally {
+      if (inFlightGeneration === generation) {
+        inFlight = null
+        inFlightGeneration = -1
+      }
+      if (isCurrent(generation)) {
+        if (refreshAgain || mutationSeq !== mutationAtStart) {
+          refreshAgain = false
+          void refresh()
+        } else {
+          emit({ ...state, loading: false, refreshing: false })
+        }
+      }
+    }
+  })()
+  inFlight = task
+  inFlightGeneration = generation
+  return task
+}
+
+function isCurrent(generation: number) {
+  return started && generation === sessionGeneration && Boolean(activeUserId)
+}
+
+function mergeList(previous: MyMessage[], incoming: MyMessage[]) {
+  // 服务端按时间倒序返回；已读操作可能先于下一次摘要刷新，合并时以服务端状态为准。
+  const map = new Map(incoming.map((item) => [item.targetId, item]))
+  for (const item of previous) {
+    if (!map.has(item.targetId) && map.size < MAX_LIST) map.set(item.targetId, item)
+  }
+  return [...map.values()]
+    .sort((a, b) => Number(b.receiveMs) - Number(a.receiveMs) || b.targetId.localeCompare(a.targetId))
+    .slice(0, MAX_LIST)
+}
+
+/** 轮询发现的新记录也提示，但首次加载只建立基线，不把历史消息全弹一遍。 */
+function rememberSeen(item: MyMessage) {
+  seenLive.add(item.targetId)
+  if (item.deliveryId) seenLive.add(`delivery:${item.deliveryId}`)
+}
+
+function detectLiveToast(summary: MyMessageSummary, lists: Record<MyMessageKind, MyMessage[]>) {
+  const candidates = [summary.latestMessage, summary.latestAlarm].filter(Boolean) as MyMessage[]
+  if (!hasSynced) {
+    for (const item of [...lists.message, ...lists.alarm, ...candidates]) rememberSeen(item)
+    return
+  }
+  for (const item of candidates) {
+    const deliveryKey = `delivery:${item.deliveryId}`
+    if (seenLive.has(item.targetId) || seenLive.has(deliveryKey)) continue
+    rememberSeen(item)
+    if (!item.read) toastHandler?.(item.title, item.content, item.kind)
+  }
+  if (seenLive.size > 500) seenLive = new Set([...seenLive].slice(-200))
+}
+
+async function markRead(kind: MyMessageKind, targetId: string) {
+  if (!isCurrent(sessionGeneration)) return
+  const generation = sessionGeneration
+  const previous = state
+  const operation = ++mutationSeq
+  const current = state.lists[kind].find((item) => item.targetId === targetId)
+  const wasUnread = Boolean(current && !current.read)
+  const patchLatest = (item: MyMessage | null | undefined) =>
+    item?.targetId === targetId ? { ...item, read: true } : item
+  const lists = {
+    ...state.lists,
+    [kind]: state.lists[kind].map((item) =>
+      item.targetId === targetId ? { ...item, read: true } : item,
+    ),
+  }
+  const summary = {
+    ...state.summary,
+    ...(wasUnread
+      ? {
+          unreadTotal: Math.max(0, state.summary.unreadTotal - 1),
+          [kind === 'alarm' ? 'unreadAlarm' : 'unreadMessage']: Math.max(
+            0,
+            (kind === 'alarm' ? state.summary.unreadAlarm : state.summary.unreadMessage) - 1,
+          ),
+        }
+      : {}),
+    latestMessage: kind === 'message' ? patchLatest(state.summary.latestMessage) : state.summary.latestMessage,
+    latestAlarm: kind === 'alarm' ? patchLatest(state.summary.latestAlarm) : state.summary.latestAlarm,
+  }
+  emit({ ...state, lists, summary })
+  try {
+    await request<void>(`/msg/my/inbox/${encodeURIComponent(targetId)}/read`, { method: 'POST' })
+    if (isCurrent(generation)) void refresh()
+  } catch (error) {
+    if (isCurrent(generation)) {
+      // 若期间还有其他已读操作，不能用旧快照覆盖它们；重新拉取由服务端对账。
+      if (mutationSeq === operation) emit(previous)
+      else void refresh()
+    }
+    throw error
+  }
+}
+
+async function markAllRead(kind?: MyMessageKind) {
+  if (!isCurrent(sessionGeneration)) return
+  const generation = sessionGeneration
+  const previous = state
+  const operation = ++mutationSeq
+  const kinds: MyMessageKind[] = kind ? [kind] : ['message', 'alarm']
+  const lists = { ...state.lists }
+  const summary = {
+    ...state.summary,
+    latestMessage: kinds.includes('message') && state.summary.latestMessage
+      ? { ...state.summary.latestMessage, read: true }
+      : state.summary.latestMessage,
+    latestAlarm: kinds.includes('alarm') && state.summary.latestAlarm
+      ? { ...state.summary.latestAlarm, read: true }
+      : state.summary.latestAlarm,
+  }
+  for (const k of kinds) {
+    lists[k] = lists[k].map((item) => ({ ...item, read: true }))
+    const count = k === 'alarm' ? summary.unreadAlarm : summary.unreadMessage
+    summary.unreadTotal = Math.max(0, summary.unreadTotal - count)
+    if (k === 'alarm') summary.unreadAlarm = 0
+    else summary.unreadMessage = 0
+  }
+  emit({ ...state, lists, summary })
+  try {
+    const query = kind ? `?kind=${kind}` : ''
+    await request<{ updated: number }>(`/msg/my/inbox/read-all${query}`, { method: 'POST' })
+    if (isCurrent(generation)) void refresh()
+  } catch (error) {
+    if (isCurrent(generation)) {
+      if (mutationSeq === operation) emit(previous)
+      else void refresh()
+    }
+    throw error
+  }
+}
+
+function ensureStarted() {
+  if (started) return
+  const userId = readSession()?.userId || ''
+  if (!userId) return
+  started = true
+  activeUserId = userId
+  sessionGeneration += 1
+  const generation = sessionGeneration
+  void refresh()
+  timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') void refresh()
+  }, POLL_MS)
+  window.addEventListener('focus', onVisible)
+  document.addEventListener('visibilitychange', onVisible)
+  connectSocket(generation)
+}
+
+/** 跨标签页登录变化时，在焦点/轮询入口同步会话；返回是否发生了切换。 */
+function syncUser(): boolean {
+  const userId = readSession()?.userId || ''
+  if (started && userId === activeUserId) return false
+  stopForSessionChange()
+  emit(EMPTY_STATE)
+  if (listeners.size > 0 && userId) ensureStarted()
+  return true
+}
+
+function onVisible() {
+  if (document.visibilityState !== 'visible') return
+  if (syncUser()) return
+  void refresh()
+  if (started && !socket) {
+    if (reconnectTimer) {
+      window.clearTimeout(reconnectTimer)
+      reconnectTimer = undefined
+    }
+    reconnectAttempt = 0
+    connectSocket(sessionGeneration)
+  }
+}
+
+function stopForSessionChange() {
+  sessionGeneration += 1
+  activeUserId = ''
+  started = false
+  if (socket) detachSocket(socket)
+  socket?.close(1000, 'session changed')
+  socket = null
+  if (reconnectTimer) window.clearTimeout(reconnectTimer)
+  reconnectTimer = undefined
+  if (timer) window.clearInterval(timer)
+  timer = undefined
+  window.removeEventListener('focus', onVisible)
+  document.removeEventListener('visibilitychange', onVisible)
+  hasSynced = false
+  refreshAgain = false
+  mutationSeq += 1
+  seenLive.clear()
+  state = EMPTY_STATE
+}
+
+function detachSocket(ws: WebSocket) {
+  ws.onopen = null
+  ws.onmessage = null
+  ws.onclose = null
+  ws.onerror = null
+}
+
+function connectSocket(generation: number) {
+  if (!isCurrent(generation) || socket || document.visibilityState === 'hidden') return
+  let url: string
+  if (/^https?:\/\//i.test(MSG_API_BASE)) {
+    url = `${MSG_API_BASE.replace(/^http/i, 'ws')}/msg/my/ws`
+  } else {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    url = `${proto}//${window.location.host}${MSG_API_BASE}/msg/my/ws`
+  }
+  let ws: WebSocket
+  try {
+    ws = new WebSocket(url)
+  } catch {
+    scheduleReconnect(generation)
+    return
+  }
+  socket = ws
+  ws.onopen = () => {
+    if (!isCurrent(generation) || socket !== ws) return
+    reconnectAttempt = 0
+    void refresh()
+  }
+  ws.onmessage = (event) => {
+    if (!isCurrent(generation) || socket !== ws) return
+    try {
+      const data = JSON.parse(String(event.data)) as {
+        type?: string
+        deliveryId?: string | number
+        kind?: MyMessageKind
+        title?: string
+        content?: string
+      }
+      if (data.type !== 'desktop-notification') return
+      const kind = data.kind === 'alarm' ? 'alarm' : 'message'
+      // 只有持久化消息能用 deliveryId 与轮询结果去重。非持久化消息没有 ID，
+      // 也不会出现在历史列表里，必须逐条提醒，不能把所有 null 合并成一条。
+      const deliveryKey = data.deliveryId ? `delivery:${data.deliveryId}` : ''
+      if (deliveryKey && seenLive.has(deliveryKey)) return
+      if (deliveryKey) seenLive.add(deliveryKey)
+      toastHandler?.(data.title || '新消息', data.content || '', kind)
+      // 持久化消息稍后即可查询；非持久化消息刷新不到也不影响刚才的即时提醒。
+      window.setTimeout(() => {
+        if (isCurrent(generation)) void refresh()
+      }, 250)
+    } catch {
+      // 忽略未知帧；连接本身仍由 ping/pong 与 onclose 维护。
+    }
+  }
+  ws.onclose = () => {
+    if (!isCurrent(generation) || socket !== ws) return
+    socket = null
+    scheduleReconnect(generation)
+  }
+  ws.onerror = () => {
+    if (socket === ws) ws.close()
+  }
+}
+
+function scheduleReconnect(generation: number) {
+  if (!isCurrent(generation) || reconnectTimer) return
+  const delay = Math.min(30_000, 2_000 * 2 ** reconnectAttempt)
+  reconnectAttempt += 1
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = undefined
+    if (isCurrent(generation)) connectSocket(generation)
+  }, delay)
+}
+
+export const myMessages = {
+  refresh: () => refresh(),
+  markRead,
+  markAllRead,
+  /** 登录用户变化时由 AuthProvider 调用；不依赖 React 组件是否挂载。 */
+  reset: () => {
+    stopForSessionChange()
+    emit(EMPTY_STATE)
+    if (listeners.size > 0 && readSession()?.userId) ensureStarted()
+  },
+}
+
+// 供测试与去重逻辑使用，不暴露任何用户标识。
+export const __private = { sameItem }

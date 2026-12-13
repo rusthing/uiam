@@ -152,6 +152,19 @@ export default defineConfig(({ command, mode }) => {
           target: env.VITE_ADM_PROXY_TARGET?.trim() || 'http://127.0.0.1:9007',
           changeOrigin: true,
         },
+        // 桌面个人消息：开发态直连 msg-svr，WS 与 HTTP 共用 /msg 前缀。
+        // 生产走 /msg-svr，由网关剥离服务名前缀。
+        '/msg': {
+          target: env.VITE_MSG_PROXY_TARGET?.trim() || 'http://127.0.0.1:9002',
+          changeOrigin: true,
+          ws: true,
+          // 仅开发免登录模式：浏览器 WebSocket 不能自定义 X-User-Id，
+          // 由本地代理补固定系统账号。显式配置 VITE_DEV_USER_ID 可用于联调；
+          // required 模式不覆盖网关注入/真实会话身份。
+          headers: env.VITE_AUTH_MODE === 'required' && !env.VITE_DEV_USER_ID?.trim()
+            ? undefined
+            : { 'X-User-Id': env.VITE_DEV_USER_ID?.trim() || '0' },
+        },
       },
     },
     build: {

@@ -19,6 +19,7 @@ import { useAuth } from '../lib/auth-context'
 import { siteIconPath, siteIconSrc, useSiteConfig } from '../lib/site'
 import { cx } from '../components/ui'
 import { useShell } from './state'
+import { NotificationCenter } from './NotificationCenter'
 
 const SUN = (
   <svg
@@ -346,6 +347,7 @@ export function MenuBar() {
         >
           {BOLT}
         </button>
+        <NotificationCenter />
         <AccountMenu />
         <div className="mb-clock">{now}</div>
       </div>

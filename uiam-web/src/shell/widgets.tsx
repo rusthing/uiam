@@ -35,6 +35,8 @@ import {
 import { useOverview, type ReleaseRow } from './overview'
 import { useShellActions } from './state'
 import { WIDGET_DEFS, type WidgetDef, type WidgetId, type WidgetSize } from './useWidgetLayout'
+import { useMyMessages, type MyMessageKind } from '../lib/myMessages'
+import { MessageFeed, MessageKindIcon } from './MessageFeed'
 
 /** 每个实例「最新一版」的状态；桌面上所有跟发布有关的判断都基于它 */
 interface Issue {
@@ -880,6 +882,58 @@ function UserWidget({ size }: { size: WidgetSize }) {
   )
 }
 
+/* ---------- 我的消息 / 我的报警：只显示投递给当前用户的记录 ---------- */
+function MyMessagesWidget({ kind, size }: { kind: MyMessageKind; size: WidgetSize }) {
+  const { summary, lists, available, loading, error } = useMyMessages()
+  const unread = kind === 'alarm' ? summary.unreadAlarm : summary.unreadMessage
+  const latest = kind === 'alarm' ? summary.latestAlarm : summary.latestMessage
+  const items = lists[kind]
+  const title = kind === 'alarm' ? '我的报警' : '我的消息'
+
+  if (size === 'small') {
+    return (
+      <div className={cx('wm-widget-small', `kind-${kind}`)}>
+        <div className="wm-small-head">
+          <span className="wm-widget-icon"><MessageKindIcon kind={kind} size={17} /></span>
+          <span>{title}</span>
+        </div>
+        {loading && items.length === 0 ? (
+          <div className="wm-small-skeleton" />
+        ) : !available && items.length === 0 ? (
+          <div className="wm-small-empty" title={error ?? undefined}>暂不可用</div>
+        ) : (
+          <>
+            <div className="wm-small-count">{unread}<small>条未读</small></div>
+            <div className="wm-small-latest" title={latest?.title ?? ''}>
+              {latest?.title || (kind === 'alarm' ? '暂无报警通知' : '暂无消息')}
+            </div>
+          </>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className={cx('wm-widget', `kind-${kind}`, `size-${size}`)}>
+      <div className="wm-widget-head">
+        <span className="wm-widget-title">
+          <span className="wm-widget-icon"><MessageKindIcon kind={kind} size={15} /></span>
+          {title}
+          {unread > 0 && <em>{unread > 99 ? '99+' : unread}</em>}
+        </span>
+        <span className="wm-widget-caption">
+          {kind === 'alarm' ? '已投递给我的报警' : '已投递给我的消息'}
+        </span>
+      </div>
+      <MessageFeed
+        kind={kind}
+        variant="widget"
+        limit={size === 'medium' ? 3 : size === 'large' ? 5 : 8}
+      />
+    </div>
+  )
+}
+
 /* ---------- 实例状态 ---------- */
 function NodesWidget({ size }: { size: WidgetSize }) {
   const { gateways, loading, error, reload } = useOverview()
@@ -1181,6 +1235,10 @@ export const WidgetBody = memo(function WidgetBody({
       return <AppsWidget size={size} />
     case 'user':
       return <UserWidget size={size} />
+    case 'my-messages':
+      return <MyMessagesWidget kind="message" size={size} />
+    case 'my-alarms':
+      return <MyMessagesWidget kind="alarm" size={size} />
     case 'nodes':
       return <NodesWidget size={size} />
     case 'releases':

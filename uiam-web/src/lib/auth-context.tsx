@@ -17,6 +17,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -32,6 +33,7 @@ import {
 import { syncOperatorFromSession } from './session'
 import { rememberLoginAccount } from './login-accounts'
 import { refreshSiteConfig } from './site'
+import { myMessages } from './myMessages'
 
 interface AuthState {
   session: AuthSession | null
@@ -44,6 +46,16 @@ const AuthContext = createContext<AuthState | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(() => readSession())
+  const previousUserId = useRef(session?.userId ?? '')
+
+  useEffect(() => {
+    const nextUserId = session?.userId ?? ''
+    if (previousUserId.current !== nextUserId) {
+      // 退出或切换账号后立即丢弃上一账号的消息列表，避免桌面短暂串号。
+      previousUserId.current = nextUserId
+      myMessages.reset()
+    }
+  }, [session?.userId])
 
   useEffect(() => {
     const refresh = () => setSession(readSession())

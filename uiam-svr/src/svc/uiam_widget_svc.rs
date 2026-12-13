@@ -151,12 +151,13 @@ pub async fn effective_layout(user_id: u64, cookie: Option<&str>) -> Result<Uiam
     if let Some(value) = prefs.prefs.get(USER_DESKTOP_KEY) {
         if let Some(items) = parse_user_items(value) {
             if !items.is_empty() {
+                let version = value.get("version").and_then(Value::as_u64).unwrap_or(1) as i32;
                 return Ok(UiamWidgetLayoutVo {
                     source: "user".to_string(),
                     role_id: "0".to_string(),
                     role_name: None,
                     name: "我的桌面".to_string(),
-                    version: 1,
+                    version,
                     items,
                 });
             }
