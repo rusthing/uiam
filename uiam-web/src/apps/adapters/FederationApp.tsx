@@ -50,6 +50,7 @@ const REMOTE_LOADERS: Record<string, () => Promise<{ default: ComponentType<any>
   oss: () => import('oss-web/oss-app'),
   dcc: () => import('dcc-web/dcc-app'),
   ieh: () => import('ieh-web/ieh-app'),
+  event: () => import('event-web/event-app'),
 }
 
 /**
@@ -201,7 +202,7 @@ export function FederationApp({ app }: { app: AppMeta }) {
     ? `${app.remote.name}/${app.remote.module}@${app.remote.entry}`
     : ''
   const RemoteApp = useMemo(() => {
-    // 存量 10 个内置联邦应用继续走编译期静态 loader（零回归）；只有静态表里没有的
+    // 存量内置联邦应用继续走编译期静态 loader（零回归）；只有静态表里没有的
     // 新应用才用 adm 下发的坐标动态注册。这样静态表可以被逐步清掉而不影响现有桌面。
     const staticLoader = REMOTE_LOADERS[app.id]
     const remote = app.remote

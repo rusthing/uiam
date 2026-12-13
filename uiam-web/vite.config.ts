@@ -96,6 +96,12 @@ export default defineConfig(({ command, mode }) => {
             entry: remoteEntry('/ieh-web/remoteEntry.js', 'VITE_IEH_REMOTE_ENTRY', 'http://localhost:5178/remoteEntry.js'),
             shareScope: 'default',
           },
+          'event-web': {
+            type: 'module',
+            name: 'event-web',
+            entry: remoteEntry('/event-web/remoteEntry.js', 'VITE_EVENT_REMOTE_ENTRY', 'http://localhost:5187/remoteEntry.js'),
+            shareScope: 'default',
+          },
         },
         shared: {
           react: sharedReact,
@@ -139,6 +145,11 @@ export default defineConfig(({ command, mode }) => {
         // /oss/* 原样反代，便于直接调试后端路由。
         '/oss': {
           target: env.VITE_OSS_PROXY_TARGET?.trim() || 'http://127.0.0.1:9840',
+          changeOrigin: true,
+        },
+        // 事件中心处置接口在联邦窗口里同样走宿主源；生产由 /event-svr 前缀转发。
+        '/event': {
+          target: env.VITE_EVENT_PROXY_TARGET?.trim() || 'http://127.0.0.1:9010',
           changeOrigin: true,
         },
         // 「从 adm 拉取验签公钥」：开发态没有网关，直接反代 adm-svr（9007）。
