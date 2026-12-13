@@ -47,7 +47,6 @@ interface ImportMetaEnv {
   readonly VITE_IEH_WEB_URL?: string
   readonly VITE_DCC_WEB_URL?: string
   readonly VITE_OSS_WEB_URL?: string
-  readonly VITE_EVENT_WEB_URL?: string
   /** 联邦：开发期各子应用 remoteEntry.js 的绝对地址（生产走同源前缀） */
   readonly VITE_SYN_REMOTE_ENTRY?: string
   readonly VITE_MSG_REMOTE_ENTRY?: string
@@ -59,7 +58,6 @@ interface ImportMetaEnv {
   readonly VITE_IEH_REMOTE_ENTRY?: string
   readonly VITE_DCC_REMOTE_ENTRY?: string
   readonly VITE_OSS_REMOTE_ENTRY?: string
-  readonly VITE_EVENT_REMOTE_ENTRY?: string
 }
 
 /** 联邦模块在构建期由 @module-federation/vite 解析，这里只给 TS 一份形状 */
@@ -125,12 +123,6 @@ declare module 'dcc-web/dcc-app' {
 }
 
 declare module 'ieh-web/ieh-app' {
-  import type { ComponentType } from 'react'
-  const App: ComponentType<FederatedAppProps>
-  export default App
-}
-
-declare module 'event-web/event-app' {
   import type { ComponentType } from 'react'
   const App: ComponentType<FederatedAppProps>
   export default App

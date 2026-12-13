@@ -77,6 +77,8 @@ function normalize(raw: unknown): DirectoryRow[] {
     if (!item || typeof item !== 'object') continue
     const o = item as Record<string, unknown>
     const code = typeof o.code === 'string' ? o.code.trim() : ''
+    // event 项目已下线；adm 数据库中的历史应用行清理前，先避免它重新出现在桌面。
+    if (code === 'event') continue
     if (!CODE_RE.test(code) || seen.has(code)) continue
     const name = typeof o.name === 'string' ? o.name.trim().slice(0, 50) : ''
     if (!name) continue

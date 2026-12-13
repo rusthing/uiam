@@ -19,7 +19,6 @@ const apps = {
   dbz: 'dbz-web',
   dcc: 'dcc-web',
   ieh: 'ieh-web',
-  event: 'event-web',
 }
 
 test('全部业务应用都有静态 loader、remote 坐标和外观参考项', () => {

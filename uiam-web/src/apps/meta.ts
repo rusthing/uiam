@@ -284,18 +284,6 @@ export const BUILTIN_APPS: AppMeta[] = [
     url: webUrl('VITE_OSS_WEB_URL', '/oss-web/'),
     route: '/',
   },
-  {
-    id: 'event',
-    name: '事件中心',
-    desc: '事件确认、通知重发与静默规则',
-    c1: '#ff7875',
-    c2: '#a8071a',
-    w: 1680,
-    h: 920,
-    mode: 'federation',
-    url: webUrl('VITE_EVENT_WEB_URL', '/event-web/'),
-    route: '/',
-  },
 ]
 
 const BUILTIN_MAP: Record<string, AppMeta> = Object.fromEntries(
