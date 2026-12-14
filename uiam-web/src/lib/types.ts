@@ -77,6 +77,15 @@ export interface Route extends Audit {
   limitJson?: string | null
   /** 旧开放 API 协议；有值即 access-policy=api，空 = 普通用户访问策略 */
   apiJson?: string | null
+  /** 桌面应用认证绑定的稳定应用编码；空 = 不绑定 */
+  appCode?: string | null
+  /**
+   * 身份模式：
+   * - `inherit` / 空：随实例 `[auth] pass-identity-default`
+   * - `passthrough`：保留客户端自带的 `X-User-Id`（Java 旧应用）
+   * - `optional`：先剥后认，认不出用兜底账号（Rust 新应用）
+   */
+  identityMode?: string | null
   /** 认证：true = 要令牌，false = 显式不认证，null = 随实例默认 */
   auth: boolean | null
   enabled: boolean
@@ -243,6 +252,9 @@ export interface RoutePayload {
   timeoutJson?: string | null
   limitJson?: string | null
   apiJson?: string | null
+  appCode?: string | null
+  /** 身份模式：null = 随实例默认，passthrough = 透传客户端头，optional = 可选认证 */
+  identityMode?: string | null
   auth: boolean | null
   enabled: boolean
 }

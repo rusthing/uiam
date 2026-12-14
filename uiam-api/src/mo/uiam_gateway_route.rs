@@ -23,6 +23,10 @@ pub struct Model {
     /// 有值即旧开放 API 协议（access-policy=api）。
     pub api_json: Option<String>,
     pub auth: Option<bool>,
+    /// 身份模式：`inherit`（空）/ `passthrough` / `optional`
+    ///
+    /// 决定这条路由怎么处理身份头，见 `UiamGatewayRouteDto::identity_mode`。
+    pub identity_mode: Option<String>,
     pub enabled: bool,
     pub creater_id: i64,
     pub create_ms: i64,

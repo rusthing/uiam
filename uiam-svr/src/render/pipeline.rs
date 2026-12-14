@@ -269,6 +269,7 @@ mod tests {
                 limit_json: None,
                 api_json: None,
                 auth: None,
+                identity_mode: None,
                 enabled: true,
                 creater_id: 1u64.into(),
                 create_ms: 0u64.into(),

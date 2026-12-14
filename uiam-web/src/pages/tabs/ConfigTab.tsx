@@ -347,6 +347,8 @@ export function ConfigTab({
         timeoutJson: source.timeoutJson,
         limitJson: source.limitJson,
         apiJson: source.apiJson,
+        appCode: source.appCode,
+        identityMode: source.identityMode,
         auth: source.auth,
         enabled: source.enabled,
       }

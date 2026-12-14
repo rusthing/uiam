@@ -27,6 +27,9 @@ pub struct UiamGatewayRouteVo {
     pub api_json: Option<String>,
     /// 是否要求认证；None = 随实例默认
     pub auth: Option<bool>,
+    /// 身份模式：None/inherit = 随实例默认，passthrough = 透传客户端头，
+    /// optional = 先认登录身份、认不出用兜底账号
+    pub identity_mode: Option<String>,
     /// 启用
     pub enabled: bool,
     /// 创建者ID

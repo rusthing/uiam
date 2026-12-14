@@ -26,6 +26,9 @@ export interface RouteClip {
   timeoutJson: string | null
   limitJson: string | null
   apiJson: string | null
+  appCode: string | null
+  /** 身份模式：null = 随实例默认，passthrough / optional 见 RouteForm */
+  identityMode: string | null
   auth: boolean | null
   enabled: boolean
   source: RouteClipSource
@@ -67,6 +70,8 @@ function parse(raw: string): RouteClip | null {
       timeoutJson: nullableString(value.timeoutJson),
       limitJson: nullableString(value.limitJson),
       apiJson: nullableString(value.apiJson),
+      appCode: nullableString(value.appCode),
+      identityMode: nullableString(value.identityMode),
       auth: value.auth === true ? true : value.auth === false ? false : null,
       enabled: value.enabled !== false,
       source: {
@@ -114,6 +119,8 @@ export function copyRoute(route: Route, source: RouteClipSource): RouteClip {
     timeoutJson: route.timeoutJson ?? null,
     limitJson: route.limitJson ?? null,
     apiJson: route.apiJson ?? null,
+    appCode: route.appCode ?? null,
+    identityMode: route.identityMode ?? null,
     auth: route.auth,
     enabled: route.enabled,
     source,

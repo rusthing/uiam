@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { describeAddrs, isValidJson } from '../lib/format'
-import { asRoutePayload } from '../lib/payload'
+import { asRoutePayload, isValidAppCode, normalizeAppCode } from '../lib/payload'
 import type { Listener, Route, RoutePayload } from '../lib/types'
 import { useToast } from './Toast'
 import {
@@ -58,6 +58,7 @@ const FIELD_TAB: Record<string, TabKey> = {
   timeout: 'advanced',
   limit: 'advanced',
   api: 'advanced',
+  appCode: 'advanced',
 }
 
 interface FormState {
@@ -75,6 +76,8 @@ interface FormState {
   isBody: boolean
   scriptType: string
   scriptText: string
+  appCode: string
+  identityMode: string
   auth: boolean | null
 }
 
@@ -105,6 +108,8 @@ function defaultForm(listenerId: string): FormState {
     isBody: true,
     scriptType: '',
     scriptText: '',
+    appCode: '',
+    identityMode: '',
     auth: null,
   }
 }
@@ -172,6 +177,8 @@ export function RouteForm({
           isBody: api?.isBody ?? true,
           scriptType: api?.scriptType ?? '',
           scriptText: api?.scriptText ?? '',
+          appCode: route.appCode ?? '',
+          identityMode: route.identityMode ?? '',
           auth: route.auth,
         }
       : defaultForm(presetListenerId ?? listeners[0]?.id ?? '')
@@ -185,9 +192,14 @@ export function RouteForm({
     setForm((f) => ({ ...f, [key]: value }))
 
   const noListener = listeners.length === 0
-  const missing: FormIssue[] = form.name.trim()
-    ? []
-    : [{ text: '请填写路由名称', target: 'name' }]
+  const missing: FormIssue[] = [
+    ...(form.name.trim() ? [] : [{ text: '请填写路由名称', target: 'name' }]),
+    // 可选认证自带兜底身份，与「需要认证」放在一起语义矛盾；
+    // 提交前拦住，别等渲染层报错才发现。
+    ...(form.identityMode === 'optional' && form.auth !== null
+      ? [{ text: '可选认证不能同时要求认证，请把「认证」改回随实例默认', target: 'identityMode' }]
+      : []),
+  ]
   const jsonFields = [
     { key: 'matcher', label: '匹配条件', value: form.matcherJson },
     { key: 'to', label: '转发目标', value: form.toJson },
@@ -205,12 +217,25 @@ export function RouteForm({
     (!destUri.startsWith('/') || destUri.startsWith('//'))
     ? [{ text: '开放 API 上游路径必须是以单个 / 开头的精确路径', target: 'api' }]
     : []
+  const appCode = normalizeAppCode(form.appCode)
+  const appCodeFormatInvalid = !isValidAppCode(appCode)
+  const selectedListener = listeners.find((item) => item.id === form.listenerId)
+  const appCodeOnTcp = appCode !== null && selectedListener?.kind !== 1
+  const appCodeIssue = appCodeFormatInvalid
+    ? '应用编码只能包含小写字母、数字和连字符，长度为 1~50'
+    : appCodeOnTcp
+      ? 'TCP 路由不支持桌面应用认证绑定，请清空应用编码'
+      : null
+  const appCodeIssues: FormIssue[] = appCodeIssue
+    ? [{ text: appCodeIssue, target: 'appCode' }]
+    : []
   const issues: FormIssue[] = [
     ...jsonIssues,
+    ...appCodeIssues,
     ...(attempted ? [...missing, ...apiMissing] : []),
     ...(noListener ? [{ text: '这个实例还没有监听器，先建一个再挂路由' }] : []),
   ]
-  const canSubmit = missing.length === 0 && jsonIssues.length === 0 && apiMissing.length === 0 && !noListener
+  const canSubmit = missing.length === 0 && jsonIssues.length === 0 && apiMissing.length === 0 && appCodeIssues.length === 0 && !noListener
   const apiJson = form.apiEnabled
     ? JSON.stringify({
         'dest-method': form.destMethod,
@@ -250,6 +275,8 @@ export function RouteForm({
           timeoutJson: jsonOrNull(form.timeoutJson),
           limitJson: jsonOrNull(form.limitJson),
           apiJson,
+          appCode,
+          identityMode: form.identityMode || null,
           auth: form.auth,
         }
       : {
@@ -262,6 +289,8 @@ export function RouteForm({
           timeoutJson: jsonOrNull(form.timeoutJson),
           limitJson: jsonOrNull(form.limitJson),
           apiJson,
+          appCode,
+          identityMode: form.identityMode || null,
           auth: form.auth,
           enabled: true,
         }
@@ -375,6 +404,37 @@ export function RouteForm({
               <option value="off">不认证</option>
             </select>
           </Field>
+          <Field label="身份模式" name="identityMode">
+            <select
+              className="select"
+              value={form.identityMode}
+              onChange={(e) => {
+                const value = e.target.value
+                set('identityMode', value)
+                // 可选认证与「需要认证」互斥：选了可选认证就把认证态归回随实例默认，
+                // 否则提交时会被渲染层以「要求认证的路由不能开兜底」拒绝。
+                if (value === 'optional' && form.auth !== null) set('auth', null)
+              }}
+            >
+              <option value="">随实例默认</option>
+              <option value="passthrough">透传客户端头（Java 旧应用）</option>
+              <option value="optional">可选认证（Rust 新应用）</option>
+            </select>
+          </Field>
+          {form.identityMode === 'optional' ? (
+            <FormNotice>
+              先剥掉客户端自带的 <span className="mono">X-User-Id</span>，再尝试用 Cookie / Bearer
+              认登录身份：认出来注入真实身份并续期，认不出注入实例兜底账号
+              （<span className="mono">public-default-user-id</span>），请求照常转发。
+              适合「登录了就是本人、没登录也能看」的新应用。
+            </FormNotice>
+          ) : form.identityMode === 'passthrough' ? (
+            <FormNotice tone="warn">
+              保留客户端自带的 <span className="mono">X-User-Id</span>，网关不校验也不覆盖——
+              调用方报谁就是谁。只给不登录的 Java 旧应用用；渲染时会带原因与到期时间
+              （2030-01-01），到期自动恢复剥离。
+            </FormNotice>
+          ) : null}
           {form.apiEnabled ? (
             <FormNotice tone="warn">
               这条路由已启用旧开放 API，访问策略固定为 <span className="mono">api</span>：
@@ -488,6 +548,29 @@ export function RouteForm({
                 </FormNotice>
               </div>
             )}
+          </section>
+          <section className="df-sec" data-field="appCode">
+            <h3 className="df-sec-t">桌面应用认证绑定（可选）</h3>
+            <p className="df-sec-d">
+              填写 adm 应用的稳定编码（app_code）。绑定后网关要求真实桌面登录，再按应用解析凭证并处理上游认证；
+              即使适配器为 none，也会校验用户对该应用的可见性。发布前会向 adm 核对应用是否存在、启用及适配器是否兼容。
+              留空即解除绑定，原路由行为不变；公共静态页不要绑定。
+            </p>
+            <Field
+              label="应用编码"
+              hint="例如 consul、rabbitmq、node-red；仅支持小写字母、数字和连字符，最长 50 个字符。请填写已存在且启用的 adm 应用编码。"
+              error={appCodeIssue ?? undefined}
+            >
+              <input
+                className="input mono"
+                value={form.appCode}
+                onChange={(e) => set('appCode', e.target.value)}
+                placeholder="留空 = 不绑定"
+                maxLength={80}
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </Field>
           </section>
           <section className="df-sec">
             <h3 className="df-sec-t">日志（可选）</h3>

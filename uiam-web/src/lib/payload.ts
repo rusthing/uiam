@@ -14,6 +14,18 @@ import type {
   RoutePayload,
 } from './types'
 
+/** 桌面应用编码：空串/纯空白在提交时归一为 null（解除绑定）。 */
+export function normalizeAppCode(value: string | null | undefined): string | null {
+  const code = value?.trim() ?? ''
+  return code || null
+}
+
+/** 与 uiam 发布校验保持一致；空值表示未绑定，也视为合法。 */
+export function isValidAppCode(value: string | null | undefined): boolean {
+  const code = value?.trim() ?? ''
+  return code === '' || /^[a-z0-9-]{1,50}$/.test(code)
+}
+
 export function asListenerPayload(l: Listener): ListenerPayload {
   return {
     id: l.id,
@@ -40,6 +52,8 @@ export function asRoutePayload(r: Route): RoutePayload {
     timeoutJson: r.timeoutJson ?? null,
     limitJson: r.limitJson ?? null,
     apiJson: r.apiJson ?? null,
+    appCode: normalizeAppCode(r.appCode),
+    identityMode: r.identityMode ?? null,
     auth: r.auth,
     enabled: r.enabled,
   }

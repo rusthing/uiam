@@ -31,6 +31,18 @@ use uiam_api::vo::{
     UiamOpenApiRouteVo,
 };
 
+/// 透传模式渲染时写进配置的原因。
+///
+/// gatex 要求 `pass-identity-headers = true` 必须同时给出原因与到期时间
+/// （防止「以为透传了、实际没有」和「临时口子变成永久后门」），缺一个就装配报错。
+const PASS_IDENTITY_REASON: &str = "uiam 管理面配置：透传客户端 X-User-Id（Java 旧应用迁移）";
+
+/// 透传模式的默认到期时间：2030-01-01 00:00:00 UTC。
+///
+/// 到期后网关自动恢复剥离，不需要运维改配置或发版；要续期就改这里重新发布，
+/// 让「临时」这件事在代码里也留下痕迹。
+const PASS_IDENTITY_EXPIRES_MS: i64 = 1_893_456_000_000;
+
 /// # 渲染输入
 ///
 /// 一个网关实例的整棵子树，**已经按实例过滤好**。渲染器不查库：它只做纯函数
@@ -235,6 +247,49 @@ impl RenderInput {
                                 )));
                             }
                         }
+                        // 身份模式：管理面三档 → gatex 的 (pass-identity-*, optional-auth)。
+                        // - `inherit`：什么都不写，随实例 `[auth] pass-identity-default`
+                        // - `passthrough`：显式保留客户端 `X-User-Id`（Java 旧应用）
+                        // - `optional`：先剥再认，认不出用兜底账号（Rust 新应用）
+                        //
+                        // `optional` 必须同时写 `pass-identity-headers = false`：实例级
+                        // 默认打开透传时（svr02 就是），不显式关掉的话网关会走透传分支，
+                        // 可选认证永远不执行——配置看着对，行为完全是另一回事。
+                        let identity_mode = route
+                            .identity_mode
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|value| !value.is_empty())
+                            .unwrap_or("inherit");
+                        let (
+                            pass_identity_headers,
+                            pass_identity_reason,
+                            pass_identity_expires_ms,
+                            optional_auth,
+                        ) = match identity_mode {
+                            "inherit" => (None, None, None, None),
+                            "passthrough" => (
+                                Some(true),
+                                Some(PASS_IDENTITY_REASON.to_string()),
+                                Some(PASS_IDENTITY_EXPIRES_MS),
+                                None,
+                            ),
+                            "optional" => (Some(false), None, None, Some(true)),
+                            other => {
+                                return Err(RenderError::Validate(format!(
+                                    "路由 #{}（{}）的身份模式非法：{other}，\
+                                     只支持 inherit / passthrough / optional",
+                                    route.id, route.name
+                                )));
+                            }
+                        };
+                        if optional_auth.is_some() && route.auth == Some(true) {
+                            return Err(RenderError::Validate(format!(
+                                "路由 #{}（{}）不能同时要求认证并开启可选认证：\
+                                 要求认证的路由本来就「必须登录」，再挂兜底等于把它降级成 public",
+                                route.id, route.name
+                            )));
+                        }
                         http_routes.push(RouteConfig {
                             matcher,
                             to: parse_json(&route.to_json, "route", route.id.0, "to_json")?,
@@ -274,11 +329,12 @@ impl RenderInput {
                             // 「`access-policy` 优先」处理，但配置里留两个互相表达的键，
                             // 迟早有人只改其中一个，然后「看着改对了、实际没变」。
                             auth: None,
-                            // 身份头透传三态：uiam 管理面尚未提供逐路由配置，
-                            // 保持 None，让 gatex 沿用实例级默认。
-                            pass_identity_headers: None,
-                            pass_identity_reason: None,
-                            pass_identity_expires_ms: None,
+                            // 身份头透传三态：由路由的 `identity_mode` 决定，
+                            // 空 = 不写，让 gatex 沿用实例级默认。
+                            pass_identity_headers,
+                            pass_identity_reason,
+                            pass_identity_expires_ms,
+                            optional_auth,
                             // 超时与限流：库里为 null 就不写，让 gatex 用全局默认值。
                             // 写死默认值等于把 gatex 的默认值冻结在管理面里。
                             timeout: parse_opt_json::<RouteTimeoutConfig>(
@@ -479,6 +535,8 @@ fn synthesize_api_route(api: &UiamOpenApiRouteVo) -> UiamGatewayRouteVo {
         limit_json: None,
         api_json: Some(api_json),
         auth: None,
+        // 开放 API 是机器身份通道，不参与用户身份头处理。
+        identity_mode: None,
         enabled: true,
         creater_id: 0u64.into(),
         create_ms: 0u64.into(),

@@ -67,6 +67,23 @@ pub struct UiamGatewayRouteDto {
     /// 要求认证的路由仍可被网关 `[auth]` 的全局白名单豁免（登录、健康检查）；
     /// 实例没配公钥时，要求认证的路由会拿到 503 `auth_not_configured`。
     pub auth: Option<bool>,
+    /// 身份模式
+    ///
+    /// 决定这条路由怎么处理身份头（`X-User-Id`），三档：
+    ///
+    /// - 空 / `inherit`：不写配置，随实例 `[auth] pass-identity-default`。
+    ///   网关级默认打开透传时，等于「信任客户端自报」。
+    /// - `passthrough`：显式保留客户端自带的 `X-User-Id`。**只给 Java 旧应用用**——
+    ///   它们不会登录，靠前端自己把操作人塞进头里。渲染时会同时写 reason 与
+    ///   到期时间，到期后网关自动恢复剥离。
+    /// - `optional`：先剥掉客户端头，再尝试用 Bearer / Cookie 认登录身份；
+    ///   认出来注入真实身份（并续期），认不出注入 `[auth] public-default-user-id`
+    ///   的兜底账号。**给 Rust 新应用用**——同一条路由既要登录身份、又要匿名可用。
+    ///
+    /// 与 `auth = true`（要求认证）互斥：要求认证的路由本来就「必须登录」，
+    /// 再挂兜底等于把它悄悄降级成 public。
+    /// @len 0..=16
+    pub identity_mode: Option<String>,
     /// 启用
     #[db_default]
     pub enabled: bool,

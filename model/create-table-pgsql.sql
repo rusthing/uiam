@@ -184,6 +184,7 @@ create table uiam_gateway_route (
    timeout_json         TEXT,
    limit_json           TEXT,
    api_json             TEXT,
+   identity_mode        VARCHAR(16)         null,
    constraint PK_UIAM_GATEWAY_ROUTE primary key (id)
 );
 

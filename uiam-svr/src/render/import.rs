@@ -134,6 +134,9 @@ pub struct PlannedRoute {
     pub api_json: Option<String>,
     /// 是否要求认证（对应 gatex 路由的 `auth`）；None = TOML 里没写，随实例默认
     pub auth: Option<bool>,
+    /// 身份模式（由 TOML 的 `optional-auth` / `pass-identity-headers` 反推）；
+    /// None = 都没写，随实例默认
+    pub identity_mode: Option<String>,
 }
 
 /// 计划中的开放 API 授权。
@@ -234,6 +237,7 @@ impl ImportPlan {
                     limit_json: route.limit_json.clone(),
                     api_json: route.api_json.clone(),
                     auth: route.auth,
+                    identity_mode: route.identity_mode.clone(),
                     enabled: true,
                     creater_id: 0u64.into(),
                     create_ms: 0u64.into(),
@@ -820,6 +824,15 @@ fn plan_http_routes(
             limit_json: route.limit.as_ref().map(to_json).transpose()?,
             api_json: route.api.as_ref().map(to_json).transpose()?,
             auth: route.auth,
+            // 导入时把配置里的两个开关反推回管理面的三档：可选认证优先，
+            // 其次显式透传，都没写就是「随实例默认」。
+            identity_mode: if route.optional_auth == Some(true) {
+                Some("optional".to_string())
+            } else if route.pass_identity_headers == Some(true) {
+                Some("passthrough".to_string())
+            } else {
+                None
+            },
         });
     }
     Ok(planned)
@@ -916,6 +929,8 @@ fn plan_tcp_routes(routes: &[TcpRouteConfig]) -> Result<Vec<PlannedRoute>, Rende
             timeout_json: None,
             limit_json: None,
             api_json: None,
+            // TCP 层没有 HTTP 头也没有令牌，身份模式是 HTTP 路由的概念
+            identity_mode: None,
             // TCP 层没有 HTTP 头也没有令牌，认证是 HTTP 路由的概念
             auth: None,
         });
