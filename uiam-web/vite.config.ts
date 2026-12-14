@@ -153,7 +153,7 @@ export default defineConfig(({ command, mode }) => {
           changeOrigin: true,
         },
         // 桌面个人消息：开发态直连 msg-svr，WS 与 HTTP 共用 /msg 前缀。
-        // 生产走 /msg-svr，由网关剥离服务名前缀。
+        // 生产走 /msg-rs-svr，由网关剥离服务名前缀。
         '/msg': {
           target: env.VITE_MSG_PROXY_TARGET?.trim() || 'http://127.0.0.1:9002',
           changeOrigin: true,

@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react'
 import { authHeaders, handleUnauthorized, readSession } from './auth-core'
 
 export const MSG_API_BASE = (
-  import.meta.env.VITE_MSG_API_BASE ?? (import.meta.env.PROD ? '/msg-svr' : '')
+  import.meta.env.VITE_MSG_API_BASE ?? (import.meta.env.PROD ? '/msg-rs-svr' : '')
 ).replace(/\/+$/, '')
 
 export type MyMessageKind = 'message' | 'alarm'
@@ -59,7 +59,7 @@ interface MessagesState {
   loading: boolean
   refreshing: boolean
   error: string | null
-  /** 服务不可用通常是网关尚未配置 /msg-svr；与空收件箱明确区分 */
+  /** 服务不可用通常是网关尚未配置 /msg-rs-svr；与空收件箱明确区分 */
   available: boolean
   lastSyncMs: number
 }
