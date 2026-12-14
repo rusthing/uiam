@@ -104,10 +104,11 @@ export type LayoutScope =
  * 布局版本。v4 补新组件；v5/v6/v7 调过生活卡尺寸；v8 定为时钟/日历 1×1；
  * v9 加回数字时钟；v10 按反馈把数字时钟定为一格、天气定为两格（2×1）；
  * v11 补上「当前用户」卡片；v12 补上「我的消息」「我的报警」；
- * v13 将两张消息卡合并为一个「通知」组件，并移除旧 id。
+ * v13 将两张消息卡合并为一个「通知」组件，并移除旧 id；
+ * v14 修正 v13 SQL 把通知卡放到 y=200 导致落在可视区域外的问题。
  * 用版本号而不是「每次缺了就补」，是为了让用户手动移除的卡片不会被反复加回来。
  */
-const VERSION = 13
+const VERSION = 14
 /** 从旧版本升级时一次性补进桌面的新组件 */
 const INTRODUCED_IN_V4: WidgetId[] = ['weather', 'calendar']
 const INTRODUCED_IN_V9: WidgetId[] = ['clock-digital']
@@ -391,8 +392,10 @@ function sanitizeItems(raw: unknown, keepCoords: boolean): LayoutItem[] | null {
         : SIZE_ORDER.includes(entry.size as WidgetSize)
           ? (entry.size as WidgetSize)
           : (def?.size ?? 'small')
+    // v14：v13 自动追加的通知卡位于 y>=100；即使原始版本号丢失，也按已知坏坐标回收。
+    const isFarAwayNotification = id === 'notifications' && Number(entry.y) >= 100
     const hasCoords =
-      keepCoords && Number.isFinite(entry.x) && Number.isFinite(entry.y)
+      keepCoords && Number.isFinite(entry.x) && Number.isFinite(entry.y) && !isFarAwayNotification
     picked.push({
       id,
       size,
@@ -440,6 +443,19 @@ function upgradeToV13(items: LayoutItem[]): LayoutItem[] {
   )
 }
 
+/**
+ * v14：旧迁移给通知卡统一写了 y=200，虽然合法但在可视桌面之外。
+ * 只回收这个已知的自动追加坐标（>=100），其它自由摆放一律保留。
+ */
+function repairV14NotificationPosition(items: LayoutItem[]): LayoutItem[] {
+  // sanitizeItems 已在保留坐标前回收已知的超远通知卡，这里只负责提升版本。
+  return items
+}
+
+function upgradeToV14(items: LayoutItem[]): LayoutItem[] {
+  return repairV14NotificationPosition(items)
+}
+
 /** 老布局升级到 v8：时钟/日历缩成小方块、天气放大，就近避开原有卡片 */
 function upgradeToV8(items: LayoutItem[]): LayoutItem[] {
   let next = items
@@ -474,6 +490,7 @@ export function normalizeState(raw: unknown): LayoutState {
     const items = sanitizeItems(state.items, keepCoords)
     if (items) {
       if (rawVersion === VERSION) return { version: VERSION, items }
+      if (rawVersion === 13) return { version: VERSION, items: upgradeToV14(items) }
       if (rawVersion === 12) return { version: VERSION, items: upgradeToV13(items) }
       // v7 的布局已被 v8 彻底重排，直接落回新默认
       if (rawVersion === 7) return DEFAULT_STATE
