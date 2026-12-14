@@ -203,17 +203,19 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
     setRemoteItems((old) => old.map((value) => (
       value.targetId === item.targetId ? { ...value, read: true } : value
     )))
+    if (unreadOnly) setTotal((old) => Math.max(0, old - 1))
     try {
       await myMessages.markRead(item.kind, item.targetId, true)
     } catch (reason) {
       setRemoteItems((old) => old.map((value) => (
         value.targetId === item.targetId ? { ...value, read: false } : value
       )))
+      if (unreadOnly) setTotal((old) => old + 1)
       setError(reason instanceof Error ? reason.message : '标记已读失败')
     } finally {
       pendingReads.current.delete(item.targetId)
     }
-  }, [])
+  }, [unreadOnly])
 
   const nextUnread = useCallback(() => {
     const next = visibleItems.find((item) => !item.read && item.targetId !== selectedId)
@@ -327,6 +329,10 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
     try {
       await myMessages.markAllRead(filterKind)
       await myMessages.refresh()
+      if (unreadOnly) {
+        setTotal(0)
+        setEndReached(true)
+      }
     } catch (reason) {
       setRemoteItems(previousRemote)
       setError(reason instanceof Error ? reason.message : '全部已读失败')
