@@ -41,6 +41,12 @@ export interface MyMessageSummary {
   latestAlarm?: MyMessage | null
 }
 
+export interface InboxPage {
+  list: MyMessage[]
+  total: number
+  pageNum: number
+}
+
 interface PageRx<T> {
   pageNum: string | number
   total: string | number
@@ -478,8 +484,30 @@ function scheduleReconnect(generation: number) {
   }, delay)
 }
 
+async function queryPage(options: {
+  kind: MyMessageKind
+  unreadOnly?: boolean
+  pageNum?: number
+  pageSize?: number
+}): Promise<InboxPage> {
+  if (!isCurrent(sessionGeneration)) throw new Error('登录状态已失效')
+  const params = new URLSearchParams({
+    kind: options.kind,
+    pageNum: String(options.pageNum ?? 1),
+    pageSize: String(options.pageSize ?? 20),
+  })
+  if (options.unreadOnly) params.set('unreadOnly', 'true')
+  const page = await request<PageRx<MyMessage>>(`/msg/my/inbox/page?${params.toString()}`)
+  return {
+    list: page.list ?? [],
+    total: Number(page.total ?? 0),
+    pageNum: Number(page.pageNum ?? options.pageNum ?? 1),
+  }
+}
+
 export const myMessages = {
   refresh: () => refresh(),
+  queryPage,
   markRead,
   markAllRead,
   /** 登录用户变化时由 AuthProvider 调用；不依赖 React 组件是否挂载。 */

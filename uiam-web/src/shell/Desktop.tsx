@@ -30,6 +30,7 @@ import {
   type WidgetSize,
 } from './useWidgetLayout'
 import { WidgetBody, WidgetUpdatedAt } from './widgets'
+import { openNotificationWindow } from './NotificationWindow'
 import { GALLERY_DND_MIME, WidgetGallery } from './WidgetGallery'
 import { WindowFrame } from './Window'
 import { useWidgetGeometry } from './useWidgetGeometry'
@@ -665,6 +666,10 @@ export function Desktop() {
 
   const openWidget = useCallback(
     (id: WidgetId) => {
+      if (id === 'notifications') {
+        openNotificationWindow()
+        return
+      }
       const appId = WIDGET_APP[id]
       // 快捷应用卡：点图标之外的地方 = 打开启动台
       if (!appId) {

@@ -103,15 +103,17 @@ export type LayoutScope =
 /**
  * 布局版本。v4 补新组件；v5/v6/v7 调过生活卡尺寸；v8 定为时钟/日历 1×1；
  * v9 加回数字时钟；v10 按反馈把数字时钟定为一格、天气定为两格（2×1）；
- * v11 补上「当前用户」卡片；v12 补上「我的消息」「我的报警」。
+ * v11 补上「当前用户」卡片；v12 补上「我的消息」「我的报警」；
+ * v13 将两张消息卡合并为一个「通知」组件，并移除旧 id。
  * 用版本号而不是「每次缺了就补」，是为了让用户手动移除的卡片不会被反复加回来。
  */
-const VERSION = 12
+const VERSION = 13
 /** 从旧版本升级时一次性补进桌面的新组件 */
 const INTRODUCED_IN_V4: WidgetId[] = ['weather', 'calendar']
 const INTRODUCED_IN_V9: WidgetId[] = ['clock-digital']
 const INTRODUCED_IN_V11: WidgetId[] = ['user']
 const INTRODUCED_IN_V12: WidgetId[] = ['my-messages', 'my-alarms']
+const INTRODUCED_IN_V13: WidgetId[] = ['notifications']
 /** v8 里调整尺寸的组件 */
 const RESIZED_IN_V8: WidgetId[] = ['weather', 'clock', 'calendar']
 /** v10 里调整尺寸的组件 */
@@ -130,8 +132,7 @@ const BUILTIN_DEFS: WidgetDef[] = [
   { id: 'enabled', source: 'uiam', code: 'enabled', name: '启用中', desc: '掌握启用比例与停用数量', category: '概览', size: 'small', sizes: ['small', 'medium'], renderType: 'builtin', renderTarget: null, sortOrder: 41, enabled: true },
   { id: 'apps', source: 'uiam', code: 'apps', name: '快捷应用', desc: '一键打开常用管理应用', category: '快捷', size: 'large', sizes: ['medium', 'large'], renderType: 'builtin', renderTarget: null, sortOrder: 50, enabled: true },
   { id: 'user', source: 'uiam', code: 'user', name: '当前用户', desc: '查看登录账号与会话状态', category: '快捷', size: 'medium', sizes: ['small', 'medium', 'large'], renderType: 'builtin', renderTarget: null, sortOrder: 51, enabled: true },
-  { id: 'my-messages', source: 'uiam', code: 'my-messages', name: '我的消息', desc: '查看投递给我的普通消息并标记已读', category: '消息', size: 'medium', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 52, enabled: true },
-  { id: 'my-alarms', source: 'uiam', code: 'my-alarms', name: '我的报警', desc: '查看投递给我的报警通知并确认已读', category: '消息', size: 'medium', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 53, enabled: true },
+  { id: 'notifications', source: 'uiam', code: 'notifications', name: '通知', desc: '在一个面板里查看消息与报警，支持筛选、搜索和全部已读', category: '消息', size: 'large', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 52, enabled: true },
   { id: 'nodes', source: 'uiam', code: 'nodes', name: '实例状态', desc: '扫一眼各实例的运行状态', category: '概览', size: 'large', sizes: ['medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 60, enabled: true },
   { id: 'releases', source: 'uiam', code: 'releases', name: '最近发布', desc: '查看最近的发布与推送结果', category: '发布', size: 'medium', sizes: ['medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 70, enabled: true },
   { id: 'unpushed', source: 'uiam', code: 'unpushed', name: '未推送', desc: '查看还差多少次配置推送', category: '发布', size: 'small', sizes: ['small', 'medium'], renderType: 'builtin', renderTarget: null, sortOrder: 71, enabled: true },
@@ -182,8 +183,7 @@ const DEFAULT_ORDER: Array<Pick<LayoutItem, 'id' | 'size'>> = [
   { id: 'clock-digital', size: 'small' },
   { id: 'calendar', size: 'small' },
   { id: 'user', size: 'medium' },
-  { id: 'my-messages', size: 'medium' },
-  { id: 'my-alarms', size: 'medium' },
+  { id: 'notifications', size: 'large' },
   { id: 'count', size: 'small' },
   { id: 'enabled', size: 'small' },
   { id: 'releases', size: 'medium' },
@@ -432,6 +432,14 @@ function appendNewItems(items: LayoutItem[], ids: WidgetId[]): LayoutItem[] {
   return next
 }
 
+/** v13：旧的消息/报警两卡合一，先移除旧 id 再补新通知卡。 */
+function upgradeToV13(items: LayoutItem[]): LayoutItem[] {
+  return appendNewItems(
+    items.filter((item) => item.id !== 'my-messages' && item.id !== 'my-alarms'),
+    INTRODUCED_IN_V13,
+  )
+}
+
 /** 老布局升级到 v8：时钟/日历缩成小方块、天气放大，就近避开原有卡片 */
 function upgradeToV8(items: LayoutItem[]): LayoutItem[] {
   let next = items
@@ -466,37 +474,39 @@ export function normalizeState(raw: unknown): LayoutState {
     const items = sanitizeItems(state.items, keepCoords)
     if (items) {
       if (rawVersion === VERSION) return { version: VERSION, items }
+      if (rawVersion === 12) return { version: VERSION, items: upgradeToV13(items) }
       // v7 的布局已被 v8 彻底重排，直接落回新默认
       if (rawVersion === 7) return DEFAULT_STATE
-      // v8 桌面只缺新加回来的数字时钟，其余位置保持不动
       if (rawVersion === 8) {
         return {
           version: VERSION,
-          items: upgradeToV10(
+          items: upgradeToV13(upgradeToV10(
             appendNewItems(items, [...INTRODUCED_IN_V9, ...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12]),
-          ),
+          )),
         }
       }
       // v9 桌面已经有数字时钟，只改尺寸，不挪位置
       if (rawVersion === 9) {
         return {
           version: VERSION,
-          items: upgradeToV10(appendNewItems(items, [...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12])),
+          items: upgradeToV13(upgradeToV10(
+            appendNewItems(items, [...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12]),
+          )),
         }
       }
       // v10 只补当前用户卡片，其它卡片的位置一个都不动
       if (rawVersion === 10) {
         return {
           version: VERSION,
-          items: appendNewItems(items, [...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12]),
+          items: upgradeToV13(appendNewItems(items, [...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12])),
         }
       }
       if (rawVersion === 11) {
-        return { version: VERSION, items: appendNewItems(items, INTRODUCED_IN_V12) }
+        return { version: VERSION, items: upgradeToV13(appendNewItems(items, INTRODUCED_IN_V12)) }
       }
       return {
         version: VERSION,
-        items: upgradeToV10(
+        items: upgradeToV13(upgradeToV10(
           upgradeToV8(
             appendNewItems(items, [
               ...INTRODUCED_IN_V4,
@@ -505,7 +515,7 @@ export function normalizeState(raw: unknown): LayoutState {
               ...INTRODUCED_IN_V12,
             ]),
           ),
-        ),
+        )),
       }
     }
   }
@@ -521,7 +531,7 @@ export function normalizeState(raw: unknown): LayoutState {
     if (items) {
       return {
         version: VERSION,
-        items: upgradeToV10(
+        items: upgradeToV13(upgradeToV10(
           upgradeToV8(
             appendNewItems(items, [
               ...INTRODUCED_IN_V4,
@@ -530,7 +540,7 @@ export function normalizeState(raw: unknown): LayoutState {
               ...INTRODUCED_IN_V12,
             ]),
           ),
-        ),
+        )),
       }
     }
   }

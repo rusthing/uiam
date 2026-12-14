@@ -35,8 +35,9 @@ import {
 import { useOverview, type ReleaseRow } from './overview'
 import { useShellActions } from './state'
 import { WIDGET_DEFS, type WidgetDef, type WidgetId, type WidgetSize } from './useWidgetLayout'
-import { useMyMessages, type MyMessageKind } from '../lib/myMessages'
-import { MessageFeed, MessageKindIcon } from './MessageFeed'
+import { useMyMessages, myMessages } from '../lib/myMessages'
+import { MessageKindIcon, NotificationRow } from './MessageFeed'
+import { openNotificationWindow } from './NotificationWindow'
 
 /** 每个实例「最新一版」的状态；桌面上所有跟发布有关的判断都基于它 */
 interface Issue {
@@ -882,54 +883,83 @@ function UserWidget({ size }: { size: WidgetSize }) {
   )
 }
 
-/* ---------- 我的消息 / 我的报警：只显示投递给当前用户的记录 ---------- */
-function MyMessagesWidget({ kind, size }: { kind: MyMessageKind; size: WidgetSize }) {
+/* ---------- 通知：消息与报警统一收件箱 ---------- */
+function NotificationsWidget({ size }: { size: WidgetSize }) {
   const { summary, lists, available, loading, error } = useMyMessages()
-  const unread = kind === 'alarm' ? summary.unreadAlarm : summary.unreadMessage
-  const latest = kind === 'alarm' ? summary.latestAlarm : summary.latestMessage
-  const items = lists[kind]
-  const title = kind === 'alarm' ? '我的报警' : '我的消息'
+  const unread = summary.unreadTotal
+  const latest = summary.latestAlarm ?? summary.latestMessage
+  const items = [...lists.message, ...lists.alarm]
+    .sort((a, b) => Number(b.receiveMs) - Number(a.receiveMs))
+  const limit = size === 'medium' ? 2 : size === 'large' ? 5 : 7
+
+  const open = () => openNotificationWindow()
 
   if (size === 'small') {
     return (
-      <div className={cx('wm-widget-small', `kind-${kind}`)}>
-        <div className="wm-small-head">
-          <span className="wm-widget-icon"><MessageKindIcon kind={kind} size={17} /></span>
-          <span>{title}</span>
-        </div>
+      <button className="nc-widget-small" onClick={open} title="打开通知中心">
+        <span className="nc-widget-small-head">
+          <span className="wm-widget-icon"><MessageKindIcon kind="message" size={17} /></span>
+          <span>通知</span>
+          {unread > 0 && <i>{unread > 99 ? '99+' : unread}</i>}
+        </span>
         {loading && items.length === 0 ? (
-          <div className="wm-small-skeleton" />
+          <span className="wm-small-skeleton" />
         ) : !available && items.length === 0 ? (
-          <div className="wm-small-empty" title={error ?? undefined}>暂不可用</div>
+          <span className="nc-widget-small-empty" title={error ?? undefined}>暂不可用</span>
         ) : (
           <>
-            <div className="wm-small-count">{unread}<small>条未读</small></div>
-            <div className="wm-small-latest" title={latest?.title ?? ''}>
-              {latest?.title || (kind === 'alarm' ? '暂无报警通知' : '暂无消息')}
-            </div>
+            <span className="wm-small-count">{unread}<small>条未读</small></span>
+            <span className="wm-small-latest">{latest?.title || '暂无新通知'}</span>
           </>
         )}
-      </div>
+      </button>
     )
   }
 
   return (
-    <div className={cx('wm-widget', `kind-${kind}`, `size-${size}`)}>
+    <div className={cx('wm-widget', 'nc-widget', `size-${size}`)}>
       <div className="wm-widget-head">
         <span className="wm-widget-title">
-          <span className="wm-widget-icon"><MessageKindIcon kind={kind} size={15} /></span>
-          {title}
+          <span className="wm-widget-icon"><MessageKindIcon kind="message" size={15} /></span>
+          通知
           {unread > 0 && <em>{unread > 99 ? '99+' : unread}</em>}
         </span>
-        <span className="wm-widget-caption">
-          {kind === 'alarm' ? '已投递给我的报警' : '已投递给我的消息'}
-        </span>
+        <button className="nc-widget-open" onClick={open} title="打开完整通知中心">
+          全部通知
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+        </button>
       </div>
-      <MessageFeed
-        kind={kind}
-        variant="widget"
-        limit={size === 'medium' ? 3 : size === 'large' ? 5 : 8}
-      />
+      {loading && items.length === 0 ? (
+        <div className="nc-widget-loading"><span /><span /></div>
+      ) : !available && items.length === 0 ? (
+        <div className="wm-empty"><b>通知服务暂不可用</b><span>{error || '请稍后重试'}</span></div>
+      ) : items.length === 0 ? (
+        <div className="wm-empty nc-widget-empty">
+          <MessageKindIcon kind="message" size={23} />
+          <b>暂无通知</b>
+          <span>消息与报警会统一出现在这里</span>
+        </div>
+      ) : (
+        <div className="nc-widget-list">
+          {items.slice(0, limit).map((item) => (
+            <NotificationRow
+              key={item.targetId}
+              item={item}
+              variant="widget"
+              onOpen={(value) => {
+                if (!value.read) void myMessages.markRead(value.kind, value.targetId).catch(() => undefined)
+                open()
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {items.length > 0 && size !== 'medium' && (
+        <div className="nc-widget-foot">
+          <span>{summary.unreadMessage} 条消息 · {summary.unreadAlarm} 条报警未读</span>
+          <button onClick={() => void myMessages.markAllRead().catch(() => undefined)} disabled={!unread}>全部已读</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -1235,10 +1265,8 @@ export const WidgetBody = memo(function WidgetBody({
       return <AppsWidget size={size} />
     case 'user':
       return <UserWidget size={size} />
-    case 'my-messages':
-      return <MyMessagesWidget kind="message" size={size} />
-    case 'my-alarms':
-      return <MyMessagesWidget kind="alarm" size={size} />
+    case 'notifications':
+      return <NotificationsWidget size={size} />
     case 'nodes':
       return <NodesWidget size={size} />
     case 'releases':
