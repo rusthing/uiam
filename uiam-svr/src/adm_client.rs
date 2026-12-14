@@ -13,13 +13,109 @@ use robotech::api::{Ro, RoResult};
 use robotech::api_client::ApiClientConfig;
 use reqwest::Method;
 use robotech::micro_svc::FeignApiClient;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use hmac::{Hmac, Mac};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tracing::warn;
 
 static ADM_CLIENT: LazyLock<ArcSwap<Option<Arc<FeignApiClient>>>> =
     LazyLock::new(|| ArcSwap::new(Arc::new(None)));
+static BINDING_NONCE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+const BINDING_VALIDATE_PATH: &str = "/internal/app-credential/validate-bindings";
+
+/// 与 adm 内部接口契约一致的最小应用绑定投影。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdmAppBinding {
+    pub app_code: String,
+    pub exists: bool,
+    pub enabled: bool,
+    pub adapter: Option<String>,
+    pub open_mode: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BindingValidateRequest<'a> {
+    app_codes: &'a [String],
+}
+
+/// 发布前批量校验 app_code。任何传输/配置失败都返回 Err，由发布流程 fail-closed。
+pub async fn validate_app_bindings(
+    app_codes: &[String],
+) -> Result<Vec<AdmAppBinding>, String> {
+    if app_codes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let secret = std::env::var("APP_CREDENTIAL_UIAM_KEY")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            // 滚动发布兼容：专用 key 尚未注入时暂用旧共享值；全量切换后移除。
+            std::env::var("APP_CREDENTIAL_SERVICE_KEY")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .ok_or_else(|| "APP_CREDENTIAL_UIAM_KEY 未配置，无法校验桌面应用绑定".to_string())?;
+    let guard = ADM_CLIENT.load();
+    let client = guard
+        .as_ref()
+        .as_ref()
+        .ok_or_else(|| "adm 客户端未配置（[api.adm]），无法校验桌面应用绑定".to_string())?;
+    let body = serde_json::to_vec(&BindingValidateRequest { app_codes })
+        .map_err(|error| format!("应用绑定请求序列化失败：{error}"))?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "系统时钟异常".to_string())?
+        .as_secs() as i64;
+    let seq = BINDING_NONCE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nonce = format!("uiam-{}-{timestamp}-{seq}", std::process::id());
+    let body_hash = hex::encode(Sha256::digest(&body));
+    let canonical = format!(
+        "{timestamp}\n{nonce}\nPOST\n{BINDING_VALIDATE_PATH}\n{body_hash}"
+    );
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes())
+        .map_err(|_| "APP_CREDENTIAL_SERVICE_KEY 配置无效".to_string())?;
+    mac.update(canonical.as_bytes());
+    let signature = hex::encode(mac.finalize().into_bytes());
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "x-credential-timestamp",
+        HeaderValue::from_str(&timestamp.to_string()).map_err(|_| "时间戳请求头无效".to_string())?,
+    );
+    headers.insert(
+        "x-credential-nonce",
+        HeaderValue::from_str(&nonce).map_err(|_| "nonce 请求头无效".to_string())?,
+    );
+    headers.insert(
+        "x-credential-signature",
+        HeaderValue::from_str(&signature).map_err(|_| "签名请求头无效".to_string())?,
+    );
+    let response: Ro<Vec<AdmAppBinding>> = client
+        .request::<BindingValidateRequest, Vec<AdmAppBinding>>(
+            Method::POST,
+            BINDING_VALIDATE_PATH,
+            None,
+            Some(&BindingValidateRequest { app_codes }),
+            Some(&headers),
+        )
+        .await
+        .map_err(|error| format!("无法连接 adm 校验桌面应用绑定：{error}"))?;
+    if response.result != RoResult::Success {
+        return Err(format!(
+            "adm 拒绝校验桌面应用绑定：{}",
+            response.msg
+        ));
+    }
+    response
+        .extra
+        .ok_or_else(|| "adm 未返回应用绑定校验结果".to_string())
+}
 
 /// # 初始化 adm 客户端
 ///

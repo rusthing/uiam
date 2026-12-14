@@ -782,13 +782,75 @@ code,
   transition: background 0.28s;
 }
 
-/* 外部控制台：让它自己滚动，窗口外壳只负责 chrome 和生命周期 */
+/* 外部控制台：让它自己滚动，窗口外壳只负责 chrome 和生命周期。
+   embed-host 同时是认证失效恢复面板的定位容器。 */
+.embed-host {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
 .embed-frame {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
   background: var(--body-bg);
+}
+
+/* 覆盖在 iframe 上的恢复层：不读取跨源页面内容，只提供宿主自己的凭证表单。 */
+.app-auth-recovery {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  overflow: auto;
+  padding: clamp(18px, 7vh, 72px) 18px 24px;
+  background: color-mix(in srgb, var(--body-bg) 82%, transparent);
+  backdrop-filter: blur(10px);
+}
+.app-auth-recovery-card {
+  width: min(440px, 100%);
+  margin: 0 auto;
+  padding: 20px;
+  border: 0.5px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-lg);
+}
+.app-auth-recovery-title {
+  color: var(--t1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.app-auth-recovery-text {
+  margin: 7px 0 15px;
+  color: var(--t2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.app-auth-recovery-error {
+  margin: 0 0 12px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.app-auth-recovery-form {
+  display: grid;
+  gap: 2px;
+}
+.app-auth-recovery-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.app-auth-recovery-actions .btn,
+.my-app-credentials .btn {
+  cursor: pointer;
+}
+.app-auth-recovery-actions .btn:disabled,
+.my-app-credentials .btn:disabled {
+  cursor: not-allowed;
 }
 
 /* 联邦模块：没有文档边界，根节点自己撑满窗口内容区。
@@ -6177,7 +6239,7 @@ button.wg-add:focus-visible {
 .mb-account-item:hover { background: rgba(128, 128, 140, 0.18); }
 .mb-account-item.danger { color: #ff7a6e; }
 .mb-account-item.danger:hover { background: rgba(255, 99, 92, 0.16); }
-.mb-account-item:disabled { opacity: 0.6; cursor: default; }
+.mb-account-item:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /* ============================================================
    个人消息 / 报警：顶栏通知中心 + 桌面 widget

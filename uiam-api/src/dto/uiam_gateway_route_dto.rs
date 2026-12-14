@@ -1,5 +1,15 @@
 use robotech::macros::crud_dto;
 
+/// 桌面应用编码格式：小写字母、数字、连字符，1~50 字符。
+/// 空值由 `Option` 语义处理；显式空白在渲染/导入时归一为未绑定。
+pub fn is_valid_app_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 50
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// # 网关路由
 ///
 /// 一条路由 = 一个匹配条件 + 一个转发目标。`sort_no` **顺序即语义**：
@@ -56,6 +66,12 @@ pub struct UiamGatewayRouteDto {
     /// `dest-method` / `dest-uri` / `is-body` / 旧脚本归档。
     /// 为空时仍按 `auth` 三态映射普通用户访问策略。
     pub api_json: Option<String>,
+    /// 桌面应用认证绑定
+    ///
+    /// 稳定的应用编码，对应 adm 应用的 `code`；留空表示不绑定，路由保持原有行为。
+    /// 只允许小写字母、数字和连字符，最长 50 个字符。
+    /// @len 0..=50
+    pub app_code: Option<String>,
     /// 跳过认证
     ///
     /// 对应 gatex 路由的 `auth`，三态：

@@ -422,6 +422,7 @@ where
                     timeout_json: Set(route.timeout_json.clone()),
                     limit_json: Set(route.limit_json.clone()),
                     api_json: Set(route.api_json.clone()),
+                    app_code: Set(route.app_code.clone()),
                     auth: Set(route.auth),
                     enabled: Set(true),
                     creater_id: Set(operator_id_i64),

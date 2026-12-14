@@ -67,6 +67,14 @@ export interface AppMeta {
   clientType?: number
   /** 名字 / 简介 / 入口 / 图标 / 排序来自 adm 目录，不是前端写死的 */
   managed?: boolean
+  /** adm 下发的应用主键，仅用于当前用户凭证接口；不是内部应用的数字 ID */
+  appDbId?: string
+  authAdapter?: string
+  personalEnabled?: boolean
+  personalConfigured?: boolean
+  sharedEnabled?: boolean
+  sharedConfigured?: boolean
+  allowSharedFallback?: boolean
 }
 
 /** `adm_app.kind`：1 独立应用、2 聚合应用、3 外部应用（平台之外的既有前端，共用 adm 单点会话，只按 homeUrl 打开） */
@@ -326,6 +334,15 @@ export interface DirectoryRow {
   remoteEntry?: string | null
   sortOrder: number
   remark?: string | null
+  /** adm 应用主键的字符串形式；旧后端可能不下发，凭证入口需降级为不可保存 */
+  appId?: string
+  authAdapter?: string | null
+  openMode?: string | null
+  personalEnabled?: boolean | null
+  personalConfigured?: boolean | null
+  sharedEnabled?: boolean | null
+  sharedConfigured?: boolean | null
+  allowSharedFallback?: boolean | null
 }
 
 /**
@@ -381,6 +398,15 @@ function fromRow(row: DirectoryRow): AppMeta {
     caps: look?.caps,
     icon: row.icon?.trim() || look?.icon,
     clientType: row.clientType,
+    appDbId: row.appId,
+    authAdapter: row.authAdapter ?? 'none',
+    personalEnabled: row.personalEnabled === true,
+    personalConfigured: row.personalConfigured === true,
+    sharedEnabled: row.sharedEnabled === true,
+    sharedConfigured: row.sharedConfigured === true,
+    allowSharedFallback: row.allowSharedFallback === true,
+    // Adminer 等禁止 iframe 的应用由 adm 策略强制新标签页，不创建必然白屏的窗口。
+    ...(row.openMode === 'external' ? { mode: 'external' as AppMode } : {}),
     remote,
     managed: true,
   }

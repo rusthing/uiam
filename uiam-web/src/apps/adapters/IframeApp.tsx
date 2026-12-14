@@ -12,6 +12,7 @@ import { onWindowNav, recordRoute } from '../../shell/navigation'
 import { onWindowRefresh } from '../../shell/refresh'
 import { useShellActions } from '../../shell/state'
 import { envelope, isBridgeEnvelope, type HostMsgType } from '../bridge'
+import { AppAuthRecovery } from '../AppAuthRecovery'
 import type { AppMeta } from '../meta'
 import { capsOf } from '../runtime'
 
@@ -86,6 +87,21 @@ export function IframeApp({ app }: { app: AppMeta }) {
           // 而不是让这个窗口把自己的登录页画在窗体内。
           void verifyAndLock(`子应用 ${app.id} 报告会话失效`)
           break
+        case 'app-auth-required': {
+          const reason = msg.payload?.reason
+          const readPath = (key: string) => {
+            const value = msg.payload?.[key]
+            return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+              ? value
+              : undefined
+          }
+          setAuthFailure({
+            reason: typeof reason === 'string' && reason ? reason : undefined,
+            refreshUrl: readPath('refreshUrl'),
+            sharedUrl: readPath('sharedUrl'),
+          })
+          break
+        }
         case 'route': {
           // 子应用的路由同时喂给标题栏的「在新页面打开」和前进 / 后退历史
           const path = msg.payload?.path
@@ -115,7 +131,24 @@ export function IframeApp({ app }: { app: AppMeta }) {
    * 浏览器的既有语义，任何站内页面都成立；代价是子应用会回到首页，和 F5 一样。
    */
   const [reloadKey, setReloadKey] = useState(0)
-  useEffect(() => onWindowRefresh(app.id, () => setReloadKey((v) => v + 1)), [app.id])
+  const [authFailure, setAuthFailure] = useState<{
+    reason?: string
+    refreshUrl?: string
+    sharedUrl?: string
+  } | null>(null)
+  const authError = authFailure?.reason ?? null
+  const retry = useCallback(() => {
+    setAuthFailure(null)
+    setReloadKey((value) => value + 1)
+  }, [])
+  useEffect(
+    () =>
+      onWindowRefresh(app.id, () => {
+        setAuthFailure(null)
+        setReloadKey((value) => value + 1)
+      }),
+    [app.id],
+  )
 
   /**
    * 标题栏的前进 / 后退。走 iframe 自己的 history：子应用是完整文档，浏览器原本
@@ -131,16 +164,28 @@ export function IframeApp({ app }: { app: AppMeta }) {
   )
 
   return (
-    <iframe
-      key={reloadKey}
-      ref={ref}
-      className="embed-frame"
-      src={src}
-      title={app.name}
-      referrerPolicy="same-origin"
-      onLoad={() => {
-        if (caps.theme) post('init', { theme: currentTheme(), route: app.route ?? null })
-      }}
-    />
+    <div className="embed-host">
+      <iframe
+        key={reloadKey}
+        ref={ref}
+        className="embed-frame"
+        src={src}
+        title={app.name}
+        referrerPolicy="same-origin"
+        onLoad={() => {
+          if (caps.theme) post('init', { theme: currentTheme(), route: app.route ?? null })
+        }}
+      />
+      {authFailure !== null && (
+        <AppAuthRecovery
+          app={app}
+          reason={authError || undefined}
+          refreshUrl={authFailure.refreshUrl}
+          sharedUrl={authFailure.sharedUrl}
+          onRetry={retry}
+          onClose={() => setAuthFailure(null)}
+        />
+      )}
+    </div>
   )
 }

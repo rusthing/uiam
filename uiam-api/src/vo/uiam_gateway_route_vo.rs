@@ -25,11 +25,13 @@ pub struct UiamGatewayRouteVo {
     pub limit_json: Option<String>,
     /// 旧开放 API 协议（JSON 文本）；有值即 access-policy=api
     pub api_json: Option<String>,
-    /// 是否要求认证；None = 随实例默认
-    pub auth: Option<bool>,
+    /// 桌面应用认证绑定的应用编码；None = 未绑定
+    pub app_code: Option<String>,
     /// 身份模式：None/inherit = 随实例默认，passthrough = 透传客户端头，
     /// optional = 先认登录身份、认不出用兜底账号
     pub identity_mode: Option<String>,
+    /// 是否要求认证；None = 随实例默认
+    pub auth: Option<bool>,
     /// 启用
     pub enabled: bool,
     /// 创建者ID

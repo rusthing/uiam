@@ -24,6 +24,7 @@ import {
 import { APP_MAP } from './meta'
 import { CustomAppsSection } from './CustomAppsSection'
 import { DirectorySection } from './DirectorySection'
+import { PersonalCredentialsSection } from './PersonalCredentialsSection'
 import { useToast } from '../components/Toast'
 import { useShellActions, useShellUi } from '../shell/state'
 import { useWindowIds } from '../shell/window-store'
@@ -413,6 +414,8 @@ export function SettingsApp() {
       </div>
 
       <DirectorySection />
+
+      <PersonalCredentialsSection />
 
       <CustomAppsSection />
 

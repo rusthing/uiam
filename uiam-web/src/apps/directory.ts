@@ -112,6 +112,15 @@ function normalize(raw: unknown): DirectoryRow[] {
       remoteEntry: complete ? remoteEntry : null,
       sortOrder: typeof o.sortOrder === 'number' && Number.isFinite(o.sortOrder) ? o.sortOrder : 0,
       remark: typeof o.remark === 'string' ? o.remark.trim().slice(0, 50) : null,
+      // 雪花 ID 由后端序列化为字符串；不接受 number，避免 JS 精度丢失。
+      appId: typeof o.appId === 'string' && /^\d{1,20}$/.test(o.appId) ? o.appId : undefined,
+      authAdapter: typeof o.authAdapter === 'string' ? o.authAdapter : null,
+      openMode: o.openMode === 'external' ? 'external' : 'iframe',
+      personalEnabled: o.personalEnabled === true,
+      personalConfigured: o.personalConfigured === true,
+      sharedEnabled: o.sharedEnabled === true,
+      sharedConfigured: o.sharedConfigured === true,
+      allowSharedFallback: o.allowSharedFallback === true,
     })
   }
   // 后端已按 sortOrder 排过，这里再排一次：目录可能被别的消费方拼过，别信顺序

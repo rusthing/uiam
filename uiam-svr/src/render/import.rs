@@ -132,11 +132,13 @@ pub struct PlannedRoute {
     pub limit_json: Option<String>,
     /// 旧开放 API 协议（JSON）；None = 普通代理路由
     pub api_json: Option<String>,
-    /// 是否要求认证（对应 gatex 路由的 `auth`）；None = TOML 里没写，随实例默认
-    pub auth: Option<bool>,
+    /// 桌面应用认证绑定；None = 未配置
+    pub app_code: Option<String>,
     /// 身份模式（由 TOML 的 `optional-auth` / `pass-identity-headers` 反推）；
     /// None = 都没写，随实例默认
     pub identity_mode: Option<String>,
+    /// 是否要求认证（对应 gatex 路由的 `auth`）；None = TOML 里没写，随实例默认
+    pub auth: Option<bool>,
 }
 
 /// 计划中的开放 API 授权。
@@ -236,8 +238,9 @@ impl ImportPlan {
                     timeout_json: route.timeout_json.clone(),
                     limit_json: route.limit_json.clone(),
                     api_json: route.api_json.clone(),
-                    auth: route.auth,
+                    app_code: route.app_code.clone(),
                     identity_mode: route.identity_mode.clone(),
+                    auth: route.auth,
                     enabled: true,
                     creater_id: 0u64.into(),
                     create_ms: 0u64.into(),
@@ -687,6 +690,10 @@ pub fn signature(app: &AppConfig) -> Result<BTreeMap<String, String>, RenderErro
                 format!("listeners[{index}].routes[{route_index}].log"),
                 to_json(&route.log)?,
             );
+            parts.insert(
+                format!("listeners[{index}].routes[{route_index}].app-code"),
+                to_json(&crate::render::normalize_app_code(route.app_code.as_deref())?)?,
+            );
         }
     }
 
@@ -807,9 +814,12 @@ fn plan_http_routes(
     let mut planned = Vec::with_capacity(routes.len());
     for (index, route) in routes.iter().enumerate() {
         let position = index as i32 + 1;
-        if let Some(api) = split_open_api_route(route, listener_index, position) {
-            open_api_routes.push(api);
-            continue;
+        let app_code = crate::render::normalize_app_code(route.app_code.as_deref())?;
+        if app_code.is_none() {
+            if let Some(api) = split_open_api_route(route, listener_index, position) {
+                open_api_routes.push(api);
+                continue;
+            }
         }
         planned.push(PlannedRoute {
             sort_no: position,
@@ -823,7 +833,7 @@ fn plan_http_routes(
             timeout_json: route.timeout.as_ref().map(to_json).transpose()?,
             limit_json: route.limit.as_ref().map(to_json).transpose()?,
             api_json: route.api.as_ref().map(to_json).transpose()?,
-            auth: route.auth,
+            app_code,
             // 导入时把配置里的两个开关反推回管理面的三档：可选认证优先，
             // 其次显式透传，都没写就是「随实例默认」。
             identity_mode: if route.optional_auth == Some(true) {
@@ -833,6 +843,7 @@ fn plan_http_routes(
             } else {
                 None
             },
+            auth: route.auth,
         });
     }
     Ok(planned)
@@ -929,6 +940,7 @@ fn plan_tcp_routes(routes: &[TcpRouteConfig]) -> Result<Vec<PlannedRoute>, Rende
             timeout_json: None,
             limit_json: None,
             api_json: None,
+            app_code: None,
             // TCP 层没有 HTTP 头也没有令牌，身份模式是 HTTP 路由的概念
             identity_mode: None,
             // TCP 层没有 HTTP 头也没有令牌，认证是 HTTP 路由的概念
@@ -1150,6 +1162,42 @@ root-dir = "static"
             .collect();
         assert_eq!(names, vec!["前缀 /adm", "精确 /health", "正则 ^/v[0-9]+/"]);
         assert_eq!(plan.listeners[1].routes[0].name, "TCP 默认 #1");
+    }
+
+    #[test]
+    fn 应用编码导入后可无损往返() {
+        let text = SAMPLE.replace(
+            "matcher = { type = \"Prefix\", urn = [\"/adm\"] }\nto = { type = \"LoadBalancer\", name = \"adm-lb\" }",
+            "matcher = { type = \"Prefix\", urn = [\"/adm\"] }\nto = { type = \"LoadBalancer\", name = \"adm-lb\" }\napp-code = \"consul-ui\"",
+        );
+        let plan = plan_from_toml(&text).expect("应当解析成功");
+        assert_eq!(plan.listeners[0].routes[0].app_code.as_deref(), Some("consul-ui"));
+
+        let original: AppConfig = toml::from_str(&text).unwrap();
+        let original_raw: toml::Table = toml::from_str(&text).unwrap();
+        let rendered = render(&plan.to_render_input(plan_to_gateway(&plan)), None)
+            .expect("模拟渲染应当成功");
+        assert_eq!(rendered.app_config.listeners[0].routes[0].app_code.as_deref(), Some("consul-ui"));
+        let diffs = verify(&original, &original_raw, &rendered).expect("比对");
+        assert!(diffs.is_empty(), "应用编码往返必须无损：{diffs:#?}");
+    }
+
+    #[test]
+    fn 带应用编码的开放_api_路由不会被拆表丢弃() {
+        let text = r#"
+[[listeners]]
+addrs = [{ addr = "0.0.0.0:80" }]
+
+[[listeners.routes]]
+matcher = { type = "Exact", urn = ["POST:/legacy/person"] }
+to = { type = "Host", addr = "127.0.0.1:8080", uri = { type = "Replace", from = "/legacy/person", to = "/person/save" } }
+access-policy = "api"
+app-code = "legacy-person"
+api = { dest-method = "POST", dest-uri = "/person/save", is-body = true }
+"#;
+        let plan = plan_from_toml(text).expect("应当解析成功");
+        assert_eq!(plan.open_api_routes.len(), 0, "有绑定的 API 路由必须保留为普通路由");
+        assert_eq!(plan.listeners[0].routes[0].app_code.as_deref(), Some("legacy-person"));
     }
 
     #[test]

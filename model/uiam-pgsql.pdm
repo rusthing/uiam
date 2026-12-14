@@ -4738,7 +4738,7 @@ false：这条路由显式不认证，即实例默认要求认证时也放行</a
 <a:Column.Mandatory>0</a:Column.Mandatory>
 <a:GlobalObjectID/>
 </o:Column>
-<o:Column Id="o300"><a:ObjectID>92C81752-221B-4AB4-B455-9A16F49D109D</a:ObjectID><a:Name>身份模式</a:Name><a:Code>identity_mode</a:Code><a:CreationDate>1797230000</a:CreationDate><a:Creator>WorkBuddy</a:Creator><a:ModificationDate>1797230000</a:ModificationDate><a:Modifier>WorkBuddy</a:Modifier><a:Comment>身份模式：inherit 随实例默认 / passthrough 透传客户端头 / optional 可选认证</a:Comment><a:DataType>VARCHAR(16)</a:DataType><a:GlobalObjectID/></o:Column></c:Columns>
+<o:Column Id="o90002"><a:ObjectID>7C2B9E14-3D6F-4A08-9B51-6E8D2F4C1A02</a:ObjectID><a:Name>应用编码</a:Name><a:Code>app_code</a:Code><a:CreationDate>1797238479</a:CreationDate><a:Creator>WorkBuddy</a:Creator><a:ModificationDate>1797238479</a:ModificationDate><a:Modifier>WorkBuddy</a:Modifier><a:Comment>桌面应用认证绑定的应用编码，对应 adm 应用 code</a:Comment><a:DataType>VARCHAR(50)</a:DataType><a:GlobalObjectID/></o:Column><o:Column Id="o300"><a:ObjectID>92C81752-221B-4AB4-B455-9A16F49D109D</a:ObjectID><a:Name>身份模式</a:Name><a:Code>identity_mode</a:Code><a:CreationDate>1797230000</a:CreationDate><a:Creator>WorkBuddy</a:Creator><a:ModificationDate>1797230000</a:ModificationDate><a:Modifier>WorkBuddy</a:Modifier><a:Comment>身份模式：inherit 随实例默认 / passthrough 透传客户端头 / optional 可选认证</a:Comment><a:DataType>VARCHAR(16)</a:DataType><a:GlobalObjectID/></o:Column></c:Columns>
 <c:Keys>
 <o:Key Id="o161">
 <a:ObjectID>A49133FF-26EB-4388-AFD2-F38B8CD0997A</a:ObjectID>

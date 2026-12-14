@@ -26,6 +26,7 @@ use robotech::web::route_policy::AccessPolicy;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use uiam_api::dic::ListenerKind;
+use uiam_api::dto::is_valid_app_code;
 use uiam_api::vo::{
     UiamGatewayBalancerVo, UiamGatewayListenerVo, UiamGatewayRouteVo, UiamGatewayVo,
     UiamOpenApiRouteVo,
@@ -226,6 +227,12 @@ impl RenderInput {
 
                     let mut http_routes = Vec::with_capacity(parsed.len());
                     for (route, mut matcher) in parsed {
+                        let app_code = normalize_app_code(route.app_code.as_deref()).map_err(|reason| {
+                            RenderError::Validate(format!(
+                                "路由 #{}（{}）的桌面应用认证绑定无效：{reason}",
+                                route.id, route.name
+                            ))
+                        })?;
                         if let RouteMatcherConfig::Service { svc_name } = &mut matcher {
                             let before = svc_name.len();
                             svc_name.retain(|svc| !owned.contains(&format!("/{svc}")));
@@ -355,6 +362,7 @@ impl RenderInput {
                                 route.id.0,
                                 "api_json",
                             )?,
+                            app_code,
                         });
                     }
                     http_listeners.push(ListenerConfig {
@@ -365,6 +373,12 @@ impl RenderInput {
                 ListenerKind::Tcp => {
                     let mut tcp_routes = Vec::with_capacity(routes.len());
                     for route in routes {
+                        if normalize_app_code(route.app_code.as_deref())?.is_some() {
+                            return Err(RenderError::Validate(format!(
+                                "路由 #{}（{}）绑定了桌面应用，但 TCP 路由不支持 HTTP 应用认证；请清空绑定",
+                                route.id, route.name
+                            )));
+                        }
                         let matcher = tcp_matcher(route, &mut warnings);
                         if matches!(matcher, TcpRouteMatcherConfig::Default) {
                             default_routes += 1;
@@ -534,9 +548,10 @@ fn synthesize_api_route(api: &UiamOpenApiRouteVo) -> UiamGatewayRouteVo {
         timeout_json: None,
         limit_json: None,
         api_json: Some(api_json),
-        auth: None,
+        app_code: None,
         // 开放 API 是机器身份通道，不参与用户身份头处理。
         identity_mode: None,
+        auth: None,
         enabled: true,
         creater_id: 0u64.into(),
         create_ms: 0u64.into(),
@@ -604,6 +619,20 @@ fn tcp_matcher(
             ));
             TcpRouteMatcherConfig::default()
         }
+    }
+}
+
+/// 校验并归一化路由的应用编码；空白等同于未绑定。
+pub fn normalize_app_code(raw: Option<&str>) -> Result<Option<String>, RenderError> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(code) if is_valid_app_code(code) =>
+        {
+            Ok(Some(code.to_string()))
+        }
+        Some(_) => Err(RenderError::Validate(
+            "app_code 只能包含小写字母、数字和连字符，长度为 1~50".to_string(),
+        )),
     }
 }
 

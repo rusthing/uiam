@@ -185,6 +185,7 @@ create table uiam_gateway_route (
    limit_json           TEXT,
    api_json             TEXT,
    identity_mode        VARCHAR(16)         null,
+   app_code             VARCHAR(50)         null,
    constraint PK_UIAM_GATEWAY_ROUTE primary key (id)
 );
 

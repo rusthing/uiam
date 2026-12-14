@@ -178,6 +178,7 @@ where
     let previous = load_previous_release(db, id).await?;
 
     let rendered = render(&input, previous.as_ref()).map_err(render_err)?;
+    validate_published_app_bindings(&input).await.map_err(binding_err)?;
 
     Ok(to_preview(id, rendered))
 }
@@ -232,6 +233,7 @@ where
     let pushed_baseline = load_latest_pushed_release(db, gateway_id).await?;
     let previous = latest.as_ref().map(to_previous);
     let rendered = render(&input, previous.as_ref()).map_err(render_err)?;
+    validate_published_app_bindings(&input).await.map_err(binding_err)?;
     let remark = normalize_remark(options.remark.as_deref())?;
 
     // 先看一眼 KV 里现在到底是什么。这次读取同时服务两件事：
@@ -712,6 +714,15 @@ where
             };
         }
     };
+
+    if let Err(reason) = validate_published_app_bindings(&input).await {
+        return GatewayPlan {
+            gateway_id,
+            name,
+            consul_key,
+            action: Err(reason),
+        };
+    }
 
     // 预检阶段就回读 KV：批量是「先全部预检，再逐个发」。如果漂移留到逐个发布
     // 时才被 publish_with_db 发现，就会出现「前几台发完了、最后一台拒绝」——
@@ -1718,18 +1729,85 @@ fn to_preview(id: u64, rendered: RenderedConfig) -> UiamGatewayRenderPreviewVo {
     }
 }
 
+/// 发布/预览前向 adm 核对所有已启用 HTTP 路由的 app_code。
+///
+/// 只校验本次实际渲染进配置的绑定；未绑定路由完全不受影响。
+/// adm 不可达、未配置服务密钥或返回未知/停用应用时一律拒绝，避免把一个
+/// 必然 502 的认证配置悄悄推到网关。适配器兼容表与 Task 1 矩阵对应。
+async fn validate_published_app_bindings(input: &RenderInput) -> Result<(), String> {
+    let enabled_listeners: std::collections::BTreeSet<u64> = input
+        .listeners
+        .iter()
+        .filter(|listener| listener.enabled)
+        .map(|listener| listener.id.0)
+        .collect();
+    let mut routes = Vec::new();
+    // 直接读管理面路由 VO，保留路由名称用于错误提示；停用监听器/路由不会发布。
+    for route in &input.routes {
+        if !route.enabled || !enabled_listeners.contains(&route.listener_id) {
+            continue;
+        }
+        if let Some(code) = route.app_code.as_deref().filter(|code| !code.trim().is_empty()) {
+            routes.push((route.name.clone(), code.to_string()));
+        }
+    }
+    if routes.is_empty() {
+        return Ok(());
+    }
+    let codes: Vec<String> = routes.iter().map(|(_, code)| code.clone()).collect();
+    let bindings = crate::adm_client::validate_app_bindings(&codes).await?;
+    validate_binding_compatibility(&routes, &bindings)
+}
+
+/// 纯函数校验，便于覆盖发布前拒绝矩阵；不访问网络或数据库。
+fn validate_binding_compatibility(
+    routes: &[(String, String)],
+    bindings: &[crate::adm_client::AdmAppBinding],
+) -> Result<(), String> {
+    for (route_name, code) in routes {
+        let binding = bindings.iter().find(|item| &item.app_code == code).ok_or_else(|| {
+            format!("路由「{route_name}」绑定的应用 {code} 未返回校验结果")
+        })?;
+        if !binding.exists {
+            return Err(format!("路由「{route_name}」绑定的应用 {code} 不存在"));
+        }
+        if !binding.enabled {
+            return Err(format!("路由「{route_name}」绑定的应用 {code} 已停用"));
+        }
+        let adapter = binding.adapter.as_deref().unwrap_or("none");
+        let compatible = match code.as_str() {
+            "consul" => matches!(adapter, "none" | "consul-token" | "static-header"),
+            "rabbitmq" => matches!(adapter, "none" | "basic"),
+            "node-red" => matches!(adapter, "none" | "bearer" | "node-red"),
+            "dbx" => matches!(adapter, "none" | "dbx-session"),
+            "adminer" => matches!(adapter, "none" | "adminer-form"),
+            // PowerJob 4.3.9 未建立安全用户会话，即使选择适配器也不允许发布。
+            "power-job" => adapter == "none",
+            "magic-api" => matches!(adapter, "none" | "magic-token"),
+            "redis-insight" | "redis-web" | "redis-web-app" => adapter == "none",
+            "amis-web" | "unity" => adapter == "none",
+            // 新接入的自定义应用由 adm 已登记的适配器约束；这里不按未知编码猜测协议。
+            _ => true,
+        };
+        if !compatible {
+            return Err(format!(
+                "路由「{route_name}」的应用 {code} 与认证适配器 {adapter} 不兼容"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn binding_err(reason: String) -> SvcError {
+    SvcError::Validation(
+        validator::ValidationError::new("appCode").with_message(Cow::Owned(reason)),
+    )
+}
+
 /// # 渲染错误转成 `SvcError`
 ///
-/// `RenderError` 的 `Display` 已经是给用户看的那句话（「listeners[0].addrs 变化：
-/// 监听地址在启动时绑定…」），直接透传，不再包一层「渲染失败：」——
-/// 用户要的是原因，不是分类。
-///
-/// ## 为什么走 `Validation` 而不是 `Runtime`
-///
-/// 渲染失败几乎都是**用户写错了配置**（正则非法、引用了不存在的负载均衡器、
-/// 高级配置语法错），不是服务端故障。`SvcError::Runtime` 会被映射成 500 且
-/// `msg` 固定为「运行时错误」，原因只能去 `detail` 里翻；`Validation` 是 400、
-/// `msg` 就是那句话本身，前端可以直接弹出来。
+/// `RenderError` 的 Display 已包含具体路由与字段；渲染失败通常是用户配置错误，
+/// 因此映射为 400 Validation，而不是固定成「运行时错误」的 500。
 fn render_err(err: crate::render::RenderError) -> SvcError {
     SvcError::Validation(
         validator::ValidationError::new("render").with_message(Cow::Owned(err.to_string())),
@@ -1790,6 +1868,63 @@ mod tests {
             up_to_date,
             online_version,
         }
+    }
+
+    fn binding(code: &str, exists: bool, enabled: bool, adapter: &str) -> crate::adm_client::AdmAppBinding {
+        crate::adm_client::AdmAppBinding {
+            app_code: code.into(),
+            exists,
+            enabled,
+            adapter: Some(adapter.into()),
+            open_mode: Some("iframe".into()),
+        }
+    }
+
+    #[test]
+    fn 应用绑定拒绝缺失停用和不兼容适配器() {
+        let routes = vec![("队列页".to_string(), "rabbitmq".to_string())];
+        assert!(validate_binding_compatibility(
+            &routes,
+            &[binding("rabbitmq", false, false, "none")]
+        )
+        .unwrap_err()
+        .contains("不存在"));
+        assert!(validate_binding_compatibility(
+            &routes,
+            &[binding("rabbitmq", true, false, "none")]
+        )
+        .unwrap_err()
+        .contains("已停用"));
+        assert!(validate_binding_compatibility(
+            &routes,
+            &[binding("rabbitmq", true, true, "dbx-session")]
+        )
+        .unwrap_err()
+        .contains("不兼容"));
+        assert!(validate_binding_compatibility(&routes, &[]).is_err());
+    }
+
+    #[test]
+    fn 高风险应用只允许_none且自定义应用不被误判() {
+        for code in ["power-job", "redis-insight", "amis-web", "unity"] {
+            let routes = vec![("入口".to_string(), code.to_string())];
+            assert!(validate_binding_compatibility(
+                &routes,
+                &[binding(code, true, true, "basic")]
+            )
+            .is_err());
+            assert!(validate_binding_compatibility(
+                &routes,
+                &[binding(code, true, true, "none")]
+            )
+            .is_ok());
+        }
+        let routes = vec![("新应用".to_string(), "custom-tool".to_string())];
+        assert!(validate_binding_compatibility(
+            &routes,
+            &[binding("custom-tool", true, true, "bearer")]
+        )
+        .is_ok());
     }
 
     #[test]

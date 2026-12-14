@@ -8,7 +8,13 @@
 export const EMBED_CHANNEL = 'rusthing-uiam-embed'
 
 export type HostMsgType = 'init' | 'theme' | 'navigate' | 'refresh'
-export type GuestMsgType = 'ready' | 'title' | 'route' | 'notify' | 'session-expired'
+export type GuestMsgType =
+  | 'ready'
+  | 'title'
+  | 'route'
+  | 'notify'
+  | 'session-expired'
+  | 'app-auth-required'
 
 export interface BridgeEnvelope {
   channel: string

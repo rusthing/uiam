@@ -81,6 +81,73 @@ export const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/+$/, ''
  */
 export const ADM_API_BASE = (import.meta.env.VITE_ADM_API_BASE ?? '').replace(/\/+$/, '')
 
+/** adm 个人应用凭证状态；不含密码、token 或密文。 */
+export interface MyAppAccessStatus {
+  appId: string
+  appCode: string
+  adapter: string
+  openMode: 'iframe' | 'external' | string
+  personalEnabled: boolean
+  sharedEnabled: boolean
+  allowSharedFallback: boolean
+  sharedConfigured: boolean
+  personalConfigured: boolean
+  personalUsername?: string | null
+  personalLastTestStatus?: string | null
+  personalLastTestMessage?: string | null
+}
+
+/**
+ * 当前登录用户的应用凭证自助接口。
+ * 与目录一样走 adm 服务前缀；用户身份由 adm 会话/网关注入，不接受他人 userId。
+ */
+export const myAppAccessApi = {
+  status: async (appCode: string): Promise<MyAppAccessStatus> => {
+    const res = await fetch(
+      `${ADM_API_BASE}/adm/my/app-access?appCode=${encodeURIComponent(appCode)}`,
+      { method: 'GET', credentials: 'include', headers: authHeaders() },
+    )
+    return admResult<MyAppAccessStatus>(res)
+  },
+  save: async (appId: string, body: { username: string | null; secret?: string }): Promise<void> => {
+    const res = await fetch(
+      `${ADM_API_BASE}/adm/my/app-access/${encodeURIComponent(appId)}`,
+      {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    )
+    await admResult<unknown>(res)
+  },
+  remove: async (appId: string): Promise<void> => {
+    const res = await fetch(
+      `${ADM_API_BASE}/adm/my/app-access/${encodeURIComponent(appId)}`,
+      { method: 'DELETE', credentials: 'include', headers: authHeaders() },
+    )
+    await admResult<unknown>(res)
+  },
+}
+
+async function admResult<T>(res: Response): Promise<T> {
+  const text = await res.text()
+  let payload: (Ro<T> & { code?: string }) | undefined
+  try {
+    payload = text ? (JSON.parse(text) as Ro<T> & { code?: string }) : undefined
+  } catch {
+    throw new ApiError(text.slice(0, 200) || `HTTP ${res.status}`, res.status)
+  }
+  if (res.status === 401 || payload?.code === 'ADM00005') {
+    await verifyAndLock(`HTTP ${res.status} my app access`)
+    throw new SessionExpiredError()
+  }
+  if (!res.ok || !payload || payload.result !== 1) {
+    throw new ApiError(payload?.msg || `请求失败（HTTP ${res.status}）`, res.status)
+  }
+  return payload.extra as T
+}
+
 /**
  * OSS 的服务名前缀。生产由网关路由 `/oss-rs-svr`；开发态 Vite 同时提供
  * `/oss-svr`（剥前缀）与 `/oss`（原样）代理，默认用后者直连本机 9840。

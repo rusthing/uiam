@@ -1824,7 +1824,7 @@ false：这条路由显式不认证，即实例默认要求认证时也放行</a
 <a:LogicalAttribute.Mandatory>0</a:LogicalAttribute.Mandatory>
 <a:GlobalObjectID/>
 </o:EntityAttribute>
-<o:EntityAttribute Id="o247"><a:ObjectID>DEECCC46-B2DD-4842-930B-C6BAA457BDD5</a:ObjectID><a:Name>身份模式</a:Name><a:Code>identity_mode</a:Code><a:CreationDate>1797230000</a:CreationDate><a:Creator>WorkBuddy</a:Creator><a:ModificationDate>1797230000</a:ModificationDate><a:Modifier>WorkBuddy</a:Modifier><a:Comment>身份模式：inherit 随实例默认 / passthrough 透传客户端头 / optional 可选认证</a:Comment><a:DataType>VARCHAR(16)</a:DataType><a:GlobalObjectID/></o:EntityAttribute></c:Attributes>
+<o:EntityAttribute Id="o90001"><a:ObjectID>5F0F3E2A-9B7C-4D61-8E52-2A1C7B9D4E01</a:ObjectID><a:Name>应用编码</a:Name><a:Code>app_code</a:Code><a:CreationDate>1797238479</a:CreationDate><a:Creator>WorkBuddy</a:Creator><a:ModificationDate>1797238479</a:ModificationDate><a:Modifier>WorkBuddy</a:Modifier><a:Comment>桌面应用认证绑定的应用编码，对应 adm 应用 code</a:Comment><a:DataType>VARCHAR(50)</a:DataType><a:GlobalObjectID/></o:EntityAttribute><o:EntityAttribute Id="o247"><a:ObjectID>DEECCC46-B2DD-4842-930B-C6BAA457BDD5</a:ObjectID><a:Name>身份模式</a:Name><a:Code>identity_mode</a:Code><a:CreationDate>1797230000</a:CreationDate><a:Creator>WorkBuddy</a:Creator><a:ModificationDate>1797230000</a:ModificationDate><a:Modifier>WorkBuddy</a:Modifier><a:Comment>身份模式：inherit 随实例默认 / passthrough 透传客户端头 / optional 可选认证</a:Comment><a:DataType>VARCHAR(16)</a:DataType><a:GlobalObjectID/></o:EntityAttribute></c:Attributes>
 </o:Entity>
 <o:Entity Id="o150">
 <a:ObjectID>A5490BA4-C3F0-45BA-AA3A-B2AB5FAF188E</a:ObjectID>

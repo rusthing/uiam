@@ -268,6 +268,7 @@ mod tests {
                 timeout_json: None,
                 limit_json: None,
                 api_json: None,
+                app_code: None,
                 auth: None,
                 identity_mode: None,
                 enabled: true,
@@ -304,6 +305,29 @@ mod tests {
         assert_eq!(rendered.report.balancers, 1);
         assert_eq!(rendered.checksum.len(), 64);
         assert!(rendered.structural_change.is_none(), "首版不做结构比对");
+    }
+
+    #[test]
+    fn 应用编码随路由序列化且未绑定时省略() {
+        let mut input = sample_input();
+        input.routes[0].app_code = Some("consul-ui".to_string());
+        let rendered = render(&input, None).expect("绑定应用编码后应当渲染成功");
+        assert!(rendered.toml.contains("app-code = \"consul-ui\""), "{}", rendered.toml);
+        assert_eq!(rendered.app_config.listeners[0].routes[0].app_code.as_deref(), Some("consul-ui"));
+
+        let unbound = render(&sample_input(), None).expect("未绑定路由应当保持兼容");
+        assert!(!unbound.toml.contains("app-code"), "{}", unbound.toml);
+        assert_eq!(unbound.app_config.listeners[0].routes[0].app_code, None);
+    }
+
+    #[test]
+    fn 非法应用编码在发布前指出路由名称() {
+        let mut input = sample_input();
+        input.routes[0].app_code = Some("Bad_Code".to_string());
+        let err = render(&input, None).expect_err("非法编码不能进入发布快照");
+        let message = err.to_string();
+        assert!(message.contains("adm 后台接口"), "{message}");
+        assert!(message.contains("app_code"), "{message}");
     }
 
     #[test]
