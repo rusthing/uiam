@@ -49,10 +49,20 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
   const searchRef = useRef<HTMLInputElement>(null)
   const requestSeq = useRef(0)
   const unread = state.summary.unreadTotal
+  const filterUnread = filter === 'message'
+    ? state.summary.unreadMessage
+    : filter === 'alarm'
+      ? state.summary.unreadAlarm
+      : unread
 
   const baseItems = useMemo(() => {
     const merged = [...remoteItems, ...state.lists.message, ...state.lists.alarm]
-    const map = new Map(merged.map((item) => [item.targetId, item]))
+    const map = new Map<string, MyMessage>()
+    for (const item of merged) {
+      const previous = map.get(item.targetId)
+      // 最近列表负责刷新正文等字段；已读是单向状态，任一副本为已读就不能被旧分页快照覆盖。
+      map.set(item.targetId, previous ? { ...item, read: previous.read || item.read } : item)
+    }
     return [...map.values()].sort((a, b) => Number(b.receiveMs) - Number(a.receiveMs))
   }, [state.lists, remoteItems])
 
@@ -183,21 +193,33 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
   const openItem = async (item: MyMessage) => {
     setSelectedId(item.targetId)
     if (item.read) return
+    // 先就地更新分页快照，否则切到较早记录时详情仍显示未读，且刷新会把它留在未读筛选里。
+    setRemoteItems((old) => old.map((value) => (
+      value.targetId === item.targetId ? { ...value, read: true } : value
+    )))
     try {
-      await myMessages.markRead(item.kind, item.targetId)
+      await myMessages.markRead(item.kind, item.targetId, true)
     } catch (reason) {
+      setRemoteItems((old) => old.map((value) => (
+        value.targetId === item.targetId ? { ...value, read: false } : value
+      )))
       setError(reason instanceof Error ? reason.message : '标记已读失败')
     }
   }
 
   const markAll = async () => {
-    if (!unread || actionBusy) return
+    if (!filterUnread || actionBusy) return
     setActionBusy(true)
     setError('')
+    const previousRemote = remoteItems
+    setRemoteItems((old) => old.map((item) => (
+      filter === 'all' || item.kind === filter ? { ...item, read: true } : item
+    )))
     try {
       await myMessages.markAllRead(filter === 'all' ? undefined : filter)
       await myMessages.refresh()
     } catch (reason) {
+      setRemoteItems(previousRemote)
       setError(reason instanceof Error ? reason.message : '全部已读失败')
     } finally {
       setActionBusy(false)
@@ -226,7 +248,7 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
             </div>
           </div>
           <div className="nc-window-actions">
-            <button className="nc-btn nc-btn-quiet" onClick={() => void markAll()} disabled={!unread || actionBusy}>
+            <button className="nc-btn nc-btn-quiet" onClick={() => void markAll()} disabled={!filterUnread || actionBusy}>
               {actionBusy ? '处理中…' : '全部已读'}
             </button>
             <button className="nc-icon-btn" onClick={onClose} aria-label="关闭通知中心" title="关闭（Esc）">

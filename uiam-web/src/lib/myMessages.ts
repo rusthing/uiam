@@ -273,13 +273,14 @@ function detectLiveToast(summary: MyMessageSummary, lists: Record<MyMessageKind,
   if (seenLive.size > 500) seenLive = new Set([...seenLive].slice(-200))
 }
 
-async function markRead(kind: MyMessageKind, targetId: string) {
+async function markRead(kind: MyMessageKind, targetId: string, knownUnread = false) {
   if (!isCurrent(sessionGeneration)) return
   const generation = sessionGeneration
   const previous = state
   const operation = ++mutationSeq
   const current = state.lists[kind].find((item) => item.targetId === targetId)
-  const wasUnread = Boolean(current && !current.read)
+  // 大窗分页里的较早记录可能尚未进入全局最近列表；调用方用当前行状态补足。
+  const wasUnread = current ? !current.read : knownUnread
   const patchLatest = (item: MyMessage | null | undefined) =>
     item?.targetId === targetId ? { ...item, read: true } : item
   const lists = {
