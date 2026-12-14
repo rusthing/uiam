@@ -2,6 +2,8 @@
  * 当前登录用户的个人消息/报警收件箱。
  *
  * 数据只来自 msg-svr 的 `/msg/my/inbox/*`：用户身份由网关注入，前端不传 userId。
+ * 实时提醒走 `/msg/my/sse`（EventSource，单向、自动重连、带 Last-Event-ID），
+ * 断线期间漏掉的帧由服务端补发，列表仍是最终事实来源。
  * 桌面多个组件和顶栏共用一个 store，避免每个卡片各自轮询、各自弹重复提示。
  */
 import { useSyncExternalStore } from 'react'
@@ -92,7 +94,7 @@ let inFlight: Promise<void> | null = null
 let inFlightGeneration = -1
 let refreshAgain = false
 let mutationSeq = 0
-let socket: WebSocket | null = null
+let stream: EventSource | null = null
 let reconnectTimer: number | undefined
 let reconnectAttempt = 0
 let activeUserId = ''
@@ -359,7 +361,7 @@ function ensureStarted() {
   }, POLL_MS)
   window.addEventListener('focus', onVisible)
   document.addEventListener('visibilitychange', onVisible)
-  connectSocket(generation)
+  connectStream(generation)
 }
 
 /** 跨标签页登录变化时，在焦点/轮询入口同步会话；返回是否发生了切换。 */
@@ -376,13 +378,13 @@ function onVisible() {
   if (document.visibilityState !== 'visible') return
   if (syncUser()) return
   void refresh()
-  if (started && !socket) {
+  if (started && !stream) {
     if (reconnectTimer) {
       window.clearTimeout(reconnectTimer)
       reconnectTimer = undefined
     }
     reconnectAttempt = 0
-    connectSocket(sessionGeneration)
+    connectStream(sessionGeneration)
   }
 }
 
@@ -390,9 +392,8 @@ function stopForSessionChange() {
   sessionGeneration += 1
   activeUserId = ''
   started = false
-  if (socket) detachSocket(socket)
-  socket?.close(1000, 'session changed')
-  socket = null
+  if (stream) detachStream(stream)
+  stream = null
   if (reconnectTimer) window.clearTimeout(reconnectTimer)
   reconnectTimer = undefined
   if (timer) window.clearInterval(timer)
@@ -406,46 +407,41 @@ function stopForSessionChange() {
   state = EMPTY_STATE
 }
 
-function detachSocket(ws: WebSocket) {
-  ws.onopen = null
-  ws.onmessage = null
-  ws.onclose = null
-  ws.onerror = null
+function detachStream(source: EventSource) {
+  source.onopen = null
+  source.onmessage = null
+  source.onerror = null
+  source.close()
 }
 
-function connectSocket(generation: number) {
-  if (!isCurrent(generation) || socket || document.visibilityState === 'hidden') return
-  let url: string
-  if (/^https?:\/\//i.test(MSG_API_BASE)) {
-    url = `${MSG_API_BASE.replace(/^http/i, 'ws')}/msg/my/ws`
-  } else {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    url = `${proto}//${window.location.host}${MSG_API_BASE}/msg/my/ws`
-  }
-  let ws: WebSocket
+function connectStream(generation: number) {
+  if (!isCurrent(generation) || stream || document.visibilityState === 'hidden') return
+  let source: EventSource
   try {
-    ws = new WebSocket(url)
+    // 同源请求，浏览器自动带 adm 的 HttpOnly Cookie；网关验签后注入 X-User-Id。
+    source = new EventSource(`${MSG_API_BASE}/msg/my/sse`, { withCredentials: true })
   } catch {
     scheduleReconnect(generation)
     return
   }
-  socket = ws
-  ws.onopen = () => {
-    if (!isCurrent(generation) || socket !== ws) return
+  stream = source
+  source.onopen = () => {
+    if (!isCurrent(generation) || stream !== source) return
     reconnectAttempt = 0
+    // 重连成功先拉一次：断线窗口里的帧可能没补全，列表才是事实来源。
     void refresh()
   }
-  ws.onmessage = (event) => {
-    if (!isCurrent(generation) || socket !== ws) return
+  // 服务端只发具名事件，默认 onmessage 不会触发。
+  source.addEventListener('desktop-notification', (event) => {
+    if (!isCurrent(generation) || stream !== source) return
     try {
-      const data = JSON.parse(String(event.data)) as {
+      const data = JSON.parse(String((event as MessageEvent).data)) as {
         type?: string
         deliveryId?: string | number
         kind?: MyMessageKind
         title?: string
         content?: string
       }
-      if (data.type !== 'desktop-notification') return
       const kind = data.kind === 'alarm' ? 'alarm' : 'message'
       // 只有持久化消息能用 deliveryId 与轮询结果去重。非持久化消息没有 ID，
       // 也不会出现在历史列表里，必须逐条提醒，不能把所有 null 合并成一条。
@@ -458,16 +454,17 @@ function connectSocket(generation: number) {
         if (isCurrent(generation)) void refresh()
       }, 250)
     } catch {
-      // 忽略未知帧；连接本身仍由 ping/pong 与 onclose 维护。
+      // 忽略解析不了的帧；连接本身由 EventSource 维护。
     }
-  }
-  ws.onclose = () => {
-    if (!isCurrent(generation) || socket !== ws) return
-    socket = null
+  })
+  // EventSource 自带重连；只有它彻底放弃（readyState=CLOSED，例如服务端返回 4xx/5xx）
+  // 时才由我们兜底重建，否则可能永久停更。
+  source.onerror = () => {
+    if (stream !== source) return
+    if (source.readyState !== EventSource.CLOSED) return
+    detachStream(source)
+    stream = null
     scheduleReconnect(generation)
-  }
-  ws.onerror = () => {
-    if (socket === ws) ws.close()
   }
 }
 
@@ -477,7 +474,7 @@ function scheduleReconnect(generation: number) {
   reconnectAttempt += 1
   reconnectTimer = window.setTimeout(() => {
     reconnectTimer = undefined
-    if (isCurrent(generation)) connectSocket(generation)
+    if (isCurrent(generation)) connectStream(generation)
   }, delay)
 }
 
