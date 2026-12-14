@@ -216,14 +216,14 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
   }, [])
 
   const nextUnread = useCallback(() => {
-    const next = baseItems.find((item) => !item.read && item.targetId !== selectedId)
+    const next = visibleItems.find((item) => !item.read && item.targetId !== selectedId)
     if (!next) return
     setSelectedId(next.targetId)
     setCursorId(next.targetId)
     const index = visibleItems.findIndex((item) => item.targetId === next.targetId)
     if (index >= 0) scrollCursorIntoView(index)
     void openItem(next)
-  }, [baseItems, selectedId, visibleItems, openItem, scrollCursorIntoView])
+  }, [selectedId, visibleItems, openItem, scrollCursorIntoView])
 
   const initialOpened = useRef(false)
   useEffect(() => {
@@ -260,10 +260,6 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
       }
       if (event.key === 'Escape') {
         event.preventDefault()
-        if (typing && searchRef.current?.value) {
-          setQuery('')
-          return
-        }
         if (selectedId) {
           setSelectedId(null)
           dialogRef.current?.focus()
@@ -484,7 +480,7 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
               <NotificationDetail
                 item={selected}
                 onClose={() => { setSelectedId(null); dialogRef.current?.focus() }}
-                onNextUnread={baseItems.some((item) => !item.read && item.targetId !== selectedId) ? nextUnread : undefined}
+                onNextUnread={visibleItems.some((item) => !item.read && item.targetId !== selectedId) ? nextUnread : undefined}
               />
             </aside>
           )}

@@ -169,7 +169,7 @@ export function NotificationCenter() {
   }
 
   const nextUnread = () => {
-    const next = allItems.find((item) => !item.read && item.targetId !== selectedId)
+    const next = items.find((item) => !item.read && item.targetId !== selectedId)
     if (!next) return
     void openItem(next)
   }
@@ -222,7 +222,7 @@ export function NotificationCenter() {
                   setSelectedId(null)
                   requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>('[data-notification-id], [role="tab"][aria-selected="true"]')?.focus())
                 }}
-                onNextUnread={allItems.some((item) => !item.read && item.targetId !== selectedId) ? nextUnread : undefined}
+                onNextUnread={items.some((item) => !item.read && item.targetId !== selectedId) ? nextUnread : undefined}
               />
             </div>
           ) : (
