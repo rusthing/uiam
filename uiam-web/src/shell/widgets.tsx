@@ -887,20 +887,19 @@ function UserWidget({ size }: { size: WidgetSize }) {
 function NotificationsWidget({ size }: { size: WidgetSize }) {
   const { summary, lists, available, loading, error } = useMyMessages()
   const unread = summary.unreadTotal
-  const latest = summary.latestAlarm ?? summary.latestMessage
   const items = [...lists.message, ...lists.alarm]
     .sort((a, b) => Number(b.receiveMs) - Number(a.receiveMs))
-  const limit = size === 'medium' ? 2 : size === 'large' ? 5 : 7
+  const latest = items[0] ?? null
+  const limit = size === 'medium' ? 2 : size === 'large' ? 4 : 6
 
-  const open = () => openNotificationWindow()
+  const open = (targetId?: string) => openNotificationWindow(targetId)
 
   if (size === 'small') {
     return (
-      <button className="nc-widget-small" onClick={open} title="打开通知中心">
+      <button className="nc-widget-small" onClick={() => open()} title="打开通知中心" aria-label={`通知中心，${unread} 条未读`}>
         <span className="nc-widget-small-head">
-          <span className="wm-widget-icon"><MessageKindIcon kind="message" size={17} /></span>
           <span>通知</span>
-          {unread > 0 && <i>{unread > 99 ? '99+' : unread}</i>}
+          <MessageKindIcon kind="message" size={16} />
         </span>
         {loading && items.length === 0 ? (
           <span className="wm-small-skeleton" />
@@ -908,7 +907,7 @@ function NotificationsWidget({ size }: { size: WidgetSize }) {
           <span className="nc-widget-small-empty" title={error ?? undefined}>暂不可用</span>
         ) : (
           <>
-            <span className="wm-small-count">{unread}<small>条未读</small></span>
+            <span className="wm-small-count">{unread > 99 ? '99+' : unread}<small>条未读</small></span>
             <span className="wm-small-latest">{latest?.title || '暂无新通知'}</span>
           </>
         )}
@@ -924,7 +923,7 @@ function NotificationsWidget({ size }: { size: WidgetSize }) {
           通知
           {unread > 0 && <em>{unread > 99 ? '99+' : unread}</em>}
         </span>
-        <button className="nc-widget-open" onClick={open} title="打开完整通知中心">
+        <button className="nc-widget-open" onClick={() => open()} title="打开完整通知中心">
           全部通知
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
         </button>
@@ -932,7 +931,7 @@ function NotificationsWidget({ size }: { size: WidgetSize }) {
       {loading && items.length === 0 ? (
         <div className="nc-widget-loading"><span /><span /></div>
       ) : !available && items.length === 0 ? (
-        <div className="wm-empty"><b>通知服务暂不可用</b><span>{error || '请稍后重试'}</span></div>
+        <div className="wm-empty"><b>通知服务暂不可用</b><span>{error || '请稍后重试'}</span><button className="nc-widget-retry" onClick={() => void myMessages.refresh()}>重新连接</button></div>
       ) : items.length === 0 ? (
         <div className="wm-empty nc-widget-empty">
           <MessageKindIcon kind="message" size={23} />
@@ -946,10 +945,7 @@ function NotificationsWidget({ size }: { size: WidgetSize }) {
               key={item.targetId}
               item={item}
               variant="widget"
-              onOpen={(value) => {
-                if (!value.read) void myMessages.markRead(value.kind, value.targetId).catch(() => undefined)
-                open()
-              }}
+              onOpen={(value) => open(value.targetId)}
             />
           ))}
         </div>

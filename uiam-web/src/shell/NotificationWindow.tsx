@@ -1,6 +1,6 @@
 /**
- * 通知中心大窗：分类 / 未读筛选、搜索、分页加载、详情与键盘操作。
- * 列表数据优先复用全局最近记录，翻页和筛选才请求服务端。
+ * 通知中心大窗：单栏信息流、按需详情、分类/未读筛选、当前结果搜索与分页。
+ * 列表优先复用全局最近记录；只有翻页和切换筛选才请求服务端。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -9,58 +9,72 @@ import { myMessages, useMyMessages, type MyMessage, type MyMessageKind } from '.
 import { NotificationDetail } from './NotificationDetail'
 import { MessageKindIcon, NotificationRow } from './MessageFeed'
 
-type Filter = 'all' | MyMessageKind
+type Tab = 'all' | 'unread' | MyMessageKind
 
 const PAGE_SIZE = 20
 const OPEN_EVENT = 'uiam:open-notification-center'
 
-/** 任意 widget / 顶栏入口都能打开同一扇通知大窗。 */
-export function openNotificationWindow() {
-  window.dispatchEvent(new Event(OPEN_EVENT))
+/** 任意 widget / 顶栏入口都能打开同一扇通知大窗；携带 ID 时直接定位该条。 */
+export function openNotificationWindow(targetId?: string) {
+  window.dispatchEvent(new CustomEvent<string>(OPEN_EVENT, { detail: targetId }))
 }
 
 /** 挂在桌面外壳常驻一次，避免每个入口各维护一份开关。 */
 export function NotificationWindowHost() {
   const [open, setOpen] = useState(false)
+  const [targetId, setTargetId] = useState<string | undefined>()
   useEffect(() => {
-    const onOpen = () => setOpen(true)
+    const onOpen = (event: Event) => {
+      setTargetId((event as CustomEvent<string | undefined>).detail)
+      setOpen(true)
+    }
     window.addEventListener(OPEN_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_EVENT, onOpen)
   }, [])
-  return <NotificationWindow open={open} onClose={() => setOpen(false)} />
+  return <NotificationWindow open={open} initialTargetId={targetId} onClose={() => setOpen(false)} />
 }
 
-export function NotificationWindow({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NotificationWindow({ open, initialTargetId, onClose }: {
+  open: boolean
+  initialTargetId?: string
+  onClose: () => void
+}) {
   const state = useMyMessages()
-  const [filter, setFilter] = useState<Filter>('all')
-  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [tab, setTab] = useState<Tab>('all')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [cursorId, setCursorId] = useState<string | null>(null)
   const [remoteItems, setRemoteItems] = useState<MyMessage[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [endReached, setEndReached] = useState(false)
   const knownIds = useRef(new Set<string>())
+  const pendingReads = useRef(new Set<string>())
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
   const [actionBusy, setActionBusy] = useState(false)
-  const dialogRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLElement>(null)
+  const feedRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const requestSeq = useRef(0)
-  const unread = state.summary.unreadTotal
-  const filterUnread = filter === 'message'
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  const filterKind: MyMessageKind | undefined = tab === 'message' || tab === 'alarm' ? tab : undefined
+  const unreadOnly = tab === 'unread'
+  const filterUnread = filterKind === 'message'
     ? state.summary.unreadMessage
-    : filter === 'alarm'
+    : filterKind === 'alarm'
       ? state.summary.unreadAlarm
-      : unread
+      : state.summary.unreadTotal
 
   const baseItems = useMemo(() => {
     const merged = [...remoteItems, ...state.lists.message, ...state.lists.alarm]
     const map = new Map<string, MyMessage>()
     for (const item of merged) {
       const previous = map.get(item.targetId)
-      // 最近列表负责刷新正文等字段；已读是单向状态，任一副本为已读就不能被旧分页快照覆盖。
+      // 已读是单向状态，任一副本为已读就不能被旧分页快照覆盖。
       map.set(item.targetId, previous ? { ...item, read: previous.read || item.read } : item)
     }
     return [...map.values()].sort((a, b) => Number(b.receiveMs) - Number(a.receiveMs))
@@ -69,16 +83,15 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
   const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase()
     return baseItems.filter((item) => {
-      if (filter !== 'all' && item.kind !== filter) return false
+      if (filterKind && item.kind !== filterKind) return false
       if (unreadOnly && item.read) return false
-      if (q && !`${item.title} ${item.content} ${item.eventCode}`.toLowerCase().includes(q)) return false
+      if (q && !`${item.title} ${item.content} ${item.eventCode} ${item.eventSourceCode ?? ''}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [baseItems, filter, unreadOnly, query])
+  }, [baseItems, filterKind, unreadOnly, query])
 
-  const selected = visibleItems.find((item) => item.targetId === selectedId)
-    ?? baseItems.find((item) => item.targetId === selectedId)
-    ?? null
+  const selected = baseItems.find((item) => item.targetId === selectedId) ?? null
+  const cursorIndex = visibleItems.findIndex((item) => item.targetId === cursorId)
 
   const loadPage = useCallback(async (nextPage: number, append: boolean) => {
     const seq = ++requestSeq.current
@@ -105,7 +118,7 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
       })
     }
     try {
-      if (filter === 'all') {
+      if (!filterKind) {
         const [messagePage, alarmPage] = await Promise.all([
           myMessages.queryPage({ kind: 'message', unreadOnly, pageNum: nextPage, pageSize: PAGE_SIZE }),
           myMessages.queryPage({ kind: 'alarm', unreadOnly, pageNum: nextPage, pageSize: PAGE_SIZE }),
@@ -114,7 +127,7 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
         mergeItems([...messagePage.list, ...alarmPage.list])
         setTotal(messagePage.total + alarmPage.total)
       } else {
-        const result = await myMessages.queryPage({ kind: filter, unreadOnly, pageNum: nextPage, pageSize: PAGE_SIZE })
+        const result = await myMessages.queryPage({ kind: filterKind, unreadOnly, pageNum: nextPage, pageSize: PAGE_SIZE })
         if (seq !== requestSeq.current) return
         mergeItems(result.list)
         setTotal(result.total)
@@ -128,14 +141,17 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
         setLoadingMore(false)
       }
     }
-  }, [filter, unreadOnly])
+  }, [filterKind, unreadOnly])
 
   useEffect(() => {
     if (!open) return
     setSelectedId(null)
+    setCursorId(null)
     setQuery('')
-    setFilter('all')
-    setUnreadOnly(false)
+    setTab('all')
+    setRemoteItems([])
+    setTotal(0)
+    setError('')
   }, [open])
 
   useEffect(() => {
@@ -143,7 +159,7 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
     const restore = document.activeElement as HTMLElement | null
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    const raf = requestAnimationFrame(() => searchRef.current?.focus())
+    const raf = requestAnimationFrame(() => dialogRef.current?.focus())
     return () => {
       cancelAnimationFrame(raf)
       document.body.style.overflow = previousOverflow
@@ -156,44 +172,34 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
   }, [open, loadPage])
 
   useEffect(() => {
-    if (!open) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (selected) setSelectedId(null)
-        else onClose()
-        return
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        searchRef.current?.focus()
-        return
-      }
-      if (event.key !== 'Tab' || !dialogRef.current) return
-      const nodes = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      )).filter((node) => node.offsetParent !== null)
-      if (!nodes.length) return
-      const first = nodes[0]
-      const last = nodes[nodes.length - 1]
-      if (event.shiftKey && (document.activeElement === first || !dialogRef.current.contains(document.activeElement))) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose, selected])
+    if (!selectedId) return
+    const raf = requestAnimationFrame(() => {
+      dialogRef.current?.querySelector<HTMLElement>('.nc-window-detail .nc-back-button')?.focus()
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [selectedId])
 
-  if (!open) return null
+  const scrollCursorIntoView = useCallback((index: number) => {
+    requestAnimationFrame(() => {
+      const row = feedRef.current?.querySelectorAll<HTMLElement>('.nc-row')[index]
+      row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }, [])
 
-  const openItem = async (item: MyMessage) => {
+  const moveCursor = useCallback((direction: number) => {
+    if (!visibleItems.length) return
+    const next = Math.max(0, Math.min(visibleItems.length - 1, cursorIndex + direction))
+    const item = visibleItems[next]
+    setCursorId(item.targetId)
+    scrollCursorIntoView(next)
+  }, [cursorIndex, visibleItems, scrollCursorIntoView])
+
+  const openItem = useCallback(async (item: MyMessage) => {
     setSelectedId(item.targetId)
-    if (item.read) return
-    // 先就地更新分页快照，否则切到较早记录时详情仍显示未读，且刷新会把它留在未读筛选里。
+    setCursorId(item.targetId)
+    if (item.read || pendingReads.current.has(item.targetId)) return
+    pendingReads.current.add(item.targetId)
+    // 先更新分页快照；全局 store 随后也会同步，轮询快照不能覆盖这个乐观状态。
     setRemoteItems((old) => old.map((value) => (
       value.targetId === item.targetId ? { ...value, read: true } : value
     )))
@@ -204,19 +210,126 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
         value.targetId === item.targetId ? { ...value, read: false } : value
       )))
       setError(reason instanceof Error ? reason.message : '标记已读失败')
+    } finally {
+      pendingReads.current.delete(item.targetId)
     }
-  }
+  }, [])
+
+  const nextUnread = useCallback(() => {
+    const next = baseItems.find((item) => !item.read && item.targetId !== selectedId)
+    if (!next) return
+    setSelectedId(next.targetId)
+    setCursorId(next.targetId)
+    const index = visibleItems.findIndex((item) => item.targetId === next.targetId)
+    if (index >= 0) scrollCursorIntoView(index)
+    void openItem(next)
+  }, [baseItems, selectedId, visibleItems, openItem, scrollCursorIntoView])
+
+  const initialOpened = useRef(false)
+  useEffect(() => {
+    if (!open) {
+      initialOpened.current = false
+      return
+    }
+    if (initialOpened.current || !initialTargetId || loading) return
+    const target = baseItems.find((item) => item.targetId === initialTargetId)
+    if (!target) return
+    initialOpened.current = true
+    setSelectedId(target.targetId)
+    setCursorId(target.targetId)
+    const index = visibleItems.findIndex((item) => item.targetId === target.targetId)
+    if (index >= 0) {
+      requestAnimationFrame(() => {
+        feedRef.current?.querySelectorAll<HTMLElement>('.nc-row')[index]?.scrollIntoView({ block: 'center' })
+      })
+    }
+    if (!target.read) void openItem(target)
+  }, [open, initialTargetId, loading, baseItems, visibleItems, openItem])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+      const onTab = Boolean(target?.closest?.('[role="tab"]'))
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchRef.current?.focus()
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (typing && searchRef.current?.value) {
+          setQuery('')
+          return
+        }
+        if (selectedId) {
+          setSelectedId(null)
+          dialogRef.current?.focus()
+        } else {
+          closeRef.current()
+        }
+        return
+      }
+      if (event.key === 'Tab') {
+        if (!dialogRef.current) return
+        const scope: ParentNode = dialogRef.current.querySelector('.nc-window-detail') ?? dialogRef.current
+        const nodes = Array.from(scope.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+        )).filter((node) => node.offsetParent !== null)
+        if (!nodes.length) return
+        const first = nodes[0]
+        const last = nodes[nodes.length - 1]
+        if (event.shiftKey && (document.activeElement === first || !dialogRef.current.contains(document.activeElement))) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+        return
+      }
+      if (typing || onTab || event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        moveCursor(1)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        moveCursor(-1)
+        return
+      }
+      const cursor = visibleItems.find((item) => item.targetId === cursorId)
+      if (event.key === 'Enter' && cursor && (target === dialogRef.current || target?.classList.contains('nc-row'))) {
+        event.preventDefault()
+        void openItem(cursor)
+        return
+      }
+      if (event.key.toLowerCase() === 'u' && cursor && !cursor.read) {
+        event.preventDefault()
+        void openItem(cursor)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, selectedId, cursorId, visibleItems, moveCursor, openItem])
+
+  if (!open) return null
 
   const markAll = async () => {
     if (!filterUnread || actionBusy) return
     setActionBusy(true)
     setError('')
+    setSelectedId(null)
+    setCursorId(null)
     const previousRemote = remoteItems
     setRemoteItems((old) => old.map((item) => (
-      filter === 'all' || item.kind === filter ? { ...item, read: true } : item
+      !filterKind || item.kind === filterKind ? { ...item, read: true } : item
     )))
     try {
-      await myMessages.markAllRead(filter === 'all' ? undefined : filter)
+      await myMessages.markAllRead(filterKind)
       await myMessages.refresh()
     } catch (reason) {
       setRemoteItems(previousRemote)
@@ -226,7 +339,34 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
     }
   }
 
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    const index = tabs.indexOf(document.activeElement as HTMLButtonElement)
+    const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
+    next.focus()
+    next.click()
+  }
+
+  const selectTab = (next: Tab) => {
+    if (next === tab) return
+    setTab(next)
+    setSelectedId(null)
+    setCursorId(null)
+    setRemoteItems([])
+    setTotal(0)
+  }
+
   const hasMore = !endReached && remoteItems.length < total && !query.trim()
+  const tabs: Array<{ id: Tab; label: string; count?: number; alarm?: boolean }> = [
+    { id: 'all', label: '全部' },
+    { id: 'unread', label: '未读', count: state.summary.unreadTotal },
+    { id: 'message', label: '消息', count: state.summary.unreadMessage },
+    { id: 'alarm', label: '报警', count: state.summary.unreadAlarm, alarm: true },
+  ]
+  const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+  let lastDay = ''
 
   return createPortal(
     <div className="nc-window-layer">
@@ -241,15 +381,12 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
       >
         <header className="nc-window-head">
           <div className="nc-window-title">
-            <span className="nc-window-mark"><MessageKindIcon kind="message" size={19} /></span>
-            <div>
-              <h2>通知中心</h2>
-              <p>{unread ? `${unread} 条未读，消息与报警统一收录` : '全部已读，消息与报警统一收录'}</p>
-            </div>
+            <h2>通知中心</h2>
+            <span>{state.summary.unreadTotal ? `${state.summary.unreadTotal} 条未读` : '全部已读'}</span>
           </div>
           <div className="nc-window-actions">
-            <button className="nc-btn nc-btn-quiet" onClick={() => void markAll()} disabled={!filterUnread || actionBusy}>
-              {actionBusy ? '处理中…' : '全部已读'}
+            <button className="nc-icon-btn" onClick={() => void myMessages.refresh()} aria-label="刷新通知" title="刷新">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.7" /><path d="M20 4v7h-7" /></svg>
             </button>
             <button className="nc-icon-btn" onClick={onClose} aria-label="关闭通知中心" title="关闭（Esc）">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -258,21 +395,17 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
         </header>
 
         <div className="nc-window-toolbar">
-          <div className="nc-segment" role="tablist" aria-label="通知分类">
-            {([
-              ['all', '全部', unread],
-              ['message', '消息', state.summary.unreadMessage],
-              ['alarm', '报警', state.summary.unreadAlarm],
-            ] as Array<[Filter, string, number]>).map(([id, label, count]) => (
+          <div className="nc-tabs nc-window-tabs" role="tablist" aria-label="通知筛选" onKeyDown={onTabKeyDown}>
+            {tabs.map((item) => (
               <button
-                key={id}
+                key={item.id}
                 role="tab"
-                aria-selected={filter === id}
-                className={cx(filter === id && 'on', id === 'alarm' && count > 0 && 'has-count')}
-                onClick={() => setFilter(id)}
+                aria-selected={tab === item.id}
+                className={cx(tab === item.id && 'on', item.alarm && Boolean(item.count) && 'alarm')}
+                onClick={() => selectTab(item.id)}
               >
-                {label}
-                {count > 0 && <em>{count > 99 ? '99+' : count}</em>}
+                {item.label}
+                {Boolean(item.count) && <em>{item.count! > 99 ? '99+' : item.count}</em>}
               </button>
             ))}
           </div>
@@ -283,71 +416,101 @@ export function NotificationWindow({ open, onClose }: { open: boolean; onClose: 
             <input
               ref={searchRef}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setSelectedId(null)
+                setCursorId(null)
+              }}
               placeholder="搜索当前已加载通知"
-              aria-label="搜索通知"
+              aria-label="搜索当前已加载通知"
             />
-            <kbd>⌘K</kbd>
+            <kbd>{searchShortcut}</kbd>
           </label>
           <button
-            className={cx('nc-filter-unread', unreadOnly && 'on')}
-            onClick={() => setUnreadOnly((value) => !value)}
-            aria-pressed={unreadOnly}
+            className="nc-text-action nc-window-mark-all"
+            onClick={() => void markAll()}
+            disabled={!filterUnread || actionBusy}
           >
-            <span /> 只看未读
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m2 12 4 4L16 6" /><path d="m10 15 3 3L22 7" /></svg>
+            {actionBusy ? '处理中…' : '全部已读'}
           </button>
         </div>
 
-        {error && <div className="nc-error" role="alert">{error}</div>}
+        {error && <div className="nc-error nc-window-error" role="alert">{error}</div>}
 
         <div className="nc-window-body">
-          <div className="nc-window-list" role="tabpanel">
+          <div ref={feedRef} className="nc-feed nc-window-list" role="tabpanel" aria-label="通知列表">
             {loading && visibleItems.length === 0 ? (
-              <div className="nc-loading"><span /><span /><span /></div>
+              <div className="nc-loading" aria-label="正在加载通知"><span /><span /><span /><span /></div>
             ) : visibleItems.length === 0 ? (
               <div className="nc-empty">
-                <span><MessageKindIcon kind={filter === 'message' ? 'message' : 'alarm'} size={27} /></span>
+                <span><MessageKindIcon kind={filterKind === 'alarm' ? 'alarm' : 'message'} size={25} /></span>
                 <b>{query ? '没有匹配的通知' : unreadOnly ? '没有未读通知' : '这里还是空的'}</b>
-                <p>{query ? '换个关键词，或清除搜索条件。' : '投递给我的消息与报警会统一出现在这里。'}</p>
+                <p>{query ? '换个关键词，或清空搜索后再试。' : unreadOnly ? '所有通知都已处理，新的消息与报警会出现在这里。' : '投递给我的消息与报警会统一出现在这里。'}</p>
+                {error && <button className="nc-btn nc-btn-primary" onClick={() => void loadPage(1, false)}>重新加载</button>}
               </div>
             ) : (
-              visibleItems.map((item) => (
-                <NotificationRow
-                  key={item.targetId}
-                  item={item}
-                  variant="window"
-                  selected={selectedId === item.targetId}
-                  onOpen={(value) => void openItem(value)}
-                />
-              ))
-            )}
-            {hasMore && !query.trim() && (
-              <button className="nc-load-more" onClick={() => void loadPage(page + 1, true)} disabled={loadingMore}>
-                {loadingMore ? '正在加载…' : '加载更早的通知'}
-              </button>
-            )}
-            {!hasMore && visibleItems.length > 0 && !query && (
-              <div className="nc-list-end">已经到最早的通知了</div>
+              <>
+                {visibleItems.map((item) => {
+                  const day = dayLabel(Number(item.receiveMs))
+                  const showDay = day !== lastDay
+                  lastDay = day
+                  return (
+                    <div key={item.targetId}>
+                      {showDay && <div className="nc-group-label">{day}</div>}
+                      <NotificationRow
+                        item={item}
+                        variant="window"
+                        selected={selectedId === item.targetId}
+                        keyboardSelected={cursorId === item.targetId}
+                        onOpen={(value) => void openItem(value)}
+                        onRead={(value) => void openItem(value)}
+                      />
+                    </div>
+                  )
+                })}
+                {hasMore && !query.trim() && (
+                  <button className="nc-load-more" onClick={() => void loadPage(page + 1, true)} disabled={loadingMore}>
+                    {loadingMore ? '正在加载…' : '加载更早的通知'}
+                  </button>
+                )}
+                {!hasMore && !query.trim() && <div className="nc-list-end">已经到最早的通知了</div>}
+                {query.trim() && <div className="nc-list-end">搜索范围为当前已加载通知</div>}
+              </>
             )}
           </div>
-          <aside className={cx('nc-detail-pane', !selected && 'empty')}>
-            {selected ? (
-              <NotificationDetail item={selected} onClose={() => setSelectedId(null)} />
-            ) : (
-              <div className="nc-detail-placeholder">
-                <span><MessageKindIcon kind="message" size={25} /></span>
-                <b>选择一条通知查看详情</b>
-                <p>正文、事件编码、业务标识与接收时间会显示在这里。</p>
-              </div>
-            )}
-          </aside>
+          {selected && (
+            <aside className="nc-window-detail" aria-label="通知详情">
+              <NotificationDetail
+                item={selected}
+                onClose={() => { setSelectedId(null); dialogRef.current?.focus() }}
+                onNextUnread={baseItems.some((item) => !item.read && item.targetId !== selectedId) ? nextUnread : undefined}
+              />
+            </aside>
+          )}
         </div>
         <footer className="nc-window-status">
-          <span>{state.lastSyncMs ? `最近同步 ${new Date(state.lastSyncMs).toLocaleTimeString()}` : '正在同步'}</span>
-          <span>共 {total || visibleItems.length} 条 · 数据仅包含投递给我的记录</span>
+          <span>{state.lastSyncMs ? `最近同步 ${new Date(state.lastSyncMs).toLocaleTimeString('zh-CN', { hour12: false })}` : '正在同步'} · 共 {total || visibleItems.length} 条</span>
+          <span className="nc-keyboard-hints">
+            <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
+            <span><kbd>Enter</kbd>查看</span>
+            <span><kbd>U</kbd>标已读</span>
+            <span><kbd>Esc</kbd>返回</span>
+          </span>
         </footer>
       </section>
     </div>,
     document.body,
   )
+}
+
+function dayLabel(receiveMs: number) {
+  if (!receiveMs) return '更早'
+  const date = new Date(receiveMs)
+  const now = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(now.getDate() - 1)
+  if (date.toDateString() === now.toDateString()) return '今天'
+  if (date.toDateString() === yesterday.toDateString()) return '昨天'
+  return '更早'
 }
