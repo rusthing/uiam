@@ -6608,20 +6608,20 @@ html[data-fx='lite'] .mb-notify-pop, html[data-fx='lite'] .wm-skeleton { animati
 .nc-widget-title em, .nc-widget .wm-widget-title em { color: var(--wg-accent); background: color-mix(in srgb, var(--wg-accent) 14%, transparent); }
 .nc-widget-open {
   display: inline-flex; align-items: center; gap: 3px; padding: 4px 5px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--wg-t2);
-  font: inherit; font-size: 9.5px; cursor: pointer; opacity: 0.76;
+  border: 0; border-radius: 6px; background: transparent; color: var(--wg-t1);
+  font: inherit; font-size: 9.5px; cursor: pointer; opacity: 0.72;
 }
 .nc-widget-open:hover { opacity: 1; background: color-mix(in srgb, var(--wg-line) 70%, transparent); }
 .nc-widget-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .nc-widget .nc-row { grid-template-columns: 25px minmax(0, 1fr) 5px; gap: 8px; padding: 8px; color: var(--wg-t1); }
 .nc-widget .nc-row-icon { width: 25px; height: 25px; border-radius: 7px; }
 .nc-widget .nc-row-icon svg { width: 13px; height: 13px; }
-.nc-widget .nc-row-title-line b { font-size: 11px; color: var(--wg-t2); }
-.nc-widget .nc-row.unread .nc-row-title-line b { color: var(--wg-t1); }
-.nc-widget .nc-row-title-line time { font-size: 8.5px; color: var(--wg-t2); opacity: 0.62; }
-.nc-widget .nc-row-preview { font-size: 9.5px; color: var(--wg-t2); opacity: 0.72; }
-.nc-widget .nc-row-source { max-width: 70px; color: var(--wg-t2); }
-.nc-widget .nc-row.unread .nc-row-excerpt { color: var(--wg-t2); }
+.nc-widget .nc-row-title-line b { font-size: 11.5px; color: var(--wg-t1); opacity: 0.76; }
+.nc-widget .nc-row.unread .nc-row-title-line b { color: var(--wg-t1); opacity: 1; }
+.nc-widget .nc-row-title-line time { font-size: 9px; color: var(--wg-t1); opacity: 0.56; }
+.nc-widget .nc-row-preview { font-size: 10px; color: var(--wg-t1); opacity: 0.62; }
+.nc-widget .nc-row-source { max-width: 70px; color: var(--wg-t1); }
+.nc-widget .nc-row.unread .nc-row-preview { opacity: 0.76; }
 .nc-widget .nc-row-dot { width: 5px; height: 5px; margin-top: 6px; }
 .nc-widget .nc-row.unread { background: color-mix(in srgb, var(--wg-accent) 6%, transparent); }
 .nc-widget .nc-row.kind-alarm.unread { background: color-mix(in srgb, var(--danger) 6%, transparent); }
@@ -6629,7 +6629,7 @@ html[data-fx='lite'] .mb-notify-pop, html[data-fx='lite'] .wm-skeleton { animati
 .nc-widget.size-medium .nc-row-shell:nth-child(n+3), .nc-widget.size-large .nc-row-shell:nth-child(n+5), .nc-widget.size-xl .nc-row-shell:nth-child(n+7) { display: none; }
 .nc-widget.size-medium .nc-row-preview { display: none; }
 .nc-widget.size-medium .nc-row { min-height: 43px; }
-.nc-widget-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 6px 1px; border-top: 1px solid var(--wg-line); font-size: 8.5px; color: var(--wg-t2); opacity: 0.72; }
+.nc-widget-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 6px 1px; border-top: 1px solid var(--wg-line); font-size: 9px; color: var(--wg-t1); opacity: 0.62; }
 .nc-widget-foot button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .nc-widget-foot button:hover:not(:disabled) { color: var(--wg-t1); }
 .nc-widget-foot button:disabled { opacity: 0.4; cursor: default; }
@@ -6641,7 +6641,7 @@ html[data-fx='lite'] .mb-notify-pop, html[data-fx='lite'] .wm-skeleton { animati
   padding: 0; border: 0; background: transparent; color: var(--wg-t1);
   font: inherit; text-align: left; cursor: pointer;
 }
-.nc-widget-small-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--wg-t2); }
+.nc-widget-small-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--wg-t1); opacity: 0.82; }
 .nc-widget-small-head svg { color: var(--wg-accent); }
 .nc-widget-small .wm-small-count, .nc-widget-small .wm-small-latest, .nc-widget-small .wm-small-skeleton { display: block; }
 .nc-widget-small .wm-small-count { margin-top: 19px; font-size: 38px; font-weight: 550; letter-spacing: -0.05em; }
