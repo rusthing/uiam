@@ -95,13 +95,33 @@ export interface MyAppAccessStatus {
   personalUsername?: string | null
   personalLastTestStatus?: string | null
   personalLastTestMessage?: string | null
+  /** 本人凭证行 ID/版本；未创建时为 "0"。滚动发布期间旧 adm 可能不返回。 */
+  personalCredentialId?: string
+  personalCredentialVersion?: string
 }
 
 /**
  * 当前登录用户的应用凭证自助接口。
  * 与目录一样走 adm 服务前缀；用户身份由 adm 会话/网关注入，不接受他人 userId。
  */
+export interface MyLegacyCredential {
+  appId: string
+  appCode: string
+  appName: string
+  personalCredentialId: string
+  personalCredentialVersion: string
+  enabled: boolean
+}
+
 export const myAppAccessApi = {
+  legacy: async (): Promise<MyLegacyCredential[]> => {
+    const res = await fetch(`${ADM_API_BASE}/adm/my/app-access?legacy=true`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: authHeaders(),
+    })
+    return admResult<MyLegacyCredential[]>(res)
+  },
   status: async (appCode: string): Promise<MyAppAccessStatus> => {
     const res = await fetch(
       `${ADM_API_BASE}/adm/my/app-access?appCode=${encodeURIComponent(appCode)}`,
@@ -109,7 +129,15 @@ export const myAppAccessApi = {
     )
     return admResult<MyAppAccessStatus>(res)
   },
-  save: async (appId: string, body: { username: string | null; secret?: string }): Promise<void> => {
+  save: async (
+    appId: string,
+    body: {
+      username: string | null
+      secret?: string
+      expectedCredentialId: string
+      expectedCredentialVersion: string
+    },
+  ): Promise<void> => {
     const res = await fetch(
       `${ADM_API_BASE}/adm/my/app-access/${encodeURIComponent(appId)}`,
       {
@@ -121,9 +149,18 @@ export const myAppAccessApi = {
     )
     await admResult<unknown>(res)
   },
-  remove: async (appId: string): Promise<void> => {
+  remove: async (
+    appId: string,
+    expected?: { credentialId: string; credentialVersion: string },
+  ): Promise<void> => {
+    const query = expected
+      ? `?${new URLSearchParams({
+          expectedCredentialId: expected.credentialId,
+          expectedCredentialVersion: expected.credentialVersion,
+        }).toString()}`
+      : ''
     const res = await fetch(
-      `${ADM_API_BASE}/adm/my/app-access/${encodeURIComponent(appId)}`,
+      `${ADM_API_BASE}/adm/my/app-access/${encodeURIComponent(appId)}${query}`,
       { method: 'DELETE', credentials: 'include', headers: authHeaders() },
     )
     await admResult<unknown>(res)

@@ -39,6 +39,7 @@ export function AppAuthRecovery({
   const [username, setUsername] = useState('')
   const [secret, setSecret] = useState('')
   const [configured, setConfigured] = useState(app.personalConfigured === true)
+  const [credentialBaseline, setCredentialBaseline] = useState({ id: '0', version: '0' })
   const [loading, setLoading] = useState(canPersonal)
   const [saving, setSaving] = useState(false)
   const [switchingShared, setSwitchingShared] = useState(false)
@@ -57,6 +58,10 @@ export function AppAuthRecovery({
         if (cancelled) return
         setConfigured(status.personalConfigured)
         setUsername(status.personalUsername ?? '')
+        setCredentialBaseline({
+          id: status.personalCredentialId ?? '0',
+          version: status.personalCredentialVersion ?? '0',
+        })
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
@@ -99,6 +104,8 @@ export function AppAuthRecovery({
       await myAppAccessApi.save(app.appDbId, {
         username: username.trim() || null,
         secret: secret || undefined,
+        expectedCredentialId: credentialBaseline.id,
+        expectedCredentialVersion: credentialBaseline.version,
       })
       setSecret('')
       // 主动淘汰网关内可能仍有效的旧解析/上游会话，再重载一次。
@@ -112,6 +119,19 @@ export function AppAuthRecovery({
       }
       onRetry()
     } catch (cause) {
+      if (cause instanceof Error && cause.message.includes('凭证已被其他操作修改')) {
+        try {
+          const status = await myAppAccessApi.status(app.id)
+          setConfigured(status.personalConfigured)
+          // 冲突刷新只更新基线，保留用户已输入的用户名/密码草稿。
+          setCredentialBaseline({
+            id: status.personalCredentialId ?? '0',
+            version: status.personalCredentialVersion ?? '0',
+          })
+        } catch {
+          // 保留原始冲突提示；用户可关闭面板后重新打开以刷新状态。
+        }
+      }
       setError(cause instanceof Error ? cause.message : '保存失败')
     } finally {
       setSaving(false)
