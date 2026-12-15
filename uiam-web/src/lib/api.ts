@@ -58,6 +58,7 @@ import type {
 } from './types'
 import { readSession, authHeaders } from './auth-core'
 import { verifyAndLock } from './session-lock'
+import { personalCredentialWritePath } from './appAccessWriteContract'
 
 const OPERATOR_KEY = 'uiam-operator-id'
 
@@ -139,7 +140,7 @@ export const myAppAccessApi = {
     },
   ): Promise<void> => {
     const res = await fetch(
-      `${ADM_API_BASE}/adm/my/app-access/${encodeURIComponent(appId)}`,
+      `${ADM_API_BASE}${personalCredentialWritePath(appId)}`,
       {
         method: 'PUT',
         credentials: 'include',
@@ -160,7 +161,7 @@ export const myAppAccessApi = {
         }).toString()}`
       : ''
     const res = await fetch(
-      `${ADM_API_BASE}/adm/my/app-access/${encodeURIComponent(appId)}${query}`,
+      `${ADM_API_BASE}${personalCredentialWritePath(appId)}${query}`,
       { method: 'DELETE', credentials: 'include', headers: authHeaders() },
     )
     await admResult<unknown>(res)

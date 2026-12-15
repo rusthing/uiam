@@ -16,6 +16,10 @@ import {
   createLatestRequestGuard,
   credentialStatusMatchesSelection,
 } from './credentialSelection'
+import {
+  personalBaselineFromStatus,
+  type CredentialBaseline,
+} from '../lib/appAccessWriteContract'
 
 export function PersonalCredentialsSection() {
   const directory = useDirectory()
@@ -23,7 +27,7 @@ export function PersonalCredentialsSection() {
   const apps = directory.rows.filter((row) => row.personalEnabled || row.personalConfigured)
   const [appCode, setAppCode] = useState('')
   const [status, setStatus] = useState<MyAppAccessStatus | null>(null)
-  const [baseline, setBaseline] = useState({ id: '0', version: '0' })
+  const [baseline, setBaseline] = useState<CredentialBaseline | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [username, setUsername] = useState('')
@@ -58,7 +62,7 @@ export function PersonalCredentialsSection() {
       if (appCode) {
         requestGuardRef.current.begin()
         setStatus(null)
-        setBaseline({ id: '0', version: '0' })
+        setBaseline(null)
       }
       setAppCode('')
       return
@@ -82,10 +86,7 @@ export function PersonalCredentialsSection() {
       const next = await myAppAccessApi.status(code)
       if (!requestGuardRef.current.isLatest(requestId) || !selectionMatches(next)) return
       setStatus(next)
-      setBaseline({
-        id: next.personalCredentialId ?? '0',
-        version: next.personalCredentialVersion ?? '0',
-      })
+      setBaseline(personalBaselineFromStatus(next))
       setUsername(next.personalUsername ?? '')
       setSecret('')
       setConfirmRemove(false)
@@ -213,6 +214,10 @@ export function PersonalCredentialsSection() {
       toast.error('应用已切换或授权已变化，请重新读取当前应用后再保存')
       return
     }
+    if (!baseline) {
+      toast.error('当前 adm 版本未返回写入基线，请刷新页面并确认所有后端副本已升级；本次未写入。')
+      return
+    }
     if (!status.personalConfigured && !secret) {
       toast.error('首次保存请输入密码或 token')
       return
@@ -235,10 +240,7 @@ export function PersonalCredentialsSection() {
           const next = await myAppAccessApi.status(operationAppCode)
           if (selectionMatches(next)) {
             setStatus(next)
-            setBaseline({
-              id: next.personalCredentialId ?? '0',
-              version: next.personalCredentialVersion ?? '0',
-            })
+            setBaseline(personalBaselineFromStatus(next))
           }
         } catch {
           // 保留草稿与原始冲突提示；下次打开面板可重新读取。
@@ -253,6 +255,10 @@ export function PersonalCredentialsSection() {
   const remove = async () => {
     if (!selectionMatches(status)) {
       toast.error('应用已切换或授权已变化，请重新读取当前应用后再删除')
+      return
+    }
+    if (!baseline) {
+      toast.error('当前 adm 版本未返回写入基线，请刷新页面并确认所有后端副本已升级；本次未删除。')
       return
     }
     const operationAppCode = status.appCode
@@ -272,10 +278,7 @@ export function PersonalCredentialsSection() {
             const next = await myAppAccessApi.status(operationAppCode)
             if (selectionMatches(next)) {
               setStatus(next)
-              setBaseline({
-                id: next.personalCredentialId ?? '0',
-                version: next.personalCredentialVersion ?? '0',
-              })
+              setBaseline(personalBaselineFromStatus(next))
             }
           }
           await loadLegacy()

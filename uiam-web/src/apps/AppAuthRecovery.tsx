@@ -10,6 +10,10 @@ import { verifyAndLock } from '../lib/session-lock'
 import { authHeaders } from '../lib/auth-core'
 import { openInNewPage } from './standalone'
 import type { AppMeta } from './meta'
+import {
+  personalBaselineFromStatus,
+  type CredentialBaseline,
+} from '../lib/appAccessWriteContract'
 
 const REASON_TEXT: Record<string, string> = {
   credential_unavailable: '没有可用凭证，或凭证服务暂时不可用。',
@@ -39,7 +43,7 @@ export function AppAuthRecovery({
   const [username, setUsername] = useState('')
   const [secret, setSecret] = useState('')
   const [configured, setConfigured] = useState(app.personalConfigured === true)
-  const [credentialBaseline, setCredentialBaseline] = useState({ id: '0', version: '0' })
+  const [credentialBaseline, setCredentialBaseline] = useState<CredentialBaseline | null>(null)
   const [loading, setLoading] = useState(canPersonal)
   const [saving, setSaving] = useState(false)
   const [switchingShared, setSwitchingShared] = useState(false)
@@ -58,10 +62,7 @@ export function AppAuthRecovery({
         if (cancelled) return
         setConfigured(status.personalConfigured)
         setUsername(status.personalUsername ?? '')
-        setCredentialBaseline({
-          id: status.personalCredentialId ?? '0',
-          version: status.personalCredentialVersion ?? '0',
-        })
+        setCredentialBaseline(personalBaselineFromStatus(status))
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
@@ -94,6 +95,10 @@ export function AppAuthRecovery({
 
   const save = async () => {
     if (!app.appDbId) return
+    if (!credentialBaseline) {
+      setError('当前 adm 版本未返回写入基线，请刷新页面并确认所有后端副本已升级；本次未写入。')
+      return
+    }
     if (!configured && !secret) {
       setError('请输入密码或 token')
       return
@@ -124,10 +129,7 @@ export function AppAuthRecovery({
           const status = await myAppAccessApi.status(app.id)
           setConfigured(status.personalConfigured)
           // 冲突刷新只更新基线，保留用户已输入的用户名/密码草稿。
-          setCredentialBaseline({
-            id: status.personalCredentialId ?? '0',
-            version: status.personalCredentialVersion ?? '0',
-          })
+          setCredentialBaseline(personalBaselineFromStatus(status))
         } catch {
           // 保留原始冲突提示；用户可关闭面板后重新打开以刷新状态。
         }
@@ -204,11 +206,17 @@ export function AppAuthRecovery({
           </div>
         ) : null}
 
+        {canPersonal && !loading && !credentialBaseline ? (
+          <p className="hint" role="alert" style={{ marginBottom: 0 }}>
+            当前 adm 版本未返回写入基线，已阻止保存；请刷新页面并确认所有后端副本已升级。
+          </p>
+        ) : null}
+
         <div className="app-auth-recovery-actions">
           {canPersonal ? (
             <button
               className="btn btn-primary btn-sm"
-              disabled={busy || loading}
+              disabled={busy || loading || !credentialBaseline}
               onClick={() => void save()}
             >
               {saving ? '保存中…' : configured ? '保存并重试' : '保存凭证并重试'}
