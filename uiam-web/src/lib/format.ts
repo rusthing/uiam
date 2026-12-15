@@ -27,6 +27,18 @@ export function relativeTime(ms?: string | number | null): string {
   return formatTime(n)
 }
 
+/**
+ * 从未经解析的 JSON 文本里读取大整数 ID。
+ *
+ * 雪花 ID 超过 Number.MAX_SAFE_INTEGER，JSON.parse 会丢失末位精度；SSE 去重等
+ * 场景必须在解析前保留原始数字。服务端输出字符串或裸数字时都支持。
+ */
+export function rawJsonIntegerField(raw: string, field: string): string | null {
+  const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const match = new RegExp(`"${escaped}"\\s*:\\s*(?:"(\\d+)"|(\\d+)(?:\\s*[,}]))`).exec(raw)
+  return match?.[1] ?? match?.[2] ?? null
+}
+
 /** 摘要只显示前 8 位：全串在详情里看，列表里没必要占一行 */
 export function shortChecksum(checksum?: string | null): string {
   if (!checksum) return '—'

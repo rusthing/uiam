@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { authHeaders, handleUnauthorized, readSession } from './auth-core'
+import { rawJsonIntegerField } from './format'
 
 export const MSG_API_BASE = (
   import.meta.env.VITE_MSG_API_BASE ?? (import.meta.env.PROD ? '/msg-rs-svr' : '')
@@ -105,7 +106,15 @@ let reconnectTimer: number | undefined
 let reconnectAttempt = 0
 let activeUserId = ''
 let sessionGeneration = 0
-let toastHandler: ((title: string, content: string, kind: MyMessageKind) => void) | null = null
+export interface DesktopNotificationPayload {
+  title: string
+  content: string
+  kind: MyMessageKind
+  /** 精确字符串 ID；非持久化即时消息没有该字段。 */
+  deliveryId?: string
+}
+
+let toastHandler: ((notification: DesktopNotificationPayload) => void) | null = null
 let seenLive = new Set<string>()
 let hasSynced = false
 
@@ -131,7 +140,7 @@ export function useMyMessages() {
 }
 
 export function setMessageToastHandler(
-  handler: ((title: string, content: string, kind: MyMessageKind) => void) | null,
+  handler: ((notification: DesktopNotificationPayload) => void) | null,
 ) {
   toastHandler = handler
 }
@@ -268,7 +277,14 @@ function detectLiveToast(summary: MyMessageSummary, lists: Record<MyMessageKind,
     const deliveryKey = `delivery:${item.deliveryId}`
     if (seenLive.has(item.targetId) || seenLive.has(deliveryKey)) continue
     rememberSeen(item)
-    if (!item.read) toastHandler?.(item.title, item.content, item.kind)
+    if (!item.read) {
+      toastHandler?.({
+        title: item.title,
+        content: item.content,
+        kind: item.kind,
+        deliveryId: item.deliveryId,
+      })
+    }
   }
   if (seenLive.size > 500) seenLive = new Set([...seenLive].slice(-200))
 }
@@ -442,9 +458,16 @@ function connectStream(generation: number) {
   source.addEventListener('desktop-notification', (event) => {
     if (!isCurrent(generation) || stream !== source) return
     try {
-      const data = JSON.parse(String((event as MessageEvent).data)) as {
+      const raw = String((event as MessageEvent).data)
+      // 必须在 JSON.parse 之前取原始数字：雪花 ID 超出安全整数范围，解析后
+      // 末位会变化，无法再和收件箱返回的字符串 deliveryId 去重。
+      // Last-Event-ID 由服务端定义为同一个投递 ID，优先使用这个纯文本帧头。
+      const eventId = String((event as MessageEvent).lastEventId || '').trim()
+      const deliveryId = (/^\d+$/.test(eventId) ? eventId : null)
+        ?? rawJsonIntegerField(raw, 'deliveryId')
+        ?? undefined
+      const data = JSON.parse(raw) as {
         type?: string
-        deliveryId?: string | number
         kind?: MyMessageKind
         title?: string
         content?: string
@@ -452,10 +475,10 @@ function connectStream(generation: number) {
       const kind = data.kind === 'alarm' ? 'alarm' : 'message'
       // 只有持久化消息能用 deliveryId 与轮询结果去重。非持久化消息没有 ID，
       // 也不会出现在历史列表里，必须逐条提醒，不能把所有 null 合并成一条。
-      const deliveryKey = data.deliveryId ? `delivery:${data.deliveryId}` : ''
+      const deliveryKey = deliveryId ? `delivery:${deliveryId}` : ''
       if (deliveryKey && seenLive.has(deliveryKey)) return
       if (deliveryKey) seenLive.add(deliveryKey)
-      toastHandler?.(data.title || '新消息', data.content || '', kind)
+      toastHandler?.({ title: data.title || '新消息', content: data.content || '', kind, deliveryId })
       // 持久化消息稍后即可查询；非持久化消息刷新不到也不影响刚才的即时提醒。
       window.setTimeout(() => {
         if (isCurrent(generation)) void refresh()

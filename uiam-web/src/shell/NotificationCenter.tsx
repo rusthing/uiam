@@ -56,11 +56,22 @@ export function NotificationCenter() {
       : unread
 
   useEffect(() => {
-    setMessageToastHandler((title, content, kind) => {
+    setMessageToastHandler(({ title, content, kind, deliveryId }) => {
       if (open) return
       const text = content.trim()
-      const summary = text.length > 90 ? `${text.slice(0, 90)}…` : text
-      toast.info(`${kind === 'alarm' ? '【报警】' : '【消息】'}${title}${summary ? `\n${summary}` : ''}`)
+      const summary = text.length > 110 ? `${text.slice(0, 110)}…` : text
+      toast.info(summary || '点击查看通知详情', {
+        title,
+        tone: kind === 'alarm' ? 'alarm' : 'default',
+        duration: 6500,
+        action: {
+          label: '查看',
+          onClick: () => {
+            setOpen(false)
+            openNotificationWindow(undefined, deliveryId)
+          },
+        },
+      })
     })
     return () => setMessageToastHandler(null)
   }, [open, toast])
@@ -280,8 +291,8 @@ export function NotificationCenter() {
               ) : items.length === 0 ? (
                 <div className="nc-empty nc-empty-small">
                   <span><MessageKindIcon kind={tab === 'alarm' ? 'alarm' : 'message'} size={24} /></span>
-                  <b>{tab === 'unread' ? '没有未读通知' : '暂无通知'}</b>
-                  <p>新消息和报警会即时出现在这里。</p>
+                  <b>{tab === 'unread' ? '未读通知已清空' : tab === 'alarm' ? '暂无报警通知' : tab === 'message' ? '暂无消息通知' : '暂无新通知'}</b>
+                  <p>{tab === 'unread' ? '处理得很及时，休息一下吧。' : '新的消息和报警会第一时间出现在这里。'}</p>
                 </div>
               ) : (
                 items.map((item) => (

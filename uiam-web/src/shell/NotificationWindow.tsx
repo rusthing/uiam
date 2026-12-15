@@ -14,29 +14,39 @@ type Tab = 'all' | 'unread' | MyMessageKind
 const PAGE_SIZE = 20
 const OPEN_EVENT = 'uiam:open-notification-center'
 
+interface NotificationWindowRequest {
+  targetId?: string
+  deliveryId?: string
+}
+
 /** 任意 widget / 顶栏入口都能打开同一扇通知大窗；携带 ID 时直接定位该条。 */
-export function openNotificationWindow(targetId?: string) {
-  window.dispatchEvent(new CustomEvent<string>(OPEN_EVENT, { detail: targetId }))
+export function openNotificationWindow(targetId?: string, deliveryId?: string) {
+  window.dispatchEvent(new CustomEvent<NotificationWindowRequest>(OPEN_EVENT, {
+    detail: { targetId, deliveryId },
+  }))
 }
 
 /** 挂在桌面外壳常驻一次，避免每个入口各维护一份开关。 */
 export function NotificationWindowHost() {
   const [open, setOpen] = useState(false)
-  const [targetId, setTargetId] = useState<string | undefined>()
+  const [request, setRequest] = useState<NotificationWindowRequest>({})
   useEffect(() => {
     const onOpen = (event: Event) => {
-      setTargetId((event as CustomEvent<string | undefined>).detail)
+      const detail = (event as CustomEvent<NotificationWindowRequest | string | undefined>).detail
+      // 兼容早期只传 targetId 字符串的调用。
+      setRequest(typeof detail === 'string' || detail === undefined ? { targetId: detail } : detail)
       setOpen(true)
     }
     window.addEventListener(OPEN_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_EVENT, onOpen)
   }, [])
-  return <NotificationWindow open={open} initialTargetId={targetId} onClose={() => setOpen(false)} />
+  return <NotificationWindow open={open} initialTargetId={request.targetId} initialDeliveryId={request.deliveryId} onClose={() => setOpen(false)} />
 }
 
-export function NotificationWindow({ open, initialTargetId, onClose }: {
+export function NotificationWindow({ open, initialTargetId, initialDeliveryId, onClose }: {
   open: boolean
   initialTargetId?: string
+  initialDeliveryId?: string
   onClose: () => void
 }) {
   const state = useMyMessages()
@@ -233,8 +243,10 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
       initialOpened.current = false
       return
     }
-    if (initialOpened.current || !initialTargetId || loading) return
-    const target = baseItems.find((item) => item.targetId === initialTargetId)
+    if (initialOpened.current || (!initialTargetId && !initialDeliveryId) || loading) return
+    const target = baseItems.find((item) => (
+      initialTargetId ? item.targetId === initialTargetId : item.deliveryId === initialDeliveryId
+    ))
     if (!target) return
     initialOpened.current = true
     setSelectedId(target.targetId)
@@ -246,7 +258,7 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
       })
     }
     if (!target.read) void openItem(target)
-  }, [open, initialTargetId, loading, baseItems, visibleItems, openItem])
+  }, [open, initialTargetId, initialDeliveryId, loading, baseItems, visibleItems, openItem])
 
   useEffect(() => {
     if (!open) return
@@ -397,6 +409,7 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
         </header>
 
         <div className="nc-window-toolbar">
+          <div className="nc-window-tabbar">
           <div className="nc-tabs nc-window-tabs" role="tablist" aria-label="通知筛选" onKeyDown={onTabKeyDown}>
             {tabs.map((item) => (
               <button
@@ -411,23 +424,6 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
               </button>
             ))}
           </div>
-          <label className="nc-search">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" />
-            </svg>
-            <input
-              ref={searchRef}
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setSelectedId(null)
-                setCursorId(null)
-              }}
-              placeholder="搜索当前已加载通知"
-              aria-label="搜索当前已加载通知"
-            />
-            <kbd>{searchShortcut}</kbd>
-          </label>
           <button
             className="nc-text-action nc-window-mark-all"
             onClick={() => void markAll()}
@@ -436,6 +432,41 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m2 12 4 4L16 6" /><path d="m10 15 3 3L22 7" /></svg>
             {actionBusy ? '处理中…' : '全部已读'}
           </button>
+          </div>
+          <div className="nc-search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" />
+            </svg>
+            <label className="sr-only" htmlFor="nc-search-input">搜索当前已加载通知</label>
+            <input
+              id="nc-search-input"
+              ref={searchRef}
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setSelectedId(null)
+                setCursorId(null)
+              }}
+              placeholder="搜索已加载的通知"
+              autoComplete="off"
+            />
+            {query ? (
+              <button
+                type="button"
+                className="nc-search-clear"
+                aria-label="清空搜索"
+                title="清空搜索"
+                onClick={() => {
+                  setQuery('')
+                  searchRef.current?.focus()
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              </button>
+            ) : (
+              <kbd>{searchShortcut}</kbd>
+            )}
+          </div>
         </div>
 
         {error && <div className="nc-error nc-window-error" role="alert">{error}</div>}
@@ -476,8 +507,8 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
                     {loadingMore ? '正在加载…' : '加载更早的通知'}
                   </button>
                 )}
-                {!hasMore && !query.trim() && <div className="nc-list-end">已经到最早的通知了</div>}
-                {query.trim() && <div className="nc-list-end">搜索范围为当前已加载通知</div>}
+                {!hasMore && !query.trim() && <div className="nc-list-end"><span />已经到最早的通知了<span /></div>}
+                {query.trim() && <div className="nc-list-end">仅搜索当前已加载的通知，清空关键词可继续翻找</div>}
               </>
             )}
           </div>
@@ -507,12 +538,17 @@ export function NotificationWindow({ open, initialTargetId, onClose }: {
 }
 
 function dayLabel(receiveMs: number) {
-  if (!receiveMs) return '更早'
+  if (!receiveMs) return '时间未知'
   const date = new Date(receiveMs)
   const now = new Date()
   const yesterday = new Date()
   yesterday.setDate(now.getDate() - 1)
   if (date.toDateString() === now.toDateString()) return '今天'
   if (date.toDateString() === yesterday.toDateString()) return '昨天'
-  return '更早'
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+  }).format(date)
 }

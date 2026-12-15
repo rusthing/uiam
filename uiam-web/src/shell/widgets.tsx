@@ -907,8 +907,11 @@ function NotificationsWidget({ size }: { size: WidgetSize }) {
           <span className="nc-widget-small-empty" title={error ?? undefined}>暂不可用</span>
         ) : (
           <>
-            <span className="wm-small-count">{unread > 99 ? '99+' : unread}<small>条未读</small></span>
-            <span className="wm-small-latest">{latest?.title || '暂无新通知'}</span>
+            <span className={cx('wm-small-count', unread === 0 && 'is-clear')}>
+              {unread > 99 ? '99+' : unread}
+              <small>{unread ? '条未读' : '全部已读'}</small>
+            </span>
+            <span className="wm-small-latest">{latest?.title || '新消息和报警会出现在这里'}</span>
           </>
         )}
       </button>
