@@ -11,6 +11,8 @@ import { ToastProvider } from './components/Toast'
 import { AuthProvider, useAuth } from './lib/auth-context'
 import { loadDirectory } from './apps/directory'
 import { SessionLockWatcher } from './lib/session-watch'
+import { verifyAndLock } from './lib/session-lock'
+import { installSessionExpiredBridge } from './lib/session-expired-bridge'
 import { GatewayListProvider } from './state/GatewayList'
 import { OverviewProvider } from './shell/overview'
 import { ShellProvider } from './shell/state'
@@ -29,6 +31,8 @@ function DesktopShell() {
   useEffect(() => {
     void loadDirectory({ reset: true })
   }, [session?.userId])
+
+  useEffect(() => installSessionExpiredBridge({ verify: verifyAndLock }), [])
 
   return (
     <GatewayListProvider>
