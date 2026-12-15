@@ -96,6 +96,18 @@ export default defineConfig(({ command, mode }) => {
             entry: remoteEntry('/ieh-web/remoteEntry.js', 'VITE_IEH_REMOTE_ENTRY', 'http://localhost:5178/remoteEntry.js'),
             shareScope: 'default',
           },
+          'pong-web': {
+            type: 'module',
+            name: 'pong-web',
+            entry: remoteEntry('/pong-web/remoteEntry.js', 'VITE_PONG_REMOTE_ENTRY', 'http://localhost:5189/remoteEntry.js'),
+            shareScope: 'default',
+          },
+          'smw-web': {
+            type: 'module',
+            name: 'smw-web',
+            entry: remoteEntry('/smw-web/remoteEntry.js', 'VITE_SMW_REMOTE_ENTRY', 'http://localhost:5188/remoteEntry.js'),
+            shareScope: 'default',
+          },
         },
         shared: {
           react: sharedReact,

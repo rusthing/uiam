@@ -50,6 +50,8 @@ const REMOTE_LOADERS: Record<string, () => Promise<{ default: ComponentType<any>
   oss: () => import('oss-web/oss-app'),
   dcc: () => import('dcc-web/dcc-app'),
   ieh: () => import('ieh-web/ieh-app'),
+  pong: () => import('pong-web/pong-app'),
+  smw: () => import('smw-web/smw-app'),
 }
 
 /**

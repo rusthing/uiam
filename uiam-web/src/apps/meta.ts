@@ -292,6 +292,30 @@ export const BUILTIN_APPS: AppMeta[] = [
     url: webUrl('VITE_OSS_WEB_URL', '/oss-web/'),
     route: '/',
   },
+  {
+    id: 'pong',
+    name: '网络拨测中心',
+    desc: '目标、分组、拨测记录与通知配置',
+    c1: '#40a9ff',
+    c2: '#0958d9',
+    w: 1680,
+    h: 920,
+    mode: 'federation',
+    url: webUrl('VITE_PONG_WEB_URL', '/pong-web/'),
+    route: '/',
+  },
+  {
+    id: 'smw',
+    name: '状态机工作流',
+    desc: '流程定义、实例任务、补偿与域授权',
+    c1: '#b37feb',
+    c2: '#531dab',
+    w: 1680,
+    h: 920,
+    mode: 'federation',
+    url: webUrl('VITE_SMW_WEB_URL', '/smw-web/'),
+    route: '/instances',
+  },
 ]
 
 const BUILTIN_MAP: Record<string, AppMeta> = Object.fromEntries(
