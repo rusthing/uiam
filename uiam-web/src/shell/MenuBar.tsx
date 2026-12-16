@@ -15,6 +15,8 @@ import {
   toggleDesktopFullscreen,
 } from '../lib/fullscreen'
 import { useToast } from '../components/Toast'
+import { Modal } from '../components/ui'
+import { PersonalCredentialsSection } from '../apps/PersonalCredentialsSection'
 import { useAuth } from '../lib/auth-context'
 import { siteIconPath, siteIconSrc, useSiteConfig } from '../lib/site'
 import { cx } from '../components/ui'
@@ -129,6 +131,8 @@ function AccountMenu() {
   const { session, logout } = useAuth()
   const shell = useShell()
   const [open, setOpen] = useState(false)
+  const [credentialsOpen, setCredentialsOpen] = useState(false)
+  const [credentialsBusy, setCredentialsBusy] = useState(false)
   const [busy, setBusy] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const displayName = session?.nickName || session?.name || '账号'
@@ -154,6 +158,12 @@ function AccountMenu() {
     setOpen(false)
     // 个人中心 / 改口令在后台管理（adm）里，定位到它的 /profile；窗口已开则直接抬前
     shell.openApp('adm', '/profile')
+  }
+
+  const openCredentials = () => {
+    setOpen(false)
+    // 凭证清理是所有目录用户的自助能力，不依赖是否被授予完整“系统设置”应用。
+    setCredentialsOpen(true)
   }
 
   const doLogout = async () => {
@@ -191,6 +201,9 @@ function AccountMenu() {
             </span>
           </div>
           <div className="mb-account-sep" />
+          <button className="mb-account-item" role="menuitem" onClick={openCredentials}>
+            <IconKey /> 我的应用凭证
+          </button>
           <button className="mb-account-item" role="menuitem" onClick={openProfile}>
             <IconUser /> 个人中心 / 修改口令
           </button>
@@ -206,7 +219,36 @@ function AccountMenu() {
           </button>
         </div>
       )}
+
+      <Modal
+        open={credentialsOpen}
+        onClose={() => setCredentialsOpen(false)}
+        title="我的应用凭证"
+        description="管理本人在各应用中的密码或 token；秘密不会回显。"
+        width={720}
+        busy={credentialsBusy}
+        footer={(
+          <button
+            className="btn btn-sm"
+            onClick={() => setCredentialsOpen(false)}
+            disabled={credentialsBusy}
+          >
+            {credentialsBusy ? '请求进行中…' : '关闭'}
+          </button>
+        )}
+      >
+        {credentialsOpen && <PersonalCredentialsSection onBusyChange={setCredentialsBusy} />}
+      </Modal>
     </div>
+  )
+}
+
+function IconKey() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="8" cy="15" r="4" />
+      <path d="m11 12 9-9M16 7l3 3M18 5l3 3" />
+    </svg>
   )
 }
 

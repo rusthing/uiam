@@ -4,7 +4,7 @@
  * 秘密输入后只提交一次，任何读取都不回显；留空保存表示保留原秘密。
  * 这里不做“连接测试”按钮，因为各上游协议适配器完成前无法给出真实结果。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   myAppAccessApi,
   type MyAppAccessStatus,
@@ -15,15 +15,25 @@ import { useToast } from '../components/Toast'
 import {
   createLatestRequestGuard,
   credentialStatusMatchesSelection,
+  directoryCredentialSignature,
+  legacyCredentialsOutsideDirectory,
 } from './credentialSelection'
 import {
   personalBaselineFromStatus,
   type CredentialBaseline,
 } from '../lib/appAccessWriteContract'
 
-export function PersonalCredentialsSection() {
+export function PersonalCredentialsSection({
+  onBusyChange,
+}: {
+  onBusyChange?: (busy: boolean) => void
+}) {
   const directory = useDirectory()
   const toast = useToast()
+  const formId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const appSelectId = `my-app-access-app-${formId}`
+  const usernameInputId = `my-app-access-username-${formId}`
+  const secretInputId = `my-app-access-secret-${formId}`
   const apps = directory.rows.filter((row) => row.personalEnabled || row.personalConfigured)
   const [appCode, setAppCode] = useState('')
   const [status, setStatus] = useState<MyAppAccessStatus | null>(null)
@@ -40,11 +50,19 @@ export function PersonalCredentialsSection() {
   const [legacyError, setLegacyError] = useState('')
   const [legacyRemovingId, setLegacyRemovingId] = useState('')
   const [legacyConfirmId, setLegacyConfirmId] = useState('')
+  const mountedRef = useRef(true)
   const requestGuardRef = useRef(createLatestRequestGuard())
+  const legacyGuardRef = useRef(createLatestRequestGuard())
   const selectionRef = useRef<{ code: string; appId?: string; available: boolean }>({
     code: '',
     available: false,
   })
+  const busy = saving || removing || Boolean(legacyRemovingId)
+  useEffect(() => {
+    onBusyChange?.(busy)
+  }, [busy, onBusyChange])
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
+
   const selectedApp = apps.find((app) => app.code === appCode)
   selectionRef.current = {
     code: appCode,
@@ -70,15 +88,17 @@ export function PersonalCredentialsSection() {
     if (!apps.some((app) => app.code === appCode)) setAppCode(apps[0].code)
   }, [apps, appCode])
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
       requestGuardRef.current.begin()
-    },
-    [],
-  )
+      legacyGuardRef.current.begin()
+    }
+  }, [])
 
   const load = async (code: string) => {
-    if (!code) return
+    if (!code || !mountedRef.current) return
     const requestId = requestGuardRef.current.begin()
     setLoading(true)
     setLoadError('')
@@ -100,28 +120,37 @@ export function PersonalCredentialsSection() {
   }
 
   const loadLegacy = async () => {
+    if (!mountedRef.current) return
+    const requestId = legacyGuardRef.current.begin()
     setLegacyLoading(true)
     setLegacyError('')
     try {
-      setLegacy(await myAppAccessApi.legacy())
+      const next = await myAppAccessApi.legacy()
+      if (!legacyGuardRef.current.isLatest(requestId)) return
+      setLegacy(next)
     } catch (error) {
+      if (!legacyGuardRef.current.isLatest(requestId)) return
       setLegacyError(error instanceof Error ? error.message : '读取遗留凭证失败')
     } finally {
-      setLegacyLoading(false)
+      if (legacyGuardRef.current.isLatest(requestId)) setLegacyLoading(false)
     }
   }
 
+  const selectedAppId = selectedApp?.appId ?? ''
+  const directorySignature = directoryCredentialSignature(apps)
+
   useEffect(() => {
     if (appCode) void load(appCode)
-    // 切换应用时重新读取；保存后的刷新由 save/remove 显式调用。
+    // code 相同但 appId 改变也可能是另一行应用，必须重新读取并作废旧状态。
+    // 保存后的刷新由 save/remove 显式调用。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appCode])
+  }, [appCode, selectedAppId])
 
   useEffect(() => {
     void loadLegacy()
-    // 目录变化后重新计算“目录外/已禁用”清理项；删除/冲突也会显式刷新。
+    // 同数量替换、授权撤销和个人配置状态变化也必须刷新；删除/冲突会显式刷新。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appCode, apps.length])
+  }, [directorySignature])
 
   const removeLegacy = async (row: MyLegacyCredential) => {
     setLegacyRemovingId(row.personalCredentialId)
@@ -131,20 +160,21 @@ export function PersonalCredentialsSection() {
         credentialId: row.personalCredentialId,
         credentialVersion: row.personalCredentialVersion,
       })
+      if (!mountedRef.current) return
       toast.success(`已删除 ${row.appName} 的个人凭证`)
       setLegacyConfirmId('')
       await loadLegacy()
     } catch (error) {
+      if (!mountedRef.current) return
       toast.error(error instanceof Error ? error.message : '删除遗留凭证失败')
       // 冲突后重新取基线，不清除其他输入或删除确认状态。
       await loadLegacy()
     } finally {
-      setLegacyRemovingId('')
+      if (mountedRef.current) setLegacyRemovingId('')
     }
   }
 
-  const visibleAppIds = new Set(apps.map((app) => app.appId))
-  const legacyOnly = legacy.filter((row) => !row.enabled || !visibleAppIds.has(row.appId))
+  const legacyOnly = legacyCredentialsOutsideDirectory(legacy, apps)
   const legacySection = (
     <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
       <div className="sec-label">不可用应用的遗留凭证</div>
@@ -231,13 +261,16 @@ export function PersonalCredentialsSection() {
         expectedCredentialId: baseline.id,
         expectedCredentialVersion: baseline.version,
       })
+      if (!mountedRef.current) return
       toast.success('个人凭证已保存，打开应用时将优先使用你本人的凭证')
-      if (selectionRef.current.code === operationAppCode) await load(operationAppCode)
+      if (selectionMatches(status)) await load(operationAppCode)
     } catch (error) {
+      if (!mountedRef.current) return
       if (error instanceof Error && error.message.includes('凭证已被其他操作修改')) {
         try {
-          if (selectionRef.current.code !== operationAppCode) return
+          if (!selectionMatches(status)) return
           const next = await myAppAccessApi.status(operationAppCode)
+          if (!mountedRef.current) return
           if (selectionMatches(next)) {
             setStatus(next)
             setBaseline(personalBaselineFromStatus(next))
@@ -246,9 +279,11 @@ export function PersonalCredentialsSection() {
           // 保留草稿与原始冲突提示；下次打开面板可重新读取。
         }
       }
-      toast.error(error instanceof Error ? error.message : '保存个人凭证失败')
+      if (mountedRef.current) {
+        toast.error(error instanceof Error ? error.message : '保存个人凭证失败')
+      }
     } finally {
-      setSaving(false)
+      if (mountedRef.current) setSaving(false)
     }
   }
 
@@ -268,27 +303,32 @@ export function PersonalCredentialsSection() {
         credentialId: baseline.id,
         credentialVersion: baseline.version,
       })
+      if (!mountedRef.current) return
       toast.success('个人凭证已删除')
-      if (selectionRef.current.code === operationAppCode) await load(operationAppCode)
-      await loadLegacy()
+      if (selectionMatches(status)) await load(operationAppCode)
+      if (mountedRef.current) await loadLegacy()
     } catch (error) {
+      if (!mountedRef.current) return
       if (error instanceof Error && error.message.includes('凭证已被其他操作修改')) {
         try {
-          if (selectionRef.current.code === operationAppCode) {
+          if (selectionMatches(status)) {
             const next = await myAppAccessApi.status(operationAppCode)
+            if (!mountedRef.current) return
             if (selectionMatches(next)) {
               setStatus(next)
               setBaseline(personalBaselineFromStatus(next))
             }
           }
-          await loadLegacy()
+          if (mountedRef.current) await loadLegacy()
         } catch {
           // 保留原始错误与确认状态，用户可取消后重新打开。
         }
       }
-      toast.error(error instanceof Error ? error.message : '删除个人凭证失败')
+      if (mountedRef.current) {
+        toast.error(error instanceof Error ? error.message : '删除个人凭证失败')
+      }
     } finally {
-      setRemoving(false)
+      if (mountedRef.current) setRemoving(false)
     }
   }
 
@@ -300,11 +340,11 @@ export function PersonalCredentialsSection() {
         个人凭证优先于共享凭证，删除后按应用策略决定是否使用共享凭证。
       </p>
       <div className="field" style={{ maxWidth: 460 }}>
-        <label className="label" htmlFor="my-app-access-app">
+        <label className="label" htmlFor={appSelectId}>
           应用
         </label>
         <select
-          id="my-app-access-app"
+          id={appSelectId}
           className="input"
           value={appCode}
           disabled={loading || saving || removing}
@@ -353,11 +393,11 @@ export function PersonalCredentialsSection() {
           {status.personalEnabled ? (
             <>
               <div className="field">
-                <label className="label" htmlFor="my-app-access-username">
+                <label className="label" htmlFor={usernameInputId}>
                   用户名（可选）
                 </label>
                 <input
-                  id="my-app-access-username"
+                  id={usernameInputId}
                   className="input"
                   value={username}
                   autoComplete="off"
@@ -367,11 +407,11 @@ export function PersonalCredentialsSection() {
                 />
               </div>
               <div className="field">
-                <label className="label" htmlFor="my-app-access-secret">
+                <label className="label" htmlFor={secretInputId}>
                   密码 / Token
                 </label>
                 <input
-                  id="my-app-access-secret"
+                  id={secretInputId}
                   className="input"
                   type="password"
                   value={secret}

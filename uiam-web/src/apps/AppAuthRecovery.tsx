@@ -4,7 +4,7 @@
  * 浏览器无法读取跨源/被 frame 的上游 401，因此只接受网关桥接脚本明确发出的
  * 原因码和同源控制路径。这里不猜测 iframe 的登录页，也不自动重复提交。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { myAppAccessApi } from '../lib/api'
 import { verifyAndLock } from '../lib/session-lock'
 import { authHeaders } from '../lib/auth-core'
@@ -43,24 +43,45 @@ export function AppAuthRecovery({
   const [username, setUsername] = useState('')
   const [secret, setSecret] = useState('')
   const [configured, setConfigured] = useState(app.personalConfigured === true)
+  const [statusAppId, setStatusAppId] = useState('')
   const [credentialBaseline, setCredentialBaseline] = useState<CredentialBaseline | null>(null)
   const [loading, setLoading] = useState(canPersonal)
   const [saving, setSaving] = useState(false)
   const [switchingShared, setSwitchingShared] = useState(false)
   const [error, setError] = useState('')
+  const appEpochRef = useRef(0)
 
   useEffect(() => {
+    const epoch = ++appEpochRef.current
     let cancelled = false
+    setStatusAppId('')
+    setCredentialBaseline(null)
+    setUsername('')
+    setSecret('')
+    setConfigured(app.personalConfigured === true)
+    setError('')
+    setSaving(false)
+    setSwitchingShared(false)
     if (!canPersonal || !app.id) {
       setLoading(false)
-      return
+      return () => {
+        cancelled = true
+        if (appEpochRef.current === epoch) appEpochRef.current += 1
+      }
     }
     setLoading(true)
     myAppAccessApi
       .status(app.id)
       .then((status) => {
-        if (cancelled) return
+        if (
+          cancelled ||
+          status.appCode !== app.id ||
+          (app.appDbId && status.appId !== app.appDbId)
+        ) {
+          return
+        }
         setConfigured(status.personalConfigured)
+        setStatusAppId(status.appId)
         setUsername(status.personalUsername ?? '')
         setCredentialBaseline(personalBaselineFromStatus(status))
       })
@@ -74,8 +95,9 @@ export function AppAuthRecovery({
       })
     return () => {
       cancelled = true
+      if (appEpochRef.current === epoch) appEpochRef.current += 1
     }
-  }, [app.id, canPersonal])
+  }, [app.id, app.appDbId, canPersonal])
 
   const callControl = async (path: string, action: string) => {
     const response = await fetch(path, {
@@ -95,6 +117,10 @@ export function AppAuthRecovery({
 
   const save = async () => {
     if (!app.appDbId) return
+    if (statusAppId !== app.appDbId) {
+      setError('应用已变化或状态尚未重新读取，请等待刷新后再保存；本次未写入。')
+      return
+    }
     if (!credentialBaseline) {
       setError('当前 adm 版本未返回写入基线，请刷新页面并确认所有后端副本已升级；本次未写入。')
       return
@@ -103,15 +129,19 @@ export function AppAuthRecovery({
       setError('请输入密码或 token')
       return
     }
+    const operationEpoch = appEpochRef.current
+    const operationAppCode = app.id
+    const operationAppId = app.appDbId
     setSaving(true)
     setError('')
     try {
-      await myAppAccessApi.save(app.appDbId, {
+      await myAppAccessApi.save(operationAppId, {
         username: username.trim() || null,
         secret: secret || undefined,
         expectedCredentialId: credentialBaseline.id,
         expectedCredentialVersion: credentialBaseline.version,
       })
+      if (appEpochRef.current !== operationEpoch) return
       setSecret('')
       // 主动淘汰网关内可能仍有效的旧解析/上游会话，再重载一次。
       if (refreshUrl) {
@@ -122,35 +152,49 @@ export function AppAuthRecovery({
           console.warn('刷新应用凭证缓存失败', cause)
         }
       }
-      onRetry()
+      if (appEpochRef.current === operationEpoch) onRetry()
     } catch (cause) {
+      if (appEpochRef.current !== operationEpoch) return
       if (cause instanceof Error && cause.message.includes('凭证已被其他操作修改')) {
         try {
-          const status = await myAppAccessApi.status(app.id)
+          const status = await myAppAccessApi.status(operationAppCode)
+          if (
+            appEpochRef.current !== operationEpoch ||
+            status.appCode !== operationAppCode ||
+            status.appId !== operationAppId
+          ) {
+            return
+          }
           setConfigured(status.personalConfigured)
+          setStatusAppId(status.appId)
           // 冲突刷新只更新基线，保留用户已输入的用户名/密码草稿。
           setCredentialBaseline(personalBaselineFromStatus(status))
         } catch {
           // 保留原始冲突提示；用户可关闭面板后重新打开以刷新状态。
         }
       }
-      setError(cause instanceof Error ? cause.message : '保存失败')
+      if (appEpochRef.current === operationEpoch) {
+        setError(cause instanceof Error ? cause.message : '保存失败')
+      }
     } finally {
-      setSaving(false)
+      if (appEpochRef.current === operationEpoch) setSaving(false)
     }
   }
 
   const useShared = async () => {
     if (!sharedUrl) return
+    const operationEpoch = appEpochRef.current
     setSwitchingShared(true)
     setError('')
     try {
       await callControl(sharedUrl, '切换共享凭证')
-      onRetry()
+      if (appEpochRef.current === operationEpoch) onRetry()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '无法切换共享凭证')
+      if (appEpochRef.current === operationEpoch) {
+        setError(cause instanceof Error ? cause.message : '无法切换共享凭证')
+      }
     } finally {
-      setSwitchingShared(false)
+      if (appEpochRef.current === operationEpoch) setSwitchingShared(false)
     }
   }
 
