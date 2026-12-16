@@ -113,7 +113,8 @@ const VERSION = 14
 const INTRODUCED_IN_V4: WidgetId[] = ['weather', 'calendar']
 const INTRODUCED_IN_V9: WidgetId[] = ['clock-digital']
 const INTRODUCED_IN_V11: WidgetId[] = ['user']
-const INTRODUCED_IN_V12: WidgetId[] = ['my-messages', 'my-alarms']
+// v13 起消息/报警两卡合并为「通知」；旧 id（my-messages/my-alarms）已不在组件字典里，
+// 历史存档残留由 upgradeToV13 过滤后补 notifications，不再作为待追加组件。
 const INTRODUCED_IN_V13: WidgetId[] = ['notifications']
 /** v8 里调整尺寸的组件 */
 const RESIZED_IN_V8: WidgetId[] = ['weather', 'clock', 'calendar']
@@ -428,6 +429,9 @@ function appendNewItems(items: LayoutItem[], ids: WidgetId[]): LayoutItem[] {
   for (const id of ids) {
     if (next.some((it) => it.id === id)) continue
     const def = WIDGET_DEFS[id]
+    // 目录里已不存在的组件（如被合并下线的旧消息卡）直接跳过：
+    // 不读 def.size、不追加，避免对 undefined 取属性导致整桌崩溃。
+    if (!def) continue
     const { w, h } = gridOf(def.size, DEFAULT_COLUMNS)
     const spot = firstFree(occupiedOf(next, null, DEFAULT_COLUMNS), w, h, DEFAULT_COLUMNS)
     next = [...next, { id, size: def.size, ...spot }]
@@ -462,7 +466,7 @@ function upgradeToV8(items: LayoutItem[]): LayoutItem[] {
   for (const id of RESIZED_IN_V8) {
     if (!next.some((it) => it.id === id)) continue
     next = next.map((it) =>
-      it.id === id ? { ...it, size: WIDGET_DEFS[id].size } : it,
+      it.id === id ? { ...it, size: WIDGET_DEFS[id]?.size ?? it.size } : it,
     )
     next = settleItem(next, id, DEFAULT_COLUMNS)
   }
@@ -474,7 +478,7 @@ function upgradeToV10(items: LayoutItem[]): LayoutItem[] {
   let next = items
   for (const id of RESIZED_IN_V10) {
     if (!next.some((it) => it.id === id)) continue
-    next = next.map((it) => (it.id === id ? { ...it, size: WIDGET_DEFS[id].size } : it))
+    next = next.map((it) => (it.id === id ? { ...it, size: WIDGET_DEFS[id]?.size ?? it.size } : it))
     next = settleItem(next, id, DEFAULT_COLUMNS)
   }
   return next
@@ -498,7 +502,7 @@ export function normalizeState(raw: unknown): LayoutState {
         return {
           version: VERSION,
           items: upgradeToV13(upgradeToV10(
-            appendNewItems(items, [...INTRODUCED_IN_V9, ...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12]),
+            appendNewItems(items, [...INTRODUCED_IN_V9, ...INTRODUCED_IN_V11]),
           )),
         }
       }
@@ -507,7 +511,7 @@ export function normalizeState(raw: unknown): LayoutState {
         return {
           version: VERSION,
           items: upgradeToV13(upgradeToV10(
-            appendNewItems(items, [...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12]),
+            appendNewItems(items, [...INTRODUCED_IN_V11]),
           )),
         }
       }
@@ -515,11 +519,11 @@ export function normalizeState(raw: unknown): LayoutState {
       if (rawVersion === 10) {
         return {
           version: VERSION,
-          items: upgradeToV13(appendNewItems(items, [...INTRODUCED_IN_V11, ...INTRODUCED_IN_V12])),
+          items: upgradeToV13(appendNewItems(items, [...INTRODUCED_IN_V11])),
         }
       }
       if (rawVersion === 11) {
-        return { version: VERSION, items: upgradeToV13(appendNewItems(items, INTRODUCED_IN_V12)) }
+        return { version: VERSION, items: upgradeToV13(items) }
       }
       return {
         version: VERSION,
@@ -529,7 +533,6 @@ export function normalizeState(raw: unknown): LayoutState {
               ...INTRODUCED_IN_V4,
               ...INTRODUCED_IN_V9,
               ...INTRODUCED_IN_V11,
-              ...INTRODUCED_IN_V12,
             ]),
           ),
         )),
@@ -554,7 +557,6 @@ export function normalizeState(raw: unknown): LayoutState {
               ...INTRODUCED_IN_V4,
               ...INTRODUCED_IN_V9,
               ...INTRODUCED_IN_V11,
-              ...INTRODUCED_IN_V12,
             ]),
           ),
         )),
