@@ -15,9 +15,8 @@ export function AboutApp() {
             style={{
               width: 52,
               height: 52,
-              borderRadius: '24%',
-              ['--c1' as string]: '#4facfe',
-              ['--c2' as string]: '#0a6ed1',
+              borderRadius: '26%',
+              ['--tile-accent' as string]: '#DCE3EE',
               fontSize: 22,
               fontWeight: 700,
             }}

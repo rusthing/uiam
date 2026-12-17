@@ -638,18 +638,18 @@ code,
 .win-title .mini {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: 4.2px;
   flex: 0 0 16px;
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--tile-accent, #dce3ee);
   font-weight: 600;
-  background: linear-gradient(180deg, var(--c1, #6f8cf7), var(--c2, #2f4bc0));
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.4);
+  background: #0e131b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 .win-title .mini svg {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   display: block;
 }
 .win-bar-extra {
@@ -1420,8 +1420,8 @@ html[data-wg-fallback='opaque'] .widget::after {
   transform: translateY(-1px) scale(1.07);
 }
 .wg-app .tile svg {
-  width: 58%;
-  height: 58%;
+  width: 75%;
+  height: 75%;
 }
 .wg-app span {
   white-space: nowrap;
@@ -1455,8 +1455,8 @@ html[data-wg-fallback='opaque'] .widget::after {
     border-radius: 28%;
   }
   .wg-app .tile svg {
-    width: 54%;
-    height: 54%;
+    width: 75%;
+    height: 75%;
   }
 }
 
@@ -1880,23 +1880,20 @@ body.editing .dock {
 .dock-item.running .tile {
   box-shadow:
     0 3px 9px rgba(0, 0, 0, 0.3),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
     0 0 0 1.5px rgba(255, 255, 255, 0.5);
 }
 .dock-item.active .tile {
   box-shadow:
     0 4px 12px rgba(0, 0, 0, 0.36),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
     0 0 0 1.5px rgba(255, 255, 255, 0.72);
 }
 /* 「回到桌面」：桌面已经露出来时保持一圈高光，提示再点一次是还原，而不是又收起一遍 */
 .dock-item.toggled .tile {
   box-shadow:
     0 4px 12px rgba(0, 0, 0, 0.36),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
     0 0 0 1.5px rgba(255, 255, 255, 0.72);
 }
 /* 固定栏的图标可以拖着重排：给一个「抓得住」的手势提示 */
@@ -2282,28 +2279,22 @@ body.editing .dock {
 .tile {
   display: grid;
   place-items: center;
-  color: #fff;
+  /* 统一墨底 + 主色字形（光轴节点图标系统）：主色由 AppMeta.accent 写进 --tile-accent，
+     与站点 favicon 的 #0E131B 底 / 2px 线 / 实心节点同源；不用渐变、不加高光层 */
+  color: var(--tile-accent, #dce3ee);
   font-weight: 500;
   letter-spacing: -0.5px;
-  background: linear-gradient(180deg, var(--c1), var(--c2));
+  background: #0e131b;
   box-shadow:
     0 3px 9px rgba(0, 0, 0, 0.26),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.14);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   position: relative;
   overflow: hidden;
 }
-.tile::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%);
-}
+/* 24×24 字形框在 32×32 图标里占 75%，这里让 svg 占磁贴 75% 才是同一比例 */
 .tile svg {
-  width: 56%;
-  height: 56%;
+  width: 75%;
+  height: 75%;
   display: block;
   position: relative;
   z-index: 1;
@@ -2327,7 +2318,7 @@ body.editing .dock {
   line-height: 1;
   font-weight: 600;
   font-family: var(--font-display);
-  color: #fff;
+  color: inherit;
 }
 .dock-item .tile .tile-letter {
   font-size: 24px;

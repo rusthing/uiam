@@ -121,7 +121,7 @@ export function Dock() {
           onClick={() => shell.setLaunchpad(!shell.launchpad)}
           aria-label="启动台"
         >
-          <div className="tile" style={{ ['--c1' as string]: '#a1a1a6', ['--c2' as string]: '#63636a' }}>
+          <div className="tile" style={{ ['--tile-accent' as string]: '#DCE3EE' }}>
             {LAUNCH_ICON}
           </div>
           <div className="tip">启动台</div>
@@ -137,7 +137,7 @@ export function Dock() {
           onClick={() => shell.toggleDesktop()}
           aria-label={deskShown ? '还原窗口' : '回到桌面'}
         >
-          <div className="tile" style={{ ['--c1' as string]: '#7ab6ff', ['--c2' as string]: '#2b5cd9' }}>
+          <div className="tile" style={{ ['--tile-accent' as string]: '#DCE3EE' }}>
             {DESK_ICON}
           </div>
           <div className="tip">{deskShown ? '还原窗口' : '回到桌面'}</div>

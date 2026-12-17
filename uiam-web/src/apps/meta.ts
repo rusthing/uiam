@@ -26,6 +26,7 @@
  * 找不到组件，那个应用在桌面上变成「没接入」——这是改 code 的唯一代价。
  */
 import { useSyncExternalStore } from 'react'
+import { APP_ACCENT } from './AppIcon'
 import type { AppCaps, AppMode } from './runtime'
 
 /** 后台下发的模块联邦坐标；完整 id 为 `${name}/${module}` */
@@ -40,9 +41,8 @@ export interface AppMeta {
   id: string
   name: string
   desc: string
-  /** 图标渐变起止色 */
-  c1: string
-  c2: string
+  /** 图标主色：磁贴统一墨底 #0E131B，字形 / 首字用这个色；内置应用取 APP_ACCENT */
+  accent: string
   /** 默认窗口尺寸，实际开窗时会按视口裁一下 */
   w: number
   h: number
@@ -101,66 +101,55 @@ function webUrl(key: string, fallback: string): string {
 /**
  * 内置应用：**渲染器 + 外观参考 + 离线兜底**。
  *
- * 这里的 `mode` / `w` / `h` / `c1` / `c2` / `route` 是前端的事实；`name` / `desc` /
+ * 这里的 `mode` / `w` / `h` / `accent` / `route` 是前端的事实；`name` / `desc` /
  * `url` 在目录可用时会被 adm 下发的值覆盖（`url` 只作联邦失败的独立出口）。
+ * 图标主色统一来自 `AppIcon` 的 `APP_ACCENT`，与站点 favicon 同一份单一真源。
  */
 export const BUILTIN_APPS: AppMeta[] = [
   {
-    id: 'gateway',
-    name: '网关配置',
+    id: 'gateway',    name: '网关配置',
     desc: '网关配置的编辑、发布与回滚',
-    c1: '#6f8cf7',
-    c2: '#2f4bc0',
+    accent: APP_ACCENT['gateway'],
     w: 1200,
     h: 680,
     mode: 'internal',
   },
   {
-    id: 'api',
-    name: '接口速查',
+    id: 'api',    name: '接口速查',
     desc: '系统对外提供的全部接口',
-    c1: '#2ad1d6',
-    c2: '#0a8a99',
+    accent: APP_ACCENT['api'],
     w: 860,
     h: 600,
     mode: 'internal',
   },
   {
-    id: 'settings',
-    name: '系统设置',
+    id: 'settings',    name: '系统设置',
     desc: '外观、操作者与桌面布局',
-    c1: '#9aa0a6',
-    c2: '#4a4f55',
+    accent: APP_ACCENT['settings'],
     w: 760,
     h: 560,
     mode: 'internal',
   },
   {
-    id: 'life',
-    name: '生活',
+    id: 'life',    name: '生活',
     desc: '天气、日历与时钟',
-    c1: '#6ed3ff',
-    c2: '#1d6fd4',
+    accent: APP_ACCENT['life'],
     w: 900,
     h: 680,
     mode: 'internal',
   },
   {
-    id: 'about',
-    name: '关于 uiam',
+    id: 'about',    name: '关于 uiam',
     desc: '版本、设计约束与生效路径',
-    c1: '#4facfe',
-    c2: '#0a6ed1',
+    accent: APP_ACCENT['about'],
     w: 640,
     h: 500,
     mode: 'internal',
   },
   {
-    id: 'msg',
-    name: '消息中心',
+    id: 'msg',    name: '消息中心',
     desc: '消息模板、通道与投递记录',
-    c1: '#36cfc9',
-    c2: '#08979c',
+    accent: APP_ACCENT['msg'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -169,11 +158,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'alarm',
-    name: '报警中心',
+    id: 'alarm',    name: '报警中心',
     desc: '报警规则、事件与处置记录',
-    c1: '#ff9c6e',
-    c2: '#d4380d',
+    accent: APP_ACCENT['alarm'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -181,11 +168,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'dbz',
-    name: '数据改变捕获器',
+    id: 'dbz',    name: '数据改变捕获器',
     desc: 'Debezium 连接器与同步位点',
-    c1: '#69c0ff',
-    c2: '#0958d9',
+    accent: APP_ACCENT['dbz'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -193,11 +178,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/control-panel',
   },
   {
-    id: 'syn',
-    name: '同步控制台',
+    id: 'syn',    name: '同步控制台',
     desc: '同步任务、试跑与投递记录',
-    c1: '#9254de',
-    c2: '#531dab',
+    accent: APP_ACCENT['syn'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -205,11 +188,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'adm',
-    name: '后台管理',
+    id: 'adm',    name: '后台管理',
     desc: '账号、角色、菜单与登录审计',
-    c1: '#ffc53d',
-    c2: '#ad4e00',
+    accent: APP_ACCENT['adm'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -221,11 +202,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     // 只能按入口地址在窗口里开 iframe。登录和 adm-web 一样走 adm 单点——它调用的
     // /adm-svr 认同一个 adm_auth_token Cookie，用户也已经同步，打开不用再登一次。
     // appSource=uiam 是告诉 admin-web「你在 uiam 外壳里」，让它隐藏自己的退出入口。
-    id: 'admin-web',
-    name: '柳化控股',
+    id: 'admin-web',    name: '柳化控股',
     desc: '老系统入口：生产、设备、能源等业务模块',
-    c1: '#5b8def',
-    c2: '#1f3f8f',
+    accent: APP_ACCENT['admin-web'],
     w: 1680,
     h: 920,
     mode: 'iframe',
@@ -233,11 +212,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'dtw',
-    name: '人员定位',
+    id: 'dtw',    name: '人员定位',
     desc: '定位数据接入与报警联调',
-    c1: '#95de64',
-    c2: '#237804',
+    accent: APP_ACCENT['dtw'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -245,11 +222,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/regions',
   },
   {
-    id: 'dcc',
-    name: '数据检查中心',
+    id: 'dcc',    name: '数据检查中心',
     desc: '检查项、树形分组、数据源与运行记录',
-    c1: '#5cdbd3',
-    c2: '#006d75',
+    accent: APP_ACCENT['dcc'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -257,11 +232,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/check-items',
   },
   {
-    id: 'ieh',
-    name: '导入导出中心',
+    id: 'ieh',    name: '导入导出中心',
     desc: 'CSV/Excel/JSON 导入、导出与运行记录',
-    c1: '#ffc069',
-    c2: '#d46b08',
+    accent: APP_ACCENT['ieh'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -269,11 +242,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'jobx',
-    name: '计划任务',
+    id: 'jobx',    name: '计划任务',
     desc: '周期任务的注册、日志与重放',
-    c1: '#ff85c0',
-    c2: '#a8071a',
+    accent: APP_ACCENT['jobx'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -281,11 +252,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'oss',
-    name: '对象存储',
+    id: 'oss',    name: '对象存储',
     desc: '存储桶、文件引用与上传下载',
-    c1: '#6ea8ff',
-    c2: '#1b2b4a',
+    accent: APP_ACCENT['oss'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -293,11 +262,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'pong',
-    name: '网络拨测中心',
+    id: 'pong',    name: '网络拨测中心',
     desc: '目标、分组、拨测记录与通知配置',
-    c1: '#40a9ff',
-    c2: '#0958d9',
+    accent: APP_ACCENT['pong'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -305,11 +272,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     route: '/',
   },
   {
-    id: 'smw',
-    name: '状态机工作流',
+    id: 'smw',    name: '状态机工作流',
     desc: '流程定义、实例任务、补偿与域授权',
-    c1: '#b37feb',
-    c2: '#531dab',
+    accent: APP_ACCENT['smw'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -322,16 +287,20 @@ const BUILTIN_MAP: Record<string, AppMeta> = Object.fromEntries(
   BUILTIN_APPS.map((app) => [app.id, app]),
 )
 
-/** 没有登记外观的应用按编码取一组渐变：同一个编码每次颜色都一样，不会闪 */
-const FALLBACK_GRADIENTS: [string, string][] = [
-  ['#6f8cf7', '#2f4bc0'],
-  ['#2ad1d6', '#0a8a99'],
-  ['#ff9c6e', '#d4380d'],
-  ['#9254de', '#531dab'],
-  ['#95de64', '#237804'],
-  ['#ffc53d', '#ad4e00'],
-  ['#69c0ff', '#0958d9'],
-  ['#ff85c0', '#a8071a'],
+/** 没有登记外观的应用按编码取一个业务主色：同一个编码每次颜色都一样，不会闪；都落在墨底上够亮 */
+const FALLBACK_ACCENTS: string[] = [
+  '#9A8CFF',
+  '#3AD39F',
+  '#58B6FF',
+  '#FF8A5C',
+  '#B78CFA',
+  '#3EE0D0',
+  '#FBBF24',
+  '#35CFE6',
+  '#BFD65A',
+  '#6E9BFF',
+  '#FF7FA8',
+  '#DE8CF2',
 ]
 
 function hashText(text: string): number {
@@ -340,9 +309,9 @@ function hashText(text: string): number {
   return Math.abs(h)
 }
 
-/** 按种子取一组渐变（自定义快捷方式与目录新应用共用） */
-export function gradientOf(seed: string): [string, string] {
-  return FALLBACK_GRADIENTS[hashText(seed) % FALLBACK_GRADIENTS.length]
+/** 按种子取一个主色（自定义快捷方式与目录新应用共用） */
+export function accentOf(seed: string): string {
+  return FALLBACK_ACCENTS[hashText(seed) % FALLBACK_ACCENTS.length]
 }
 
 /** adm 目录下发的一行（`GET /adm/app/directory` 的 `extra[i]`） */
@@ -405,14 +374,13 @@ function fromRow(row: DirectoryRow): AppMeta {
         : lookMode === 'federation' || lookMode === 'internal'
           ? lookMode
           : byUrl
-  const [c1, c2] = look ? [look.c1, look.c2] : gradientOf(row.code)
+  const accent = look ? look.accent : accentOf(row.code)
   return {
     id: row.code,
     name: row.name || look?.name || row.code,
     // 简介以 adm 的备注为准；没填就沿用内置描述，别让磁贴下面空白
     desc: row.remark?.trim() || look?.desc || '',
-    c1,
-    c2,
+    accent,
     w: look?.w ?? (remote ? 1680 : 1200),
     h: look?.h ?? (remote ? 920 : 760),
     mode,

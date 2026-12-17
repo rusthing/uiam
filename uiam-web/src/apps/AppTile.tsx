@@ -1,5 +1,7 @@
 /**
- * 应用磁贴：渐变底 + 白色图标。Dock / 启动台 / widget 里共用同一份，尺寸交给外层类名。
+ * 应用磁贴：统一墨底 #0E131B + 主色字形。Dock / 启动台 / widget 里共用同一份，尺寸交给外层类名。
+ * 主色走 `--tile-accent`，由 meta 的 `accent` 给出；目录新应用与个人快捷方式没有字形，
+ * 用同一主色的名字首字兜底。
  *
  * 图标三级回落：图片地址（adm 目录配了 / 个人快捷方式配了）→ 名字首字（前端没有这个
  * 编码的矢量图）→ 内置矢量图标。首字用 `<span>` 而不是塞进 SVG，是为了让字号跟着
@@ -29,7 +31,7 @@ export function AppTile({
   return (
     <div
       className={cx('tile', className)}
-      style={{ ['--c1' as string]: app.c1, ['--c2' as string]: app.c2, ...style }}
+      style={{ ['--tile-accent' as string]: app.accent, ...style }}
     >
       {app.icon ? (
         <img className="tile-img" src={app.icon} alt="" loading="lazy" />

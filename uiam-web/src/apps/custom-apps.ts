@@ -20,7 +20,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { readPref, subscribePrefs, writePref } from '../lib/preferences'
-import { APPS, applyCustomApps, gradientOf, type AppMeta } from './meta'
+import { APPS, applyCustomApps, accentOf, type AppMeta } from './meta'
 
 const KEY = 'uiam-apps'
 
@@ -50,22 +50,9 @@ function isHex(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 }
 
-function colorsOf(name: string, color?: string): [string, string] {
-  if (isHex(color)) {
-    // 用户只挑一个色：起点提亮、终点压暗，和内置磁贴的「上亮下暗」一致
-    return [color, shade(color, -0.35)]
-  }
-  // 与目录里新应用同一套兜底配色：同一个名字永远同一个颜色
-  return gradientOf(name)
-}
-
-function shade(hex: string, amount: number): string {
-  const n = parseInt(hex.slice(1), 16)
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const next = amount < 0 ? v * (1 + amount) : v + (255 - v) * amount
-    return Math.max(0, Math.min(255, Math.round(next)))
-  })
-  return `#${ch.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+/** 磁贴主色：存过就用存的色，否则与目录新应用同一套兜底——同一个名字永远同一个颜色 */
+function accentFor(name: string, color?: string): string {
+  return isHex(color) ? color : accentOf(name)
 }
 
 /**
@@ -152,10 +139,8 @@ function normalize(raw: unknown): AppMeta[] {
     const icon = checkIcon(typeof o.icon === 'string' ? o.icon : '')
     if (icon.error) continue
     const route = typeof o.route === 'string' ? o.route.trim() : ''
-    // 颜色：存过就原样用（别每次读回来都按 c1 重算一遍，否则颜色会越漂越深）
-    const [c1, c2] = isHex(o.c1)
-      ? [o.c1, isHex(o.c2) ? o.c2 : shade(o.c1, -0.35)]
-      : colorsOf(name)
+    // 主色：`accent` 是现格式；旧偏好里存的是渐变 `c1`，读回来取起点色兼容
+    const accent = isHex(o.accent) ? o.accent : isHex(o.c1) ? o.c1 : accentOf(name)
     let id = typeof o.id === 'string' && ID_RE.test(o.id) ? o.id : ''
     if (!id || taken.has(id)) id = makeId(name, taken)
     taken.add(id)
@@ -163,8 +148,7 @@ function normalize(raw: unknown): AppMeta[] {
       id,
       name,
       desc: typeof o.desc === 'string' ? o.desc.trim().slice(0, 60) : '',
-      c1,
-      c2,
+      accent,
       w: clamp(o.w, 480, 1920, 1100),
       h: clamp(o.h, 360, 1200, 720),
       mode,
@@ -205,13 +189,12 @@ function build(draft: CustomAppDraft): SaveResult {
   if (icon.error) return { ok: false, error: icon.error }
   const route = draft.route.trim()
   if (route && !route.startsWith('/')) return { ok: false, error: '初始路由要以 / 开头' }
-  const [c1, c2] = colorsOf(name, draft.color)
+  const accent = accentFor(name, draft.color)
   const base: AppMeta = {
     id: draft.id ?? '',
     name,
     desc: draft.desc.trim().slice(0, 60),
-    c1,
-    c2,
+    accent,
     w: 1100,
     h: 720,
     mode: draft.mode,
@@ -233,8 +216,8 @@ export function saveCustomApp(draft: CustomAppDraft): SaveResult {
     return { ok: false, error: `最多只能添加 ${MAX_CUSTOM_APPS} 个个人快捷方式` }
   }
   const app: AppMeta = editing
-    ? // 改名字 / 地址不该顺手换配色：没有颜色选择器，编辑一律沿用原来的渐变
-      { ...built.app, id: editing.id, c1: editing.c1, c2: editing.c2 }
+    ? // 改名字 / 地址不该顺手换配色：没有颜色选择器，编辑一律沿用原来的主色
+      { ...built.app, id: editing.id, accent: editing.accent }
     : { ...built.app, id: makeId(built.app.name, new Set([...APPS, ...apps].map((a) => a.id))) }
   const next = editing ? apps.map((a) => (a.id === editing.id ? app : a)) : [...apps, app]
   commit(next)
@@ -260,7 +243,7 @@ export function toDraft(app: AppMeta): CustomAppDraft {
     url: app.url ?? '',
     route: app.route ?? '',
     icon: app.icon ?? '',
-    color: app.c1,
+    color: app.accent,
   }
 }
 

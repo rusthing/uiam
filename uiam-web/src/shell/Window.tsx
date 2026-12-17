@@ -444,7 +444,7 @@ export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
         </div>
         <div className="win-title">
           {app && (
-            <span className="mini" style={{ ['--c1' as string]: app.c1, ['--c2' as string]: app.c2 }}>
+            <span className="mini" style={{ ['--tile-accent' as string]: app.accent }}>
               <AppIcon id={app.id} />
             </span>
           )}
