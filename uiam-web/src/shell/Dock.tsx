@@ -14,11 +14,12 @@ import { useState } from 'react'
 import { useAppMenu } from '../apps/AppMenu'
 import { APP_MAP, useRegistryVersion } from '../apps/meta'
 import { AppTile } from '../apps/AppTile'
+import { PAPER_TONE, tileVars } from '../apps/AppIcon'
 import { cx } from '../components/ui'
 import { useShell } from './state'
 
 const LAUNCH_ICON = (
-  <svg viewBox="0 0 24 24" fill="#fff">
+  <svg viewBox="0 0 24 24" fill="currentColor">
     <rect x="3" y="3" width="5.2" height="5.2" rx="1.5" />
     <rect x="9.4" y="3" width="5.2" height="5.2" rx="1.5" />
     <rect x="15.8" y="3" width="5.2" height="5.2" rx="1.5" />
@@ -35,7 +36,7 @@ const DESK_ICON = (
   <svg
     viewBox="0 0 24 24"
     fill="none"
-    stroke="#fff"
+    stroke="currentColor"
     strokeWidth="1.6"
     strokeLinecap="round"
     strokeLinejoin="round"
@@ -121,7 +122,7 @@ export function Dock() {
           onClick={() => shell.setLaunchpad(!shell.launchpad)}
           aria-label="启动台"
         >
-          <div className="tile" style={{ ['--tile-accent' as string]: '#DCE3EE' }}>
+          <div className="tile" style={tileVars(PAPER_TONE)}>
             {LAUNCH_ICON}
           </div>
           <div className="tip">启动台</div>
@@ -137,7 +138,7 @@ export function Dock() {
           onClick={() => shell.toggleDesktop()}
           aria-label={deskShown ? '还原窗口' : '回到桌面'}
         >
-          <div className="tile" style={{ ['--tile-accent' as string]: '#DCE3EE' }}>
+          <div className="tile" style={tileVars(PAPER_TONE)}>
             {DESK_ICON}
           </div>
           <div className="tip">{deskShown ? '还原窗口' : '回到桌面'}</div>

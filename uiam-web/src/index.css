@@ -83,6 +83,16 @@
   --wg-warn-soft: rgba(255, 159, 10, 0.18);
   --wg-aura: rgba(255, 255, 255, 0.12);
 
+  /* 应用磁贴：随主题换极。具体四色由 AppTile 内联写进 --tile-accent / --tile-ink /
+     --tile-surface / --tile-surface-dark；这里只放两态共用的阴影与状态环 */
+  --tile-shadow:
+    0 2px 7px rgba(16, 18, 32, 0.16), inset 0 0 0 1px rgba(18, 22, 29, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --tile-ring: rgba(18, 22, 29, 0.4);
+  --tile-ring-strong: rgba(18, 22, 29, 0.6);
+  --dock-run: rgba(18, 22, 29, 0.55);
+  --dock-run-glow: transparent;
+
   --wg-bg: rgba(252, 252, 254, 0.9);
   --wg-t1: var(--wg-ink);
   --wg-t2: var(--wg-ink-2);
@@ -137,6 +147,13 @@
   --wg-ok: #5fdc96;
   --wg-warn: #f5c25c;
   --wg-aura: rgba(255, 255, 255, 0.07);
+  --tile-shadow:
+    0 3px 10px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --tile-ring: rgba(255, 255, 255, 0.48);
+  --tile-ring-strong: rgba(255, 255, 255, 0.72);
+  --dock-run: rgba(255, 255, 255, 0.92);
+  --dock-run-glow: rgba(255, 255, 255, 0.65);
 
   --surface-strong: #26262c;
   --surface-sunken: rgba(255, 255, 255, 0.06);
@@ -642,10 +659,16 @@ code,
   flex: 0 0 16px;
   display: grid;
   place-items: center;
-  color: var(--tile-accent, #dce3ee);
+  /* 与磁贴同极：浅色浅染底 + 深墨字形，深色深染底 + 亮主色字形 */
+  color: var(--tile-ink, #4e6da0);
   font-weight: 600;
-  background: #0e131b;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: var(--tile-surface, #f2f4f9);
+  box-shadow: inset 0 0 0 1px rgba(18, 22, 29, 0.08);
+}
+[data-theme='dark'] .win-title .mini {
+  color: var(--tile-accent, #dce3ee);
+  background: var(--tile-surface-dark, #3a404c);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .win-title .mini svg {
   width: 12px;
@@ -1863,9 +1886,9 @@ body.editing .dock {
   width: 4px;
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--dock-run);
   opacity: 0;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 6px var(--dock-run-glow);
   transition:
     width 0.18s,
     opacity 0.18s;
@@ -1879,22 +1902,19 @@ body.editing .dock {
 }
 .dock-item.running .tile {
   box-shadow:
-    0 3px 9px rgba(0, 0, 0, 0.3),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 0 0 1.5px rgba(255, 255, 255, 0.5);
+    var(--tile-shadow),
+    0 0 0 1.5px var(--tile-ring);
 }
 .dock-item.active .tile {
   box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.36),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 0 0 1.5px rgba(255, 255, 255, 0.72);
+    var(--tile-shadow),
+    0 0 0 1.5px var(--tile-ring-strong);
 }
-/* 「回到桌面」：桌面已经露出来时保持一圈高光，提示再点一次是还原，而不是又收起一遍 */
+/* 「回到桌面」：桌面已经露出来时保持一圈描边，提示再点一次是还原，而不是又收起一遍 */
 .dock-item.toggled .tile {
   box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.36),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
-    0 0 0 1.5px rgba(255, 255, 255, 0.72);
+    var(--tile-shadow),
+    0 0 0 1.5px var(--tile-ring-strong);
 }
 /* 固定栏的图标可以拖着重排：给一个「抓得住」的手势提示 */
 .dock-item.pinned {
@@ -2279,17 +2299,21 @@ body.editing .dock {
 .tile {
   display: grid;
   place-items: center;
-  /* 统一墨底 + 主色字形（光轴节点图标系统）：主色由 AppMeta.accent 写进 --tile-accent，
-     与站点 favicon 的 #0E131B 底 / 2px 线 / 实心节点同源；不用渐变、不加高光层 */
-  color: var(--tile-accent, #dce3ee);
+  /* 光轴节点 · 随主题双态（与站点 favicon 的 prefers-color-scheme 同一套极性）：
+     浅色 = 浅染底 surface + 同色相压暗的深墨字形 ink；
+     深色 = 深染底 surfaceDark + 亮主色字形 accent。
+     四色由 AppMeta.tone 写入内联变量，不在这里硬编码单个应用的颜色 */
+  color: var(--tile-ink, #4e6da0);
   font-weight: 500;
   letter-spacing: -0.5px;
-  background: #0e131b;
-  box-shadow:
-    0 3px 9px rgba(0, 0, 0, 0.26),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: var(--tile-surface, #f2f4f9);
+  box-shadow: var(--tile-shadow);
   position: relative;
   overflow: hidden;
+}
+[data-theme='dark'] .tile {
+  color: var(--tile-accent, #dce3ee);
+  background: var(--tile-surface-dark, #3a404c);
 }
 /* 24×24 字形框在 32×32 图标里占 75%，这里让 svg 占磁贴 75% 才是同一比例 */
 .tile svg {

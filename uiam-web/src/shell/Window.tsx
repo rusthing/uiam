@@ -21,7 +21,7 @@
 import { Activity, memo, useEffect, useRef, useState } from 'react'
 import { AppBody } from '../apps'
 import { APP_MAP } from '../apps/meta'
-import { AppIcon } from '../apps/AppIcon'
+import { AppIcon, tileVars } from '../apps/AppIcon'
 import { capsOf } from '../apps/runtime'
 import { openInNewPage, standaloneUrl } from '../apps/standalone'
 import { useToast } from '../components/Toast'
@@ -444,7 +444,7 @@ export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
         </div>
         <div className="win-title">
           {app && (
-            <span className="mini" style={{ ['--tile-accent' as string]: app.accent }}>
+            <span className="mini" style={tileVars(app.tone)}>
               <AppIcon id={app.id} />
             </span>
           )}

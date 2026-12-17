@@ -26,7 +26,7 @@
  * 找不到组件，那个应用在桌面上变成「没接入」——这是改 code 的唯一代价。
  */
 import { useSyncExternalStore } from 'react'
-import { APP_ACCENT } from './AppIcon'
+import { APP_TONE, toneOf, type TileTone } from './AppIcon'
 import type { AppCaps, AppMode } from './runtime'
 
 /** 后台下发的模块联邦坐标；完整 id 为 `${name}/${module}` */
@@ -41,8 +41,8 @@ export interface AppMeta {
   id: string
   name: string
   desc: string
-  /** 图标主色：磁贴统一墨底 #0E131B，字形 / 首字用这个色；内置应用取 APP_ACCENT */
-  accent: string
+  /** 图标极性色值（亮主色 / 深墨 / 浅染底 / 深染底）：内置应用取 APP_TONE，目录新应用与自定义现算 */
+  tone: TileTone
   /** 默认窗口尺寸，实际开窗时会按视口裁一下 */
   w: number
   h: number
@@ -101,15 +101,15 @@ function webUrl(key: string, fallback: string): string {
 /**
  * 内置应用：**渲染器 + 外观参考 + 离线兜底**。
  *
- * 这里的 `mode` / `w` / `h` / `accent` / `route` 是前端的事实；`name` / `desc` /
+ * 这里的 `mode` / `w` / `h` / `tone` / `route` 是前端的事实；`name` / `desc` /
  * `url` 在目录可用时会被 adm 下发的值覆盖（`url` 只作联邦失败的独立出口）。
- * 图标主色统一来自 `AppIcon` 的 `APP_ACCENT`，与站点 favicon 同一份单一真源。
+ * 图标极性统一来自 `AppIcon` 的 `APP_TONE`，与站点 favicon 同一份单一真源。
  */
 export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'gateway',    name: '网关配置',
     desc: '网关配置的编辑、发布与回滚',
-    accent: APP_ACCENT['gateway'],
+    tone: APP_TONE['gateway'],
     w: 1200,
     h: 680,
     mode: 'internal',
@@ -117,7 +117,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'api',    name: '接口速查',
     desc: '系统对外提供的全部接口',
-    accent: APP_ACCENT['api'],
+    tone: APP_TONE['api'],
     w: 860,
     h: 600,
     mode: 'internal',
@@ -125,7 +125,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'settings',    name: '系统设置',
     desc: '外观、操作者与桌面布局',
-    accent: APP_ACCENT['settings'],
+    tone: APP_TONE['settings'],
     w: 760,
     h: 560,
     mode: 'internal',
@@ -133,7 +133,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'life',    name: '生活',
     desc: '天气、日历与时钟',
-    accent: APP_ACCENT['life'],
+    tone: APP_TONE['life'],
     w: 900,
     h: 680,
     mode: 'internal',
@@ -141,7 +141,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'about',    name: '关于 uiam',
     desc: '版本、设计约束与生效路径',
-    accent: APP_ACCENT['about'],
+    tone: APP_TONE['about'],
     w: 640,
     h: 500,
     mode: 'internal',
@@ -149,7 +149,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'msg',    name: '消息中心',
     desc: '消息模板、通道与投递记录',
-    accent: APP_ACCENT['msg'],
+    tone: APP_TONE['msg'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -160,7 +160,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'alarm',    name: '报警中心',
     desc: '报警规则、事件与处置记录',
-    accent: APP_ACCENT['alarm'],
+    tone: APP_TONE['alarm'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -170,7 +170,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'dbz',    name: '数据改变捕获器',
     desc: 'Debezium 连接器与同步位点',
-    accent: APP_ACCENT['dbz'],
+    tone: APP_TONE['dbz'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -180,7 +180,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'syn',    name: '同步控制台',
     desc: '同步任务、试跑与投递记录',
-    accent: APP_ACCENT['syn'],
+    tone: APP_TONE['syn'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -190,7 +190,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'adm',    name: '后台管理',
     desc: '账号、角色、菜单与登录审计',
-    accent: APP_ACCENT['adm'],
+    tone: APP_TONE['adm'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -204,7 +204,7 @@ export const BUILTIN_APPS: AppMeta[] = [
     // appSource=uiam 是告诉 admin-web「你在 uiam 外壳里」，让它隐藏自己的退出入口。
     id: 'admin-web',    name: '柳化控股',
     desc: '老系统入口：生产、设备、能源等业务模块',
-    accent: APP_ACCENT['admin-web'],
+    tone: APP_TONE['admin-web'],
     w: 1680,
     h: 920,
     mode: 'iframe',
@@ -214,7 +214,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'dtw',    name: '人员定位',
     desc: '定位数据接入与报警联调',
-    accent: APP_ACCENT['dtw'],
+    tone: APP_TONE['dtw'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -224,7 +224,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'dcc',    name: '数据检查中心',
     desc: '检查项、树形分组、数据源与运行记录',
-    accent: APP_ACCENT['dcc'],
+    tone: APP_TONE['dcc'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -234,7 +234,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'ieh',    name: '导入导出中心',
     desc: 'CSV/Excel/JSON 导入、导出与运行记录',
-    accent: APP_ACCENT['ieh'],
+    tone: APP_TONE['ieh'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -244,7 +244,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'jobx',    name: '计划任务',
     desc: '周期任务的注册、日志与重放',
-    accent: APP_ACCENT['jobx'],
+    tone: APP_TONE['jobx'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -254,7 +254,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'oss',    name: '对象存储',
     desc: '存储桶、文件引用与上传下载',
-    accent: APP_ACCENT['oss'],
+    tone: APP_TONE['oss'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -264,7 +264,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'pong',    name: '网络拨测中心',
     desc: '目标、分组、拨测记录与通知配置',
-    accent: APP_ACCENT['pong'],
+    tone: APP_TONE['pong'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -274,7 +274,7 @@ export const BUILTIN_APPS: AppMeta[] = [
   {
     id: 'smw',    name: '状态机工作流',
     desc: '流程定义、实例任务、补偿与域授权',
-    accent: APP_ACCENT['smw'],
+    tone: APP_TONE['smw'],
     w: 1680,
     h: 920,
     mode: 'federation',
@@ -287,7 +287,7 @@ const BUILTIN_MAP: Record<string, AppMeta> = Object.fromEntries(
   BUILTIN_APPS.map((app) => [app.id, app]),
 )
 
-/** 没有登记外观的应用按编码取一个业务主色：同一个编码每次颜色都一样，不会闪；都落在墨底上够亮 */
+/** 没有登记外观的应用按编码取一个业务亮主色：同一个编码每次颜色都一样，不会闪；两套主题都从它派生 */
 const FALLBACK_ACCENTS: string[] = [
   '#9A8CFF',
   '#3AD39F',
@@ -374,13 +374,14 @@ function fromRow(row: DirectoryRow): AppMeta {
         : lookMode === 'federation' || lookMode === 'internal'
           ? lookMode
           : byUrl
-  const accent = look ? look.accent : accentOf(row.code)
+  // 内置应用直接用生成好的四色；目录里新加的编码只有一个哈希亮主色，现算同一套极性
+  const tone = look ? look.tone : toneOf(accentOf(row.code))
   return {
     id: row.code,
     name: row.name || look?.name || row.code,
     // 简介以 adm 的备注为准；没填就沿用内置描述，别让磁贴下面空白
     desc: row.remark?.trim() || look?.desc || '',
-    accent,
+    tone,
     w: look?.w ?? (remote ? 1680 : 1200),
     h: look?.h ?? (remote ? 920 : 760),
     mode,

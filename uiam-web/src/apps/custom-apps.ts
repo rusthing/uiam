@@ -20,6 +20,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { readPref, subscribePrefs, writePref } from '../lib/preferences'
+import { toneOf } from './AppIcon'
 import { APPS, applyCustomApps, accentOf, type AppMeta } from './meta'
 
 const KEY = 'uiam-apps'
@@ -139,7 +140,8 @@ function normalize(raw: unknown): AppMeta[] {
     const icon = checkIcon(typeof o.icon === 'string' ? o.icon : '')
     if (icon.error) continue
     const route = typeof o.route === 'string' ? o.route.trim() : ''
-    // 主色：`accent` 是现格式；旧偏好里存的是渐变 `c1`，读回来取起点色兼容
+    // 主色：`accent` 是现格式；旧偏好里存的是渐变 `c1`，读回来取起点色兼容。
+    // 存的始终是亮主色，两套极性由 `toneOf` 现算，不把色值写死进偏好
     const accent = isHex(o.accent) ? o.accent : isHex(o.c1) ? o.c1 : accentOf(name)
     let id = typeof o.id === 'string' && ID_RE.test(o.id) ? o.id : ''
     if (!id || taken.has(id)) id = makeId(name, taken)
@@ -148,7 +150,7 @@ function normalize(raw: unknown): AppMeta[] {
       id,
       name,
       desc: typeof o.desc === 'string' ? o.desc.trim().slice(0, 60) : '',
-      accent,
+      tone: toneOf(accent),
       w: clamp(o.w, 480, 1920, 1100),
       h: clamp(o.h, 360, 1200, 720),
       mode,
@@ -189,12 +191,12 @@ function build(draft: CustomAppDraft): SaveResult {
   if (icon.error) return { ok: false, error: icon.error }
   const route = draft.route.trim()
   if (route && !route.startsWith('/')) return { ok: false, error: '初始路由要以 / 开头' }
-  const accent = accentFor(name, draft.color)
+  const tone = toneOf(accentFor(name, draft.color))
   const base: AppMeta = {
     id: draft.id ?? '',
     name,
     desc: draft.desc.trim().slice(0, 60),
-    accent,
+    tone,
     w: 1100,
     h: 720,
     mode: draft.mode,
@@ -216,8 +218,8 @@ export function saveCustomApp(draft: CustomAppDraft): SaveResult {
     return { ok: false, error: `最多只能添加 ${MAX_CUSTOM_APPS} 个个人快捷方式` }
   }
   const app: AppMeta = editing
-    ? // 改名字 / 地址不该顺手换配色：没有颜色选择器，编辑一律沿用原来的主色
-      { ...built.app, id: editing.id, accent: editing.accent }
+    ? // 改名字 / 地址不该顺手换配色：没有颜色选择器，编辑一律沿用原来的极性色值
+      { ...built.app, id: editing.id, tone: editing.tone }
     : { ...built.app, id: makeId(built.app.name, new Set([...APPS, ...apps].map((a) => a.id))) }
   const next = editing ? apps.map((a) => (a.id === editing.id ? app : a)) : [...apps, app]
   commit(next)
@@ -243,7 +245,7 @@ export function toDraft(app: AppMeta): CustomAppDraft {
     url: app.url ?? '',
     route: app.route ?? '',
     icon: app.icon ?? '',
-    color: app.accent,
+    color: app.tone.accent,
   }
 }
 
