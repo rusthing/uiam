@@ -207,7 +207,7 @@
 {"m": "GET", "p": "/uiam/site/public", "a": "authz", "g": "015001002"}
 {"m": "PUT", "p": "/uiam/site", "a": "authz", "g": "015001002"}
 {"m": "GET", "p": "/uiam/widgets", "a": "authz", "g": "015001003"}
-{"m": "GET", "p": "/uiam/widgets/layout", "a": "authz", "g": "015001003"}
-{"m": "GET", "p": "/uiam/widgets/layout/manage", "a": "authz", "g": "015001003"}
+{"m": "GET", "p": "/uiam/widgets/layout", "a": "authz", "g": "001005014"}
+{"m": "GET", "p": "/uiam/widgets/layout/manage", "a": "authz", "g": "001005014"}
 {"m": "POST", "p": "/uiam/widgets/register", "a": "authz", "g": "015001003"}
-{"m": "PUT", "p": "/uiam/widgets/layout", "a": "authz", "g": "015001003"}
+{"m": "PUT", "p": "/uiam/widgets/layout", "a": "authz", "g": "001005014"}

@@ -34,6 +34,12 @@
 因此这三个应用不声明 `menu.jsonl`：桌面应用目录来自 `adm_app`，窗口内的导航由
 uiam-web 自己的 `BUILTIN_APPS` 渲染。
 
+**跨树引用**：`/uiam/widgets/layout`、`/uiam/widgets/layout/manage`、`PUT /uiam/widgets/layout`
+属于「桌面布局」这个概念，声明在 adm 树的 `001005014`（与 `GET /adm/role/options/desktop-layout`
+同域），因此 `g` 指过去而不在本文件重复建组——同一概念只在一个地方声明，避免出现两套
+同名权限、URN 被来回重指。`015001003 桌面组件` 只保留组件清单与注册（`GET /uiam/widgets`、
+`POST /uiam/widgets/register`）。
+
 ## 改路由时的顺序
 
 ```bash
