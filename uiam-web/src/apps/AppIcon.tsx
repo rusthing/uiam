@@ -282,14 +282,19 @@ export function AppIcon({ id }: { id: string }) {
     case 'settings':
       return (
         <Glyph>
-          <g fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" opacity=".62">
-            <path d="M3.6 6.8h16.8" />
-            <path d="M3.6 12h16.8" />
-            <path d="M3.6 17.2h16.8" />
-          </g>
-          <circle cx="8.6" cy="6.8" r="2.6" />
-          <circle cx="15.4" cy="12" r="2.6" />
-          <circle cx="10.2" cy="17.2" r="2.6" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+            <rect
+              key={deg}
+              x="10.4"
+              y="2.4"
+              width="3.2"
+              height="3.6"
+              rx="1.5"
+              transform={`rotate(${deg} 12 12)`}
+            />
+          ))}
+          <circle cx="12" cy="12" r="7.1" />
+          <circle cx="12" cy="12" r="2.9" fill={HOLE} />
         </Glyph>
       )
     case 'life':
