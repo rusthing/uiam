@@ -150,12 +150,12 @@ export function AppIcon({ id }: { id: string }) {
     case 'syn':
       return (
         <Glyph>
-          <g fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
-            <path d="M5.99 9.81a6.4 6.4 0 0 1 12.02 0" />
-            <path d="M18.01 14.19a6.4 6.4 0 0 1-12.02 0" />
+          <g fill="none" stroke="currentColor" strokeWidth="3.3">
+            <path d="M5.7 9.7a6.5 6.5 0 0 1 12.6 0" />
+            <path d="M18.3 14.3a6.5 6.5 0 0 1-12.6 0" />
           </g>
-          <path d="M18.01 9.81 13.6 7.6v4.4Z" />
-          <path d="M5.99 14.19 10.4 16.4v-4.4Z" />
+          <path d="M21.4 7V12.2L16.4 9.6Z" />
+          <path d="M2.6 17V11.8L7.6 14.4Z" />
         </Glyph>
       )
     case 'adm':
@@ -253,13 +253,15 @@ export function AppIcon({ id }: { id: string }) {
     case 'gateway':
       return (
         <Glyph>
-          <circle cx="7.4" cy="12" r="3.5" />
-          <g fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round">
-            <path d="M10.9 12c3.2 0 3-5.8 6.3-5.8h1.4" />
-            <path d="M10.9 12c3.2 0 3 5.8 6.3 5.8h1.4" />
+          <path d="M2.2 9.4h7.2v5.2H2.2Z" />
+          <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+            <path d="M9.4 12h4.6" />
+            <path d="M9.4 12c0-3.6 3.4-4.4 3.4-7.4h3.4" />
+            <path d="M9.4 12c0 3.6 3.4 4.4 3.4 7.4h3.4" />
           </g>
-          <circle cx="19.4" cy="6.2" r="2.3" opacity=".6" />
-          <circle cx="19.4" cy="17.8" r="2.3" opacity=".6" />
+          <circle cx="19.4" cy="4.4" r="2.4" />
+          <circle cx="19.4" cy="12" r="2.4" />
+          <circle cx="19.4" cy="19.6" r="2.4" />
         </Glyph>
       )
     case 'api':
