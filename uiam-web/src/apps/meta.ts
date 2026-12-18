@@ -41,7 +41,7 @@ export interface AppMeta {
   id: string
   name: string
   desc: string
-  /** 图标极性色值（亮主色 / 深墨 / 浅染底 / 深染底）：内置应用取 APP_TONE，目录新应用与自定义现算 */
+  /** 图标磁贴的三段色（top / mid / bottom）：内置应用取 APP_TONE，目录新应用与自定义现算 */
   tone: TileTone
   /** 默认窗口尺寸，实际开窗时会按视口裁一下 */
   w: number
@@ -103,7 +103,7 @@ function webUrl(key: string, fallback: string): string {
  *
  * 这里的 `mode` / `w` / `h` / `tone` / `route` 是前端的事实；`name` / `desc` /
  * `url` 在目录可用时会被 adm 下发的值覆盖（`url` 只作联邦失败的独立出口）。
- * 图标极性统一来自 `AppIcon` 的 `APP_TONE`，与站点 favicon 同一份单一真源。
+ * 图标磁贴色统一来自 `AppIcon` 的 `APP_TONE`（一个应用一把色相，见该文件说明）。
  */
 export const BUILTIN_APPS: AppMeta[] = [
   {
@@ -383,7 +383,7 @@ function fromRow(row: DirectoryRow): AppMeta {
         : lookMode === 'federation' || lookMode === 'internal'
           ? lookMode
           : byUrl
-  // 内置应用直接用生成好的四色；目录里新加的编码只有一个哈希亮主色，现算同一套极性
+  // 内置应用直接用策展色；目录里新加的编码只有一个哈希主色，现算同一套明暗
   const tone = look ? look.tone : toneOf(accentOf(row.code))
   return {
     id: row.code,

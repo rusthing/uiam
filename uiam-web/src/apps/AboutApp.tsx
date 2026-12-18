@@ -5,7 +5,7 @@
  * 先看网关的 /health 里 config-state，而不是怀疑 uiam 没保存——uiam 只负责把
  * 内容写进 Consul KV，转发路径上根本没有它。
  */
-import { APP_TONE, tileVars } from './AppIcon'
+import { AppIcon, APP_TONE, tileVars } from './AppIcon'
 
 export function AboutApp() {
   return (
@@ -19,11 +19,9 @@ export function AboutApp() {
               height: 52,
               borderRadius: '26%',
               ...tileVars(APP_TONE.uiam),
-              fontSize: 22,
-              fontWeight: 700,
             }}
           >
-            U
+            <AppIcon id="uiam" />
           </div>
           <div>
             <div className="pane-title">uiam</div>

@@ -141,7 +141,7 @@ function normalize(raw: unknown): AppMeta[] {
     if (icon.error) continue
     const route = typeof o.route === 'string' ? o.route.trim() : ''
     // 主色：`accent` 是现格式；旧偏好里存的是渐变 `c1`，读回来取起点色兼容。
-    // 存的始终是亮主色，两套极性由 `toneOf` 现算，不把色值写死进偏好
+    // 存的始终是主色，磁贴的明暗由 `toneOf` 现算，不把三段色写死进偏好
     const accent = isHex(o.accent) ? o.accent : isHex(o.c1) ? o.c1 : accentOf(name)
     let id = typeof o.id === 'string' && ID_RE.test(o.id) ? o.id : ''
     if (!id || taken.has(id)) id = makeId(name, taken)
@@ -218,7 +218,7 @@ export function saveCustomApp(draft: CustomAppDraft): SaveResult {
     return { ok: false, error: `最多只能添加 ${MAX_CUSTOM_APPS} 个个人快捷方式` }
   }
   const app: AppMeta = editing
-    ? // 改名字 / 地址不该顺手换配色：没有颜色选择器，编辑一律沿用原来的极性色值
+    ? // 改名字 / 地址不该顺手换配色：没有颜色选择器，编辑一律沿用原来的主色
       { ...built.app, id: editing.id, tone: editing.tone }
     : { ...built.app, id: makeId(built.app.name, new Set([...APPS, ...apps].map((a) => a.id))) }
   const next = editing ? apps.map((a) => (a.id === editing.id ? app : a)) : [...apps, app]
@@ -245,7 +245,7 @@ export function toDraft(app: AppMeta): CustomAppDraft {
     url: app.url ?? '',
     route: app.route ?? '',
     icon: app.icon ?? '',
-    color: app.tone.accent,
+    color: app.tone.mid,
   }
 }
 
