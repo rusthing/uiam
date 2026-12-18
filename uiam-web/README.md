@@ -274,6 +274,12 @@ src/
 字形是实心块面 + 半透明暗孔（不是线条）：50px 的 Dock 里线条会糊成一片。
 目录新应用与自定义快捷方式只有一个自选色，`toneOf()` 会先把亮度压进白字站得住的区间。
 
+**平台外的工具也有字形**：Magic-API、Consul、Redis Insight、DBX、PowerJob、RabbitMQ、
+Node-RED 这七个既有工具不是 adm 里的业务应用，但值得长一张脸。认脸在 `glyphOf()`：
+先按编码精确命中，编码不如愿（`redisinsight`、`node_red`、带前后缀的）再拿编码和名字
+过一遍 `SKIN_RULES` 的正则；命中后连色相一起接管 `APP_TONE`，所以它们和内置应用同一套
+材质，不用在后台配图片。目录里其它编码照旧走哈希主色 + 名字首字。
+
 ## 桌面组件外观与玻璃
 
 `src/shell/widgetAppearance.ts` 把 macOS 27 的三组设置映射成全局令牌：

@@ -11,11 +11,9 @@
  * 目录里新加的业务应用（财务、人事…）没有，走首字兜底，比一个空方块更好认。
  */
 import type { CSSProperties } from 'react'
-import { APP_MAP, BUILTIN_APPS } from './meta'
-import { AppIcon, tileVars } from './AppIcon'
+import { APP_MAP } from './meta'
+import { AppIcon, glyphOf, tileVars } from './AppIcon'
 import { cx } from '../components/ui'
-
-const HAS_GLYPH = new Set(BUILTIN_APPS.map((app) => app.id))
 
 export function AppTile({
   id,
@@ -28,6 +26,8 @@ export function AppTile({
 }) {
   const app = APP_MAP[id]
   if (!app) return null
+  // 图片地址优先；没有图片再找矢量字形（内置应用 + 认得出的第三方工具），都没有就退名字首字
+  const glyph = app.icon ? undefined : glyphOf(id, app.name)
   return (
     <div
       className={cx('tile', className)}
@@ -35,8 +35,8 @@ export function AppTile({
     >
       {app.icon ? (
         <img className="tile-img" src={app.icon} alt="" loading="lazy" />
-      ) : HAS_GLYPH.has(id) ? (
-        <AppIcon id={id} />
+      ) : glyph ? (
+        <AppIcon id={glyph} />
       ) : (
         <span className="tile-letter" aria-hidden="true">
           {Array.from(app.name)[0] ?? '?'}

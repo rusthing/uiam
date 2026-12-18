@@ -26,7 +26,7 @@
  * 找不到组件，那个应用在桌面上变成「没接入」——这是改 code 的唯一代价。
  */
 import { useSyncExternalStore } from 'react'
-import { APP_TONE, toneOf, type TileTone } from './AppIcon'
+import { APP_TONE, glyphOf, toneOf, type TileTone } from './AppIcon'
 import type { AppCaps, AppMode } from './runtime'
 
 /** 后台下发的模块联邦坐标；完整 id 为 `${name}/${module}` */
@@ -383,8 +383,9 @@ function fromRow(row: DirectoryRow): AppMeta {
         : lookMode === 'federation' || lookMode === 'internal'
           ? lookMode
           : byUrl
-  // 内置应用直接用策展色；目录里新加的编码只有一个哈希主色，现算同一套明暗
-  const tone = look ? look.tone : toneOf(accentOf(row.code))
+  // 内置应用与认得出的工具应用直接用策展色；目录里其它新编码只有一个哈希主色，现算同一套明暗
+  const glyph = glyphOf(row.code, row.name)
+  const tone = look ? look.tone : glyph ? APP_TONE[glyph] : toneOf(accentOf(row.code))
   return {
     id: row.code,
     name: row.name || look?.name || row.code,

@@ -49,7 +49,40 @@ export const APP_TONE: Record<string, TileTone> = {
   about: { top: '#9794BE', mid: '#7E7AA8', bottom: '#5C5782' },
   profile: { top: '#7A97B3', mid: '#5E7E9D', bottom: '#3D5B78' },
   uiam: { top: '#7B97B3', mid: '#5F7D9D', bottom: '#3E5B78' },
+  // 平台外的既有工具：不是 adm 里的业务应用，字形按编码（或名字）认，见 `glyphOf()`
+  'magic-api': { top: '#B287D0', mid: '#9459BE', bottom: '#6D4490' },
+  consul: { top: '#C984A2', mid: '#B4547E', bottom: '#844061' },
+  'redis-insight': { top: '#C87171', mid: '#B23A3A', bottom: '#832E30' },
+  dbx: { top: '#758AA8', mid: '#3F5C86', bottom: '#304667' },
+  powerjob: { top: '#A2B65E', mid: '#7E9A1F', bottom: '#5E731D' },
+  rabbitmq: { top: '#D59954', mid: '#C47112', bottom: '#905514' },
+  'node-red': { top: '#AE7166', mid: '#8F3A2A', bottom: '#6A2E25' },
   paper: { top: '#7C8289', mid: '#646A70', bottom: '#43484E' },
+}
+
+/** 有矢量字形的编码；`AppTile` 用它判断「画矢量图还是退回名字首字」 */
+export const GLYPH_IDS = new Set(Object.keys(APP_TONE).filter((id) => id !== 'paper'))
+
+/**
+ * 第三方工具的认脸规则：adm 里的编码是数据，可能写成 `redis-insight` 也可能写成
+ * `redisinsight`，中文名各省一份，所以编码之外再按名字兜底一次。
+ */
+const SKIN_RULES: ReadonlyArray<readonly [string, RegExp]> = [
+  ['magic-api', /magic/i],
+  ['consul', /consul/i],
+  ['redis-insight', /redis/i],
+  ['dbx', /dbx|datagrip|navicat|dbeaver/i],
+  ['powerjob', /power\s?-?job/i],
+  ['rabbitmq', /rabbit/i],
+  ['node-red', /node\s?-?red/i],
+]
+
+/** 编码直接命中内置 / 工具字形就用它；否则按编码 + 名字再猜一次；都没有返回 undefined（走首字） */
+export function glyphOf(code: string, name?: string): string | undefined {
+  if (GLYPH_IDS.has(code)) return code
+  const hay = `${code} ${name ?? ''}`
+  for (const [id, re] of SKIN_RULES) if (re.test(hay)) return id
+  return undefined
 }
 
 /** 身份色（= 磁贴中部），给需要单色的地方用 */
@@ -343,6 +376,85 @@ export function AppIcon({ id }: { id: string }) {
         <Glyph>
           <rect x="2.8" y="9.6" width="18.4" height="4.8" rx="2.4" opacity=".5" />
           <circle cx="12" cy="12" r="3.1" />
+        </Glyph>
+      )
+    case 'magic-api':
+      return (
+        <Glyph>
+          <path d="M4.2 19.8 14.2 9.8" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M12.6 8.2 16.2 4.6l3.2 3.2-3.6 3.6Z" />
+          <path d="M18.6 12.4 21.4 9.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="20.4" cy="17.6" r="1.7" />
+          <circle cx="6.4" cy="5.6" r="1.5" opacity=".55" />
+        </Glyph>
+      )
+    case 'consul':
+      return (
+        <Glyph>
+          <g fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+            <path d="M12 8.6V6.2" />
+            <path d="M9.4 14.6 6.8 16.4" />
+            <path d="M14.6 14.6 17.2 16.4" />
+          </g>
+          <circle cx="12" cy="4" r="2.9" />
+          <circle cx="5" cy="18.4" r="2.9" />
+          <circle cx="19" cy="18.4" r="2.9" />
+          <circle cx="12" cy="13" r="4" />
+        </Glyph>
+      )
+    case 'redis-insight':
+      return (
+        <Glyph>
+          <path d="M13.8 2.6 6.2 13.6h4.8L9.6 21.4 17.6 10.2h-5Z" />
+          <circle cx="19.2" cy="4.6" r="1.9" opacity=".7" />
+        </Glyph>
+      )
+    case 'dbx':
+      return (
+        <Glyph>
+          <path d="M12 2.6c4.6 0 8.2 1.6 8.2 3.6v11.6c0 2-3.6 3.6-8.2 3.6s-8.2-1.6-8.2-3.6V6.2c0-2 3.6-3.6 8.2-3.6Z" />
+          <ellipse cx="12" cy="6.2" rx="8.2" ry="3.6" fill={HOLE} />
+          <path
+            d="M4 9.9c1.4 1.5 4.4 2.4 8 2.4s6.6-.9 8-2.4"
+            fill="none"
+            stroke={HOLE}
+            strokeWidth="1.7"
+          />
+          <path
+            d="M4 15.6c1.4 1.5 4.4 2.4 8 2.4s6.6-.9 8-2.4"
+            fill="none"
+            stroke={HOLE}
+            strokeWidth="1.7"
+          />
+        </Glyph>
+      )
+    case 'powerjob':
+      return (
+        <Glyph>
+          <path d="M4.4 3.2h15.2L12 11.4Z" />
+          <path d="M4.4 20.8h15.2L12 12.6Z" />
+        </Glyph>
+      )
+    case 'rabbitmq':
+      return (
+        <Glyph>
+          <ellipse cx="7.4" cy="6" rx="2.1" ry="4" transform="rotate(-14 7.4 6)" />
+          <ellipse cx="16.6" cy="6" rx="2.1" ry="4" transform="rotate(14 16.6 6)" />
+          <circle cx="12" cy="14.6" r="6.6" />
+          <circle cx="9.4" cy="13.4" r="1.2" fill={HOLE} />
+          <circle cx="14.6" cy="13.4" r="1.2" fill={HOLE} />
+        </Glyph>
+      )
+    case 'node-red':
+      return (
+        <Glyph>
+          <rect x="1.8" y="2.6" width="6.8" height="6.8" rx="2.4" />
+          <rect x="1.8" y="14.6" width="6.8" height="6.8" rx="2.4" opacity=".72" />
+          <circle cx="18.2" cy="12" r="4" />
+          <g fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+            <path d="M8.6 6.6c5 .8 4.6 4.2 5.9 5.1" />
+            <path d="M8.6 17.4c5-.8 4.6-4.2 5.9-5.1" opacity=".72" />
+          </g>
         </Glyph>
       )
     default:
