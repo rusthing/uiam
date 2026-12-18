@@ -152,7 +152,7 @@ const ShellActionsContext = createContext<ShellActions | null>(null)
 /**
  * 只装「开窗时指定的初始路由」。
  *
- * 联邦入口要在挂载时读一次它（账户菜单「个人中心」→ adm /profile），但它不该
+ * 联邦入口要在挂载时读一次它（调用方指定某个应用的子页时），但它不该
  * 为此订阅整份 ShellContext：wins 在聚焦、改大小时每帧都换，而 federated 窗口里
  * 跑的是整棵远程应用，跟着重渲染一次就是几百个组件。routes 只在带 route 开窗时
  * 才变，单独一层 context 让这些远程应用彻底不参与外壳的高频更新。
@@ -491,7 +491,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setLaunchpad(false)
       return
     }
-    // 指定初始路由时（如账户菜单「个人中心」→ adm /profile）记下来，供联邦入口
+    // 指定初始路由时（如从快捷入口直达某个应用的子页）记下来，供联邦入口
     // 挂载时用；已经开着的窗口不重置，避免打断用户当前所在页面。
     if (route) {
       setRoutes((prev) => ({ ...prev, [id]: route }))

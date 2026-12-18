@@ -156,8 +156,8 @@ function AccountMenu() {
 
   const openProfile = () => {
     setOpen(false)
-    // 个人中心 / 改口令在后台管理（adm）里，定位到它的 /profile；窗口已开则直接抬前
-    shell.openApp('adm', '/profile')
+    // 个人中心是外壳自带的独立应用，不再跳 adm 的 /profile
+    shell.openApp('profile')
   }
 
   const openCredentials = () => {

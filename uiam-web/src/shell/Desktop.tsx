@@ -68,16 +68,11 @@ const WIDGET_APP: Partial<Record<WidgetId, string>> = {
   calendar: 'life',
   count: 'gateway',
   enabled: 'gateway',
-  user: 'adm',
+  user: 'profile',
   nodes: 'gateway',
   releases: 'gateway',
   unpushed: 'gateway',
   attention: 'gateway',
-}
-
-/** 点卡片时带入的窗口初始路由；只有用户卡需要直达个人中心 */
-const WIDGET_ROUTE: Partial<Record<WidgetId, string>> = {
-  user: '/profile',
 }
 
 interface Metrics {
@@ -676,7 +671,7 @@ export function Desktop() {
         shell.setLaunchpad(true)
         return
       }
-      shell.openApp(appId, WIDGET_ROUTE[id])
+      shell.openApp(appId)
     },
     [shell.openApp, shell.setLaunchpad],
   )

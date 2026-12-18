@@ -107,6 +107,15 @@ function webUrl(key: string, fallback: string): string {
  */
 export const BUILTIN_APPS: AppMeta[] = [
   {
+    // 登录账号的自助面板：属于外壳能力，不是 adm 目录授权项，目录为空/失败也保留
+    id: 'profile',    name: '个人中心',
+    desc: '账号资料、登录口令、角色权限与应用凭证',
+    tone: APP_TONE['profile'],
+    w: 860,
+    h: 600,
+    mode: 'internal',
+  },
+  {
     id: 'gateway',    name: '网关配置',
     desc: '网关配置的编辑、发布与回滚',
     tone: APP_TONE['gateway'],
@@ -424,11 +433,26 @@ let customApps: AppMeta[] = []
 let version = 0
 const listeners = new Set<() => void>()
 
+/**
+ * 外壳自带、不受 adm 应用目录授权控制的内置面板：登录账号自己的个人中心。
+ * 目录为空（账号没被授权任何业务应用）时也必须能改口令、看自己的资料。
+ */
+const SHELL_APP_IDS = ['profile'] as const
+
 function rebuild(): void {
   const base: AppMeta[] = directoryLoaded
     ? directoryRows.map(fromRow)
     : BUILTIN_APPS.slice()
   const taken = new Set(base.map((app) => app.id))
+  // 目录里若将来也登记了同 code 的 profile 行，就用目录那行（fromRow 认 BUILTIN_MAP
+  // 里的内置渲染器），不重复追加；否则始终补在末尾，保证入口永远存在。
+  for (const id of SHELL_APP_IDS) {
+    if (taken.has(id)) continue
+    const shellApp = BUILTIN_MAP[id]
+    if (!shellApp) continue
+    base.push(shellApp)
+    taken.add(id)
+  }
   // 个人快捷方式不能占用目录里的编码：那是应用定义，不是偏好
   const extra = customApps.filter((app) => !taken.has(app.id))
   APPS.length = 0

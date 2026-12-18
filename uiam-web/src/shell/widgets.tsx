@@ -874,7 +874,7 @@ function UserWidget({ size }: { size: WidgetSize }) {
               </div>
             )}
           </div>
-          <button className="wu-btn" data-wg-no-drag onClick={() => openApp('adm', '/profile')}>
+          <button className="wu-btn" data-wg-no-drag onClick={() => openApp('profile')}>
             个人中心
           </button>
         </>

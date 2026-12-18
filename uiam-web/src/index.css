@@ -1420,13 +1420,21 @@ html[data-wg-fallback='opaque'] .widget::after {
   gap: 6px;
   font-size: 11px;
   color: var(--wg-t1);
-  cursor: default;
+  cursor: pointer;
   border-radius: 10px;
   padding: 3px 0;
   transition: background 0.14s var(--ease-soft);
   background: none;
   border: none;
   font-family: inherit;
+}
+/* 卡片本身（点空白处唤出启动台）保持普通箭头；只有应用磁贴是手型 */
+.widget[data-id='apps'] {
+  cursor: default;
+}
+/* 编辑桌面时整卡可拖：磁贴跟随父级 grab / grabbing */
+.widgets.editing .wg-app {
+  cursor: inherit;
 }
 .wg-app:hover {
   background: rgba(128, 128, 128, 0.14);

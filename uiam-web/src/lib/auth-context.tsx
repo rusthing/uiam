@@ -27,6 +27,7 @@ import {
   loginWithPassword,
   logoutRemote,
   readSession,
+  saveSession,
   subscribeSessionExpired,
   type AuthSession,
 } from './auth-core'
@@ -40,6 +41,8 @@ interface AuthState {
   authRequired: boolean
   login: (account: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  /** 局部更新本地会话（改头像 / 改完口令清掉初始口令标记）；同源其它标签页经 storage 事件同步 */
+  updateSession: (patch: Partial<AuthSession>) => void
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -90,9 +93,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null)
   }, [])
 
+  const updateSession = useCallback((patch: Partial<AuthSession>) => {
+    setSession((previous) => {
+      if (!previous) return previous
+      const next = { ...previous, ...patch }
+      saveSession(next)
+      return next
+    })
+  }, [])
+
   const value = useMemo<AuthState>(
-    () => ({ session, authRequired: AUTH_REQUIRED, login, logout }),
-    [session, login, logout],
+    () => ({ session, authRequired: AUTH_REQUIRED, login, logout, updateSession }),
+    [session, login, logout, updateSession],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

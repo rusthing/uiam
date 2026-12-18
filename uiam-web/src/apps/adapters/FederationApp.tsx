@@ -151,7 +151,7 @@ export function FederationApp({ app }: { app: AppMeta }) {
   // 「多开几个窗体就卡」的主要放大器。
   const { setWinTitle, setWinPath } = useShellActions()
   const routes = useShellRoutes()
-  // openApp(id, route) 的覆盖（账户菜单「个人中心」跳 adm /profile）；没有则用 meta 默认。
+  // openApp(id, route) 的覆盖（由调用方指定初始子页）；没有则用 meta 默认。
   const initialPath = routes[app.id] ?? app.route ?? '/'
   const onRoute = useCallback(
     (path: string, title: string) => {

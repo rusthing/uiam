@@ -19,6 +19,7 @@ import { APP_MAP } from './meta'
 import type { AppMeta } from './meta'
 
 const GatewayApp = lazy(() => import('./GatewayApp').then((m) => ({ default: m.GatewayApp })))
+const ProfileApp = lazy(() => import('./ProfileApp').then((m) => ({ default: m.ProfileApp })))
 const LifeApp = lazy(() => import('./LifeApp').then((m) => ({ default: m.LifeApp })))
 const ApiApp = lazy(() => import('./ApiApp').then((m) => ({ default: m.ApiApp })))
 const SettingsApp = lazy(() => import('./SettingsApp').then((m) => ({ default: m.SettingsApp })))
@@ -26,6 +27,8 @@ const AboutApp = lazy(() => import('./AboutApp').then((m) => ({ default: m.About
 
 function InternalBody({ id }: { id: string }) {
   switch (id) {
+    case 'profile':
+      return <ProfileApp />
     case 'gateway':
       return <GatewayApp />
     case 'life':

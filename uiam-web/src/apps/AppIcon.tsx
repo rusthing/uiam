@@ -35,6 +35,7 @@ export const APP_TONE: Record<string, TileTone> = {
   oss: { accent: '#6E9BFF', ink: '#1457ED', surface: '#E0E8FC', surfaceDark: '#243150' },
   pong: { accent: '#FF7FA8', ink: '#C90F4B', surface: '#F8E3ED', surfaceDark: '#412C3E' },
   smw: { accent: '#DE8CF2', ink: '#AA17CD', surface: '#F3E6F9', surfaceDark: '#3B2E4D' },
+  profile: { accent: '#DCE3EE', ink: '#4E6DA0', surface: '#F2F4F9', surfaceDark: '#3A404C' },
   gateway: { accent: '#DCE3EE', ink: '#4E6DA0', surface: '#F2F4F9', surfaceDark: '#3A404C' },
   api: { accent: '#DCE3EE', ink: '#4E6DA0', surface: '#F2F4F9', surfaceDark: '#3A404C' },
   settings: { accent: '#DCE3EE', ink: '#4E6DA0', surface: '#F2F4F9', surfaceDark: '#3A404C' },
@@ -248,6 +249,12 @@ export function AppIcon({ id }: { id: string }) {
       return (
         <Glyph>
           <g fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M5.8 17.4a2.6 2.6 0 1 0 0 .01Z"/><path d="M8.4 16c4.2-2.2 4.4-6 7.4-8"/><path d="M13 8.8l2.8-.8-.4 2.9"/></g><g fill="currentColor"><circle cx="18.4" cy="6.9" r="2.5"/></g>
+        </Glyph>
+      )
+    case 'profile':
+      return (
+        <Glyph>
+          <g fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8.2" r="3.4"/><path d="M5 20a7 7 0 0 1 14 0"/></g><g fill="currentColor"><circle cx="12" cy="8.2" r="2"/></g>
         </Glyph>
       )
     case 'gateway':
