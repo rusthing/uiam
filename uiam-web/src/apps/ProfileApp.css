@@ -178,6 +178,10 @@
   overscroll-behavior: contain;
   padding: 12px 20px 16px;
   user-select: text;
+  /* 纵向弹性：内容比窗口矮时把面板撑满，带 .prof-card-fill 的卡片才能把
+     底部按钮栏压到窗口底部；内容超出时照常滚动，不做任何裁剪。 */
+  display: flex;
+  flex-direction: column;
 }
 
 .prof-scroll :where(button, label) {
@@ -185,6 +189,7 @@
 }
 
 .prof-panel {
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -192,10 +197,20 @@
 }
 
 .prof-tab {
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+/* 撑满剩余高度的表单卡：底部按钮栏自动落到窗口底部 */
+.prof-card-fill {
+  flex: 1 1 auto;
+}
+
+.prof-card-fill .prof-form-foot {
+  margin-top: auto;
 }
 
 /* ---------- 提示条（读取失败） ---------- */
@@ -883,6 +898,62 @@ p.prof-card-sub {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+
+/* ---------- 口令类型切换 ---------- */
+/* 三套口令共用一张表单，这里只做「切换目标」的分段按钮，不承担导航语义 */
+.prof-pwd-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.prof-pwd-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 0.5px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--t2);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.prof-pwd-kind:hover:not(:disabled) {
+  background: var(--surface-strong);
+  color: var(--t1);
+}
+
+.prof-pwd-kind:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.prof-pwd-kind.on {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: var(--accent-soft);
+  color: var(--t1);
+}
+
+.prof-pwd-kind-label {
+  font-weight: 500;
+}
+
+.prof-pwd-kind-state {
+  font-size: 11.5px;
+  color: var(--t3);
+}
+
+.prof-pwd-kind.on .prof-pwd-kind-state {
+  color: color-mix(in srgb, var(--accent) 72%, var(--t1));
 }
 
 /* ---------- 只读键值列表 ---------- */

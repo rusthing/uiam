@@ -3,7 +3,7 @@
  *
  * 以「人」为中心，而不是把后台的字段一张张摊开：
  *   我的账号    一张可编辑的个人名片：头像、昵称、联系方式，右侧是安全与角色摘要
- *   登录与安全  修改登录口令（可显隐、二次确认后果）＋ 本次登录信息
+ *   登录与安全  修改登录 / 审核 / 支付口令（可显隐、二次确认后果）＋ 本次登录信息
  *   角色与权限  角色与按功能分组的权限明细，默认展开第一组，可搜索
  *   应用凭证    复用 PersonalCredentialsSection
  *
@@ -47,6 +47,9 @@ import { PersonalCredentialsSection } from './PersonalCredentialsSection'
 import './ProfileApp.css'
 
 type TabId = 'account' | 'security' | 'access' | 'credentials'
+
+/** 个人中心可自助修改的三套口令；登录口令改完要重新登录，另外两套不影响会话 */
+type PwdKind = 'login' | 'audit' | 'pay'
 
 interface TabDef {
   id: TabId
@@ -110,7 +113,7 @@ const TABS: TabDef[] = [
   {
     id: 'security',
     label: '登录与安全',
-    desc: '修改登录口令，查看当前这次登录的信息。',
+    desc: '修改登录、审核、支付三套口令，查看当前这次登录的信息。',
     icon: (
       <Svg>
         <rect x="5" y="10.5" width="14" height="9.5" rx="2.5" />
@@ -549,6 +552,9 @@ export function ProfileApp() {
   }
 
   // ---- 口令 ----
+  // 登录 / 审核 / 支付三套口令共用一套输入框：切类型时清空，避免把上一套的
+  // 明文留在另一套表单里被误提交。三者都先验一次登录口令，确认是本人操作。
+  const [pwdKind, setPwdKind] = useState<PwdKind>('login')
   const [oldPwd, setOldPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [confirmPwd, setConfirmPwd] = useState('')
@@ -556,6 +562,10 @@ export function ProfileApp() {
   const [pwdInvalid, setPwdInvalid] = useState<'old' | 'new' | 'confirm' | null>(null)
   const [pwdSaving, setPwdSaving] = useState(false)
   const [pwdConfirmOpen, setPwdConfirmOpen] = useState(false)
+  const [auxConfirm, setAuxConfirm] = useState<{
+    kind: 'audit' | 'pay'
+    action: 'save' | 'clear'
+  } | null>(null)
   const [pwdChanged, setPwdChanged] = useState(false)
   const [signOutBusy, setSignOutBusy] = useState(false)
   const oldPwdRef = useRef<HTMLInputElement>(null)
@@ -568,35 +578,71 @@ export function ProfileApp() {
     setPwdInvalid(null)
   }
 
-  const requestChangePassword = () => {
-    if (pwdSaving) return
+  const switchPwdKind = (next: PwdKind) => {
+    if (pwdSaving || next === pwdKind) return
+    setPwdKind(next)
+    setOldPwd('')
+    setNewPwd('')
+    setConfirmPwd('')
+    setPwdError('')
+    setPwdInvalid(null)
+  }
+
+  const auxLabel = (kind: 'audit' | 'pay') => (kind === 'audit' ? '审核口令' : '支付口令')
+
+  /** 三套口令的输入校验一致：当前口令必填、新口令至少 6 位、两次一致 */
+  const validatePwdInputs = (): boolean => {
     setPwdError('')
     setPwdInvalid(null)
     if (!oldPwd) {
       setPwdInvalid('old')
-      setPwdError('请输入当前口令')
+      setPwdError(pwdKind === 'login' ? '请输入当前口令' : '请输入当前登录口令')
       oldPwdRef.current?.focus()
-      return
+      return false
     }
     if (newPwd.length < 6) {
       setPwdInvalid('new')
       setPwdError('新口令至少 6 位')
       newPwdRef.current?.focus()
-      return
+      return false
     }
     if (newPwd !== confirmPwd) {
       setPwdInvalid('confirm')
       setPwdError('两次输入的新口令不一致')
       confirmPwdRef.current?.focus()
-      return
+      return false
     }
-    if (newPwd === oldPwd) {
+    if (pwdKind === 'login' && newPwd === oldPwd) {
       setPwdInvalid('new')
       setPwdError('新口令不能与当前口令相同')
       newPwdRef.current?.focus()
+      return false
+    }
+    return true
+  }
+
+  const requestChangePassword = () => {
+    if (pwdSaving) return
+    if (!validatePwdInputs()) return
+    if (pwdKind === 'login') {
+      setPwdConfirmOpen(true)
       return
     }
-    setPwdConfirmOpen(true)
+    setAuxConfirm({ kind: pwdKind, action: 'save' })
+  }
+
+  /** 清空审核 / 支付口令也必须先给登录口令：没有身份确认不能让口令被清掉 */
+  const requestClearAux = () => {
+    if (pwdSaving || pwdKind === 'login') return
+    setPwdError('')
+    setPwdInvalid(null)
+    if (!oldPwd) {
+      setPwdInvalid('old')
+      setPwdError('请先输入当前登录口令，用于确认是本人操作')
+      oldPwdRef.current?.focus()
+      return
+    }
+    setAuxConfirm({ kind: pwdKind, action: 'clear' })
   }
 
   const submitChangePassword = async () => {
@@ -616,6 +662,40 @@ export function ProfileApp() {
       if (!mountedRef.current) return
       setPwdConfirmOpen(false)
       const message = e instanceof Error && e.message ? e.message : '修改口令失败'
+      setPwdError(message)
+      toast.error(message)
+    } finally {
+      if (mountedRef.current) setPwdSaving(false)
+    }
+  }
+
+  /** 保存或清空审核 / 支付口令：成功后只刷新「是否已设置」，不影响当前会话 */
+  const submitAuxPassword = async () => {
+    if (!auxConfirm || pwdSaving) return
+    const { kind, action } = auxConfirm
+    setPwdSaving(true)
+    try {
+      await profileApi.changeAuxPassword(kind, sm3(oldPwd), action === 'clear' ? null : sm3(newPwd))
+      if (!mountedRef.current) return
+      setAuxConfirm(null)
+      setMe((prev) =>
+        prev
+          ? kind === 'audit'
+            ? { ...prev, auditPswdSet: action !== 'clear' }
+            : { ...prev, payPswdSet: action !== 'clear' }
+          : prev,
+      )
+      setOldPwd('')
+      setNewPwd('')
+      setConfirmPwd('')
+      setPwdError('')
+      setPwdInvalid(null)
+      toast.success(action === 'clear' ? `${auxLabel(kind)}已清空` : `${auxLabel(kind)}已保存`)
+      await loadMe(true)
+    } catch (e) {
+      if (!mountedRef.current) return
+      setAuxConfirm(null)
+      const message = e instanceof Error && e.message ? e.message : `${auxLabel(kind)}保存失败`
       setPwdError(message)
       toast.error(message)
     } finally {
@@ -723,6 +803,36 @@ export function ProfileApp() {
 
   const activeTab = TABS.find((t) => t.id === tab) ?? TABS[0]
   const goTab = (next: TabId) => setTab(next)
+
+  // ---- 口令类型的文案 ----
+  // 三套口令共用一张表单，标签与提示按类型切换；状态值只用于展示，不参与校验。
+  const pwdKinds: Array<{ id: PwdKind; label: string; state: string }> = [
+    { id: 'login', label: '登录口令', state: loginPswdDefault ? '仍为初始口令' : '已修改' },
+    { id: 'audit', label: '审核口令', state: me?.auditPswdSet ? '已设置' : '未设置' },
+    { id: 'pay', label: '支付口令', state: me?.payPswdSet ? '已设置' : '未设置' },
+  ]
+  const pwdKindSet =
+    pwdKind === 'login'
+      ? !loginPswdDefault
+      : pwdKind === 'audit'
+        ? Boolean(me?.auditPswdSet)
+        : Boolean(me?.payPswdSet)
+  const pwdKindAside =
+    pwdKind === 'login'
+      ? '新口令至少 6 位，不能与当前口令相同'
+      : pwdKind === 'audit'
+        ? '未设置时，高危操作改用登录口令校验'
+        : '与登录口令、审核口令相互独立'
+  const pwdFootNote =
+    pwdKind === 'login'
+      ? '修改后所有设备需要重新登录'
+      : pwdKind === 'audit'
+        ? '审核口令只用于高危确认，改动不影响登录'
+        : '支付口令只用于支付确认，改动不影响登录'
+  const pwdOldLabel = pwdKind === 'login' ? '当前口令' : '当前登录口令'
+  const pwdNewLabel =
+    pwdKind === 'login' ? '新口令' : pwdKind === 'audit' ? '新审核口令' : '新支付口令'
+  const pwdConfirmLabel = pwdKind === 'login' ? '确认新口令' : `确认${pwdNewLabel.slice(1)}`
 
   const onTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
     const idx = TABS.findIndex((t) => t.id === tab)
@@ -918,7 +1028,7 @@ export function ProfileApp() {
               )}
 
               <form
-                className="prof-card prof-form-card"
+                className="prof-card prof-form-card prof-card-fill"
                 noValidate
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -1129,6 +1239,44 @@ export function ProfileApp() {
                 </div>
               )}
 
+              <section className="prof-card" aria-labelledby="prof-session-title">
+                <div className="prof-card-head">
+                  <h3 id="prof-session-title">本次登录</h3>
+                </div>
+                <dl className="prof-kv prof-kv-grid">
+                  <div>
+                    <dt>登录口令</dt>
+                    <dd className={loginPswdDefault ? 'tone-warn' : 'tone-ok'}>
+                      {loginPswdDefault ? '仍为初始口令' : '已修改'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>审核口令</dt>
+                    <dd className={me?.auditPswdSet ? 'tone-ok' : undefined}>
+                      {me?.auditPswdSet ? '已设置' : '未设置 · 按登录口令校验'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>支付口令</dt>
+                    <dd className={me?.payPswdSet ? 'tone-ok' : undefined}>
+                      {me?.payPswdSet ? '已设置' : '未设置'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>会话有效期至</dt>
+                    <dd className="mono">{sessionExpiry(session?.expireMs)}</dd>
+                  </div>
+                  <div>
+                    <dt>最近登录</dt>
+                    <dd className="mono">{me ? formatTime(me.user.lastLoginMs) : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>登录记录 ID</dt>
+                    <dd className="mono">{session?.loginLogId || '—'}</dd>
+                  </div>
+                </dl>
+              </section>
+
               {pwdChanged ? (
                 <section className="prof-card prof-success" aria-live="polite">
                   <span className="prof-success-icon">
@@ -1149,7 +1297,7 @@ export function ProfileApp() {
                 </section>
               ) : (
                 <form
-                  className="prof-card prof-form-card"
+                  className="prof-card prof-form-card prof-card-fill"
                   noValidate
                   onSubmit={(e) => {
                     e.preventDefault()
@@ -1157,16 +1305,31 @@ export function ProfileApp() {
                   }}
                 >
                   <div className="prof-card-head">
-                    <h3 id="prof-pwd-title">修改登录口令</h3>
-                    <span className="prof-card-aside">
-                      新口令至少 6 位，不能与当前口令相同
-                    </span>
+                    <h3 id="prof-pwd-title">修改口令</h3>
+                    <span className="prof-card-aside">{pwdKindAside}</span>
+                  </div>
+
+                  {/* 三套口令一套表单：切换类型只换标签与提交目标，不新增三份几乎一样的表单 */}
+                  <div className="prof-pwd-kinds" role="group" aria-label="口令类型">
+                    {pwdKinds.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={pwdKind === item.id}
+                        disabled={pwdSaving}
+                        className={cx('prof-pwd-kind', pwdKind === item.id && 'on')}
+                        onClick={() => switchPwdKind(item.id)}
+                      >
+                        <span className="prof-pwd-kind-label">{item.label}</span>
+                        <span className="prof-pwd-kind-state">{item.state}</span>
+                      </button>
+                    ))}
                   </div>
 
                   <div className="prof-form-grid prof-form-grid-3">
                     <div className="prof-field">
                       <label className="label" htmlFor={fieldId('old-pwd')}>
-                        当前口令
+                        {pwdOldLabel}
                       </label>
                       <PwdInput
                         id={fieldId('old-pwd')}
@@ -1183,7 +1346,7 @@ export function ProfileApp() {
                     </div>
                     <div className="prof-field">
                       <label className="label" htmlFor={fieldId('new-pwd')}>
-                        新口令
+                        {pwdNewLabel}
                       </label>
                       <PwdInput
                         id={fieldId('new-pwd')}
@@ -1200,7 +1363,7 @@ export function ProfileApp() {
                     </div>
                     <div className="prof-field">
                       <label className="label" htmlFor={fieldId('confirm-pwd')}>
-                        确认新口令
+                        {pwdConfirmLabel}
                       </label>
                       <PwdInput
                         id={fieldId('confirm-pwd')}
@@ -1224,45 +1387,29 @@ export function ProfileApp() {
                   )}
 
                   <div className="prof-form-foot">
-                    <span className="prof-save-state">修改后所有设备需要重新登录</span>
+                    <span className="prof-save-state">{pwdFootNote}</span>
                     <div className="prof-form-actions">
+                      {pwdKind !== 'login' && pwdKindSet && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={pwdSaving}
+                          onClick={requestClearAux}
+                        >
+                          清空{pwdKind === 'audit' ? '审核' : '支付'}口令
+                        </button>
+                      )}
                       <button
                         type="submit"
                         className="btn btn-primary"
                         aria-busy={pwdSaving}
                       >
-                        {pwdSaving ? '提交中…' : '修改口令'}
+                        {pwdSaving ? '提交中…' : pwdKind === 'login' ? '修改口令' : '保存口令'}
                       </button>
                     </div>
                   </div>
                 </form>
               )}
-
-              <section className="prof-card" aria-labelledby="prof-session-title">
-                <div className="prof-card-head">
-                  <h3 id="prof-session-title">本次登录</h3>
-                </div>
-                <dl className="prof-kv prof-kv-grid">
-                  <div>
-                    <dt>登录口令</dt>
-                    <dd className={loginPswdDefault ? 'tone-warn' : 'tone-ok'}>
-                      {loginPswdDefault ? '仍为初始口令' : '已修改'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>会话有效期至</dt>
-                    <dd className="mono">{sessionExpiry(session?.expireMs)}</dd>
-                  </div>
-                  <div>
-                    <dt>最近登录</dt>
-                    <dd className="mono">{me ? formatTime(me.user.lastLoginMs) : '—'}</dd>
-                  </div>
-                  <div>
-                    <dt>登录记录 ID</dt>
-                    <dd className="mono">{session?.loginLogId || '—'}</dd>
-                  </div>
-                </dl>
-              </section>
             </div>
           )}
 
@@ -1447,6 +1594,33 @@ export function ProfileApp() {
           if (!pwdSaving) setPwdConfirmOpen(false)
         }}
         onConfirm={() => void submitChangePassword()}
+      />
+
+      <ConfirmDialog
+        open={auxConfirm !== null}
+        title={
+          auxConfirm === null
+            ? ''
+            : auxConfirm.action === 'clear'
+              ? `清空${auxLabel(auxConfirm.kind)}？`
+              : `保存${auxLabel(auxConfirm.kind)}？`
+        }
+        description={
+          auxConfirm === null
+            ? ''
+            : auxConfirm.action === 'clear'
+              ? auxConfirm.kind === 'audit'
+                ? '清空后，删除等需要审核的高危操作改用登录口令校验。'
+                : '清空后视为未设置支付口令，涉及支付的确认会因无口令而无法通过。'
+              : `保存后立即生效，只会改动${auxLabel(auxConfirm.kind)}，不影响登录口令。`
+        }
+        confirmText={auxConfirm?.action === 'clear' ? '清空' : '确认保存'}
+        danger={auxConfirm?.action === 'clear'}
+        busy={pwdSaving}
+        onCancel={() => {
+          if (!pwdSaving) setAuxConfirm(null)
+        }}
+        onConfirm={() => void submitAuxPassword()}
       />
     </div>
   )

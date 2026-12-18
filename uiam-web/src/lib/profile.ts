@@ -52,6 +52,10 @@ export interface AdmProfilePerm {
 
 export interface AdmMe {
   user: AdmProfileUser
+  /** 是否已设置审核口令：为空时高危校验回退登录口令 */
+  auditPswdSet: boolean
+  /** 是否已设置支付口令：没有回退规则 */
+  payPswdSet: boolean
   roles: AdmProfileRole[]
   perms: AdmProfilePerm[]
   permUrns: string[]
@@ -114,6 +118,8 @@ async function admRequest<T>(method: string, path: string, body?: unknown): Prom
 function normalizeMe(raw: AdmMe): AdmMe {
   return {
     user: raw?.user ?? ({ id: '', name: '' } as AdmProfileUser),
+    auditPswdSet: Boolean(raw?.auditPswdSet),
+    payPswdSet: Boolean(raw?.payPswdSet),
     roles: Array.isArray(raw?.roles) ? raw.roles : [],
     perms: Array.isArray(raw?.perms) ? raw.perms : [],
     permUrns: Array.isArray(raw?.permUrns) ? raw.permUrns : [],
@@ -145,6 +151,21 @@ export const profileApi = {
     admRequest<unknown>('POST', '/adm/auth/change-password', { oldPswd, newPswd }).then(
       () => undefined,
     ),
+
+  /**
+   * 设置 / 清空审核或支付口令：`loginPswd` 是当前登录口令的一次摘要，用于确认本人；
+   * `newPswd` 传 `null` 表示清空（审核口令清空后高危校验回退登录口令）。
+   * 这两套口令不影响登录，成功后不需要重新登录。
+   */
+  changeAuxPassword: (
+    kind: 'audit' | 'pay',
+    loginPswd: string,
+    newPswd: string | null,
+  ): Promise<void> =>
+    admRequest<unknown>('POST', `/adm/auth/change-${kind}-password`, {
+      loginPswd,
+      newPswd,
+    }).then(() => undefined),
 
   /** 头像上传到 OSS 的 img 桶，返回库里保存的规范预览路径 */
   uploadAvatar: async (file: File): Promise<string> => {
