@@ -6,6 +6,11 @@ url = "postgres://uiam:uiam@localhost:5432/uiam"
 
 [web]
 port = 9009
+# 文档视图：登录可见。Swagger UI 挂到 /{service}/swagger-ui，随网关前缀转发，
+# 过身份层（不再只在本机回环可开）。这两条路由由框架在启动时声明，见
+# data/route.jsonl 里的 `/{svc}/swagger-ui` 两行。
+openapi-ui = "authn"
+
 
 [micro-svc.consul]
 base-url = "http://localhost:8500"

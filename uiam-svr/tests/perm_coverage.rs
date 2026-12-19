@@ -31,11 +31,38 @@ fn data_file() -> PathBuf {
         .join("data/route.jsonl")
 }
 
+/// 本仓配置里的文档视图模式（`web.openapi-ui`，缺省 `local`）
+///
+/// 只认 toml 原文：运行期可能被环境变量或 Consul 覆盖，那是部署的事；门禁守的是
+/// 「仓里的配置与仓里的声明一致」，漏改要在这里失败，而不是上线 401。
+fn openapi_ui_mode() -> robotech::web::OpenApiUiMode {
+    use robotech::web::OpenApiUiMode;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("uiam-svr.toml");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("读取 {}: {error}", path.display()));
+    let value = text
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("openapi-ui"))
+        .and_then(|rest| rest.split_once('='))
+        .map(|(_, value)| value.trim().trim_matches('"').to_string())
+        .unwrap_or_else(|| "local".to_string());
+    match value.as_str() {
+        "off" => OpenApiUiMode::Off,
+        "authn" => OpenApiUiMode::Authn,
+        "local" => OpenApiUiMode::Local,
+        other => panic!("uiam-svr.toml 的 openapi-ui 取值不认识: {other}"),
+    }
+}
+
 #[test]
 fn 路由声明与代码注册双向相等() {
     let path = data_file();
     let declared = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("读取 {}: {error}", path.display()));
+    // 文档视图路由由框架按 `web.openapi-ui` 在启动时声明；门禁按仓里的 toml 补同样的
+    // 声明，保证「测试看到的路由表 = 启动后的路由表」，而不是硬编码某个模式。
+    robotech::web::declare_swagger_routes("uiam", openapi_ui_mode());
     robotech::web::assert_route_declarations("uiam", &declared);
 }
 

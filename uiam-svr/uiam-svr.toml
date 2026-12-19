@@ -5,6 +5,11 @@ url = "postgres://uiam:uiam@pgsql:5432/uiam"
 
 [web]
 port = 9009
+# 文档视图：登录可见。Swagger UI 挂到 /{service}/swagger-ui，随网关前缀转发，
+# 过身份层（不再只在本机回环可开）。这两条路由由框架在启动时声明，见
+# data/route.jsonl 里的 `/{svc}/swagger-ui` 两行。
+openapi-ui = "authn"
+
 
 # 网关管理面一期只依赖数据库与 Consul KV：
 #   - 读库渲染 TOML，写库前做引用校验
@@ -14,8 +19,13 @@ port = 9009
 base-url = "http://consul:8500"
 [micro-svc.consul.registry]
 
-# 角色来源：桌面布局按当前用户的 adm 角色选择，内部经服务发现直连 adm-svr。
-# 只透传浏览器 Cookie，不转发令牌；adm 不可达时桌面回落到默认布局。
+# 角色源与接口目录都走这里：桌面布局按当前用户的 adm 角色选择，契约目录对账
+# `adm_route_registry`，内部经服务发现**直连** adm-svr。
+# 只透传浏览器 Cookie，不转发令牌；adm 不可达时桌面回落到默认布局、目录退化为 unknown。
+#
+# 信任边界：直连不过网关，因此不带 X-User-Id 等身份头，被调端也不做鉴权——这是平台
+# 统一的服务间模型（网关是唯一强鉴权点）。若改成指向网关的 Http 地址，会立刻因没有
+# 会话被 401，是显式失败，不会静默降级。
 [api.adm]
 type = "MicroSvc"
 svc-name = "adm-rs-svr"
