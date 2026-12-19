@@ -481,8 +481,11 @@ export interface ApiCatalogRoute {
   tags: string[]
   /** typed=有 schema；route=只有路由；registry=只在登记表里 */
   source: 'typed' | 'route' | 'registry'
-  /** ok=已登记；uncovered=代码有登记无；stale=登记有代码无；unknown=登记表没拉到 */
-  state: 'ok' | 'uncovered' | 'stale' | 'unknown'
+  /**
+   * ok=已登记；uncovered=代码有登记无；stale=登记有代码无；
+   * drift=注解写了路由没注册；unknown=登记表没拉到
+   */
+  state: 'ok' | 'uncovered' | 'stale' | 'drift' | 'unknown'
   accessPolicy: string | null
 }
 
@@ -500,6 +503,8 @@ export interface ApiCatalogService {
   placeholder: number
   stale: number
   uncovered: number
+  /** 注解漂移：`#[utoipa::path]` 有、`#[router]` 没注册 */
+  drift: number
 }
 
 /** 目录概况 */
@@ -516,6 +521,8 @@ export interface ApiCatalogOverview {
   uncovered: number
   stale: number
   unknown: number
+  /** 注解漂移总数，不计入 total / coverage */
+  drift: number
 }
 
 /** 分页结果 */

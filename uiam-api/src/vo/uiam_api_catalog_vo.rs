@@ -27,7 +27,7 @@ pub struct UiamApiRouteVo {
     /// `typed` / `route` / `registry`
     pub source: String,
     /// `ok`（登记有）/ `uncovered`（代码有、登记无）/ `stale`（登记有、代码无）/
-    /// `unknown`（登记表本次没拉到）
+    /// `drift`（注解写了、路由没注册）/ `unknown`（登记表本次没拉到）
     pub state: String,
     /// 登记表里的访问策略：`inherit` / `public` / `authn` / `authz` / `deny` / `api`
     pub access_policy: Option<String>,
@@ -61,6 +61,8 @@ pub struct UiamApiServiceVo {
     pub stale: u64,
     /// 代码里有、登记表里没有
     pub uncovered: u64,
+    /// 注解漂移：`#[utoipa::path]` 声明了、`#[router]` 没注册这个路径
+    pub drift: u64,
 }
 
 /// # 目录概况
@@ -91,6 +93,8 @@ pub struct UiamApiCatalogOverviewVo {
     pub stale: u64,
     /// 登记表没拉到、无法判定
     pub unknown: u64,
+    /// 注解漂移总数：文档里有、路由表里没有，运行期一定打不到
+    pub drift: u64,
 }
 
 /// # 分页结果

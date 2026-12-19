@@ -11,7 +11,10 @@
  * - 绿 `ok`：代码里有、权限登记表里也有，网关会按 `accessPolicy` 判权；
  * - 红 `uncovered`：代码里有、登记表里没有 —— 网关 `enforce` 会当「未登记」拒绝，
  *   这是发版后最常踩的一个坑；
- * - 灰 `stale`：登记表里有、代码里没有 —— 路由删了没同步声明，权限点成了空挂。
+ * - 灰 `stale`：登记表里有、代码里没有 —— 路由删了没同步声明，权限点成了空挂；
+ * - 红标 `drift`：注解写了、路由没注册 —— `#[utoipa::path]` 声明了一个
+ *   `#[router]` 里不存在的路径，文档说有、实际 404。这一层只有各服务自己算得出来
+ *   （要拿 `ROUTE_SPEC_SLICE` 比），所以由契约文档的 `x-robotech.unregistered` 带出来。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../lib/api'
@@ -27,6 +30,11 @@ const STATE_META: Record<string, { label: string; tone: string; hint: string }> 
   ok: { label: '已登记', tone: 'ok', hint: '代码与权限登记一致，网关按策略判权' },
   uncovered: { label: '未登记', tone: 'danger', hint: '代码里有、登记表里没有：网关 enforce 会拒绝' },
   stale: { label: '已失效', tone: 'warn', hint: '登记表里有、代码里没有：路由已删，声明没跟上' },
+  drift: {
+    label: '注解漂移',
+    tone: 'danger',
+    hint: '注解声明了、路由表里没有：文档说有，实际 404',
+  },
   unknown: { label: '未对账', tone: 'mute', hint: '这次没拉到登记表，无法判定' },
 }
 
@@ -327,6 +335,7 @@ export function ApiApp() {
                 <th style={{ width: 120 }}>schema 覆盖</th>
                 <th style={{ width: 90 }}>权限欠账</th>
                 <th style={{ width: 90 }}>失效声明</th>
+                <th style={{ width: 90 }}>注解漂移</th>
                 <th>契约</th>
               </tr>
             </thead>
@@ -360,6 +369,9 @@ export function ApiApp() {
                     </td>
                     <td className="mono">
                       {item.stale > 0 ? <span className="badge badge-warn">{item.stale}</span> : '0'}
+                    </td>
+                    <td className="mono">
+                      {item.drift > 0 ? <span className="badge badge-danger">{item.drift}</span> : '0'}
                     </td>
                     <td className="mono catalog-summary">
                       {`/${item.key}/openapi.json`}
@@ -418,6 +430,17 @@ export function ApiApp() {
           >
             <b>{overview.stale}</b>
             <span>失效声明</span>
+          </button>
+          <button
+            type="button"
+            className={`catalog-stat tone-danger${state === 'drift' ? ' is-on' : ''}`}
+            onClick={() => {
+              setState(state === 'drift' ? '' : 'drift')
+              setPageNo(1)
+            }}
+          >
+            <b>{overview.drift}</b>
+            <span>注解漂移</span>
           </button>
           <div className="catalog-stat is-static">
             <b>{(overview.coverage * 100).toFixed(1)}%</b>

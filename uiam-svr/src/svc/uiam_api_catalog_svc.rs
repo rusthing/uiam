@@ -90,6 +90,10 @@ struct ServiceDoc {
     /// `/{svc}/openapi.json`。它们不在 `paths` 里，但确实可访问且有登记行，
     /// 对账时要算「已声明」，否则会误报 stale。
     framework_ids: BTreeSet<String>,
+    /// 框架报出的「文档有、路由表无」（`x-robotech.unregistered`）：`#[utoipa::path]`
+    /// 存在而 `#[router]` 没注册这个 (方法, 路径)，运行期一定打不到。
+    /// 这条事实只有服务自己知道（要拿 `ROUTE_SPEC_SLICE` 比），所以由契约文档带出来。
+    drift_rows: Vec<RouteRow>,
 }
 
 /// 目录行的内部形态（对外的 `state`/`access_policy` 在对账阶段填）
@@ -273,6 +277,32 @@ pub async fn detail(query: UiamApiDetailQuery) -> Result<UiamApiDetailVo, SvcErr
         }
     };
 
+    // 注解漂移没有 `paths` 节点可给：它恰恰是「有注解、没有路由」的那一类，
+    // 直接给一个能读的说明节点，比抛「代码里没有对应操作」更接近事实。
+    if row.state == "drift" {
+        return Ok(UiamApiDetailVo {
+            svc: row.svc.clone(),
+            operation_id: row.operation_id.clone(),
+            method: row.method.clone(),
+            shape: row.shape.clone(),
+            template: row.template.clone(),
+            state: row.state.clone(),
+            access_policy: None,
+            operation: serde_json::json!({
+                "summary": "注解漂移：该路径没有注册到路由表",
+                "description": "`#[utoipa::path]` 声明了这个操作，但 `#[router]` 没有注册同一个 \
+                                (方法, 路径)。网关会按前缀转发到本服务，但服务里没有这条路由，\
+                                实际结果是 404；文档却在说它存在。处理方式二选一：补齐路由注册，\
+                                或删掉这个 `#[utoipa::path]`。",
+                "x-robotech": {
+                    "operationId": row.operation_id,
+                    "state": "drift",
+                },
+            }),
+            schemas: Default::default(),
+        });
+    }
+
     let operation = snapshot
         .services
         .iter()
@@ -414,8 +444,15 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
     let mut uncovered = 0u64;
     let mut stale = 0u64;
     let mut unknown = 0u64;
+    let mut drift = 0u64;
 
     for row in &snapshot.rows {
+        // 漂移行是「文档说有、运行期没有」，不计入接口总数与覆盖率分母：
+        // 把它们算进去会让覆盖率变得比实际乐观，也说不清"这个服务有多少接口"。
+        if row.state == "drift" {
+            drift += 1;
+            continue;
+        }
         total += 1;
         match row.source.as_str() {
             "typed" => typed += 1,
@@ -449,11 +486,15 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
                 placeholder: 0,
                 stale: 0,
                 uncovered: 0,
+                drift: service.drift_rows.len() as u64,
             };
             // 登记归属取出现最多的 svc_code：同一个前缀下的行必然同属一个服务，
             // 万一登记数据里混了别的 svc_code，多数派才是这个服务的名字。
             let mut label_counts: HashMap<&str, u64> = HashMap::new();
             for row in rows {
+                if row.state == "drift" {
+                    continue;
+                }
                 view.total += 1;
                 match row.source.as_str() {
                     "typed" => view.typed += 1,
@@ -492,6 +533,7 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
         },
         ok,
         uncovered,
+        drift,
         stale,
         unknown,
     }
@@ -606,6 +648,7 @@ fn self_doc() -> ServiceDoc {
     let value: serde_json::Value =
         serde_json::from_str(doc.json()).unwrap_or(serde_json::json!({}));
     let rows = rows_of(&value, doc.service());
+    let drift_rows = drift_rows_of(&value, doc.service());
     ServiceDoc {
         key: doc.service().to_string(),
         title: title_of(&value),
@@ -614,6 +657,7 @@ fn self_doc() -> ServiceDoc {
         framework_ids: framework_ids_of(&value),
         doc: Some(value),
         rows,
+        drift_rows,
     }
 }
 
@@ -628,6 +672,7 @@ async fn fetch_service(key: &str, client: &FeignApiClient) -> ServiceDoc {
         Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
             Ok(value) => {
                 let rows = rows_of(&value, key);
+                let drift_rows = drift_rows_of(&value, key);
                 ServiceDoc {
                     key: key.to_string(),
                     title: title_of(&value),
@@ -636,6 +681,7 @@ async fn fetch_service(key: &str, client: &FeignApiClient) -> ServiceDoc {
                     framework_ids: framework_ids_of(&value),
                     doc: Some(value),
                     rows,
+                    drift_rows,
                 }
             }
             Err(error) => ServiceDoc::failed(key, format!("契约不是合法 JSON: {error}")),
@@ -654,6 +700,7 @@ impl ServiceDoc {
             framework_ids: BTreeSet::new(),
             doc: None,
             rows: Vec::new(),
+            drift_rows: Vec::new(),
         }
     }
 }
@@ -709,6 +756,14 @@ fn reconcile(
         all.extend(service.rows.iter().cloned());
     }
 
+    // 已判漂移的操作要先算进 `seen`：它的路径在文档里出现过，不该再被当成
+    // 「登记有、代码无」的 stale 重复出现一次——漂移比 stale 更精确。
+    for service in services.iter() {
+        for row in &service.drift_rows {
+            seen.insert(row.operation_id.clone(), ());
+        }
+    }
+
     if !registry_unavailable {
         // 框架端点没有业务 paths，但确实存在；登记了它们不算漂移
         let framework: BTreeSet<&String> = services
@@ -740,6 +795,13 @@ fn reconcile(
                 registry_svc: Some(row.svc_code.clone()),
             });
         }
+    }
+
+    // 注解漂移：文档里有、路由表里没有。它们不参与三态对账（对账只会把它们判成
+    // uncovered，看不出「注解写了路由却没注册」），直接以 `drift` 入列。
+    //
+    for service in services.iter() {
+        all.extend(service.drift_rows.iter().cloned());
     }
 
     all
@@ -805,8 +867,53 @@ fn rows_of(doc: &serde_json::Value, svc: &str) -> Vec<RouteRow> {
     rows
 }
 
-fn module_of(template: &str) -> &str {
-    template
+/// 展开框架报出的「文档有、路由表无」的注解漂移
+///
+/// 来源是契约文档 `x-robotech.unregistered`：服务在生成文档时拿 `#[utoipa::path]`
+/// 的路径和 `#[router]` 的真实路由表比了一遍。这条事实**只有服务自己算得出来**——
+/// 聚合侧只拿到 `paths`，看不到代码里的路由表，所以必须由文档带出来。
+///
+/// `paths` 是按路由表补齐过的，因此这类行不会出现在 [`rows_of`] 里；它们代表
+/// 「注解写了一个没注册的路径」，`state` 直接定成 `drift`，不进登记表对账
+/// （对账只会说它也 `uncovered`，掩盖掉真正的问题）。
+fn drift_rows_of(doc: &serde_json::Value, svc: &str) -> Vec<RouteRow> {
+    let Some(items) = doc
+        .get("x-robotech")
+        .and_then(|value| value.get("unregistered"))
+        .and_then(|value| value.as_array())
+    else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for item in items {
+        let Some(text) = item.as_str() else {
+            continue;
+        };
+        // 形状固定是 "{方法} {路径}"
+        let Some((method, template)) = text.split_once(' ') else {
+            continue;
+        };
+        let method = method.to_ascii_uppercase();
+        let shape = route_shape(template);
+        rows.push(RouteRow {
+            svc: svc.to_string(),
+            module: module_of(template).to_string(),
+            operation_id: format!("{method}:{shape}"),
+            method,
+            shape,
+            template: template.to_string(),
+            summary: None,
+            tags: Vec::new(),
+            source: "typed".to_string(),
+            state: "drift".to_string(),
+            access_policy: None,
+            registry_svc: None,
+        });
+    }
+    rows
+}
+
+fn module_of(template: &str) -> &str {    template
         .split('/')
         .nth(2)
         .filter(|segment| !segment.is_empty() && !segment.starts_with('{'))
@@ -917,6 +1024,103 @@ mod tests {
         })
     }
 
+    /// 带注解漂移的文档：`paths` 只有一条，`x-robotech.unregistered` 报了两条
+    /// 「有注解、没注册路由」的路径。
+    fn drift_doc() -> serde_json::Value {
+        serde_json::json!({
+            "info": { "title": "adm 接口契约", "version": "1.0.0" },
+            "x-robotech": {
+                "service": "adm",
+                "unregistered": ["GET /adm/ghost/{id}", "POST /adm/ghost/save"]
+            },
+            "paths": {
+                "/adm/user/{id}": {
+                    "get": {
+                        "operationId": "GET:/adm/user/{}",
+                        "x-robotech": { "shape": "/adm/user/{}", "module": "user", "source": "typed" }
+                    }
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn 注解漂移单独成行且不被三态对账抹平() {
+        let doc = drift_doc();
+        let drift_rows = drift_rows_of(&doc, "adm");
+        let mut identified = drift_rows
+            .iter()
+            .map(|row| row.operation_id.clone())
+            .collect::<Vec<_>>();
+        identified.sort();
+        assert_eq!(
+            identified,
+            vec![
+                "GET:/adm/ghost/{}".to_string(),
+                "POST:/adm/ghost/save".to_string()
+            ]
+        );
+        assert!(drift_rows.iter().all(|row| row.state == "drift"));
+        assert!(drift_rows.iter().all(|row| row.module == "ghost"));
+
+        let mut services = vec![ServiceDoc {
+            key: "adm".to_string(),
+            title: String::new(),
+            version: String::new(),
+            error: None,
+            doc: Some(doc.clone()),
+            rows: rows_of(&doc, "adm"),
+            framework_ids: BTreeSet::new(),
+            drift_rows: drift_rows.clone(),
+        }];
+        // 登记表里也有同名操作：漂移行不该因此变成 ok
+        let mut registry = HashMap::new();
+        registry.insert(
+            "GET:/adm/ghost/{}".to_string(),
+            RegistryRow {
+                svc_code: "adm-svr".to_string(),
+                method: "GET".to_string(),
+                route_shape: "/adm/ghost/{}".to_string(),
+                path_template: "/adm/ghost/{id}".to_string(),
+                access_policy: "authz".to_string(),
+                state: "ok".to_string(),
+            },
+        );
+        let rows = reconcile(services.as_mut_slice(), &registry, false);
+        // 1 条 path + 2 条漂移；登记表里那条 ghost 已算进漂移，不再重复成 stale
+        assert_eq!(rows.len(), 3, "1 条 path + 2 条漂移");
+        for row in rows.iter().filter(|row| row.template.starts_with("/adm/ghost")) {
+            assert_eq!(row.state, "drift");
+            assert_eq!(row.access_policy, None);
+        }
+    }
+
+    #[test]
+    fn 概况把漂移数按服务与全局各数一遍() {
+        let doc = drift_doc();
+        let service = ServiceDoc {
+            key: "adm".to_string(),
+            title: String::new(),
+            version: String::new(),
+            error: None,
+            doc: Some(doc.clone()),
+            rows: rows_of(&doc, "adm"),
+            framework_ids: BTreeSet::new(),
+            drift_rows: drift_rows_of(&doc, "adm"),
+        };
+        let rows = reconcile(&mut [service.clone()], &HashMap::new(), false);
+        let snapshot = CatalogSnapshot {
+            generated_at: 0,
+            registry_error: None,
+            services: vec![service],
+            rows,
+        };
+        let view = overview_of(&snapshot);
+        assert_eq!(view.drift, 2);
+        assert_eq!(view.services[0].drift, 2);
+        assert_eq!(view.services[0].total, 1, "total 只数 path 行");
+    }
+
     #[test]
     fn 展开路径得到行与操作标识() {
         let rows = rows_of(&sample_doc(), "adm");
@@ -947,6 +1151,7 @@ mod tests {
             doc: Some(sample_doc()),
             rows: rows_of(&sample_doc(), "adm"),
             framework_ids: BTreeSet::new(),
+            drift_rows: Vec::new(),
         }];
         let mut registry = HashMap::new();
         registry.insert(
@@ -983,6 +1188,7 @@ mod tests {
             doc: Some(sample_doc()),
             rows: rows_of(&sample_doc(), "adm"),
             framework_ids: BTreeSet::new(),
+            drift_rows: Vec::new(),
         }];
         let mut registry = HashMap::new();
         registry.insert(
@@ -1028,6 +1234,7 @@ mod tests {
             doc: Some(sample_doc()),
             rows: rows_of(&sample_doc(), "adm"),
             framework_ids: BTreeSet::new(),
+            drift_rows: Vec::new(),
         }];
         let rows = reconcile(services.as_mut_slice(), &HashMap::new(), true);
         assert!(rows.iter().all(|row| row.state == "unknown"));
