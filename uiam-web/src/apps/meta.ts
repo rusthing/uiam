@@ -26,6 +26,8 @@
  * 找不到组件，那个应用在桌面上变成「没接入」——这是改 code 的唯一代价。
  */
 import { useSyncExternalStore } from 'react'
+import { hasPermUrn, subscribeWidgetCatalog } from '../lib/widgetCatalog'
+import { platformEntryVisible } from './platform/model'
 import { APP_TONE, glyphOf, toneOf, type TileTone } from './AppIcon'
 import type { AppCaps, AppMode } from './runtime'
 
@@ -133,10 +135,20 @@ export const BUILTIN_APPS: AppMeta[] = [
   },
   {
     id: 'settings',    name: '系统设置',
-    desc: '外观、桌面、站点与诊断',
+    desc: '外观、桌面、账号与诊断',
     tone: APP_TONE['settings'],
     w: 980,
     h: 640,
+    mode: 'internal',
+  },
+  {
+    // 全局站点身份：入口按 `PUT:/uiam/site` 出现，见下方 PERM_SHELL_APPS。
+    // 它改的是所有人和登录页看到的东西，所以不放进「系统设置」那一窗。
+    id: 'platform',    name: '平台设置',
+    desc: '站点名称与图标，对登录页和所有人生效',
+    tone: APP_TONE['platform'],
+    w: 980,
+    h: 700,
     mode: 'internal',
   },
   {
@@ -440,11 +452,42 @@ const listeners = new Set<() => void>()
  */
 const SHELL_APP_IDS = ['profile'] as const
 
+/**
+ * 按权限出现的外壳面板。
+ *
+ * 站点身份（标题、favicon、登录页品牌）是**外壳的呈现参数**，不是 adm 里的业务
+ * 应用，所以不进应用目录，直接在壳里按权限判定：有 `PUT:/uiam/site` 才出现在
+ * Dock / 启动台。权限变化（登录换号、管理员补授权后刷新）时重建应用表。
+ */
+const PERM_SHELL_APPS: ReadonlyArray<{ id: string; urn: string }> = [
+  { id: 'platform', urn: 'PUT:/uiam/site' },
+]
+
+function permShellAppAllowed(urn: string): boolean {
+  // 开发免登录且没有目录时没有权限上下文：本地要看得见这扇窗，否则站点改动没法自测
+  return platformEntryVisible(hasPermUrn(urn), import.meta.env.DEV && !directoryAuthoritative)
+}
+
 function rebuild(): void {
   const base: AppMeta[] = directoryLoaded
     ? directoryRows.map(fromRow)
     : BUILTIN_APPS.slice()
+  // 内置清单里带着所有面板：没有权限的按权限面板先摘掉，再在下面按权限补回，
+  // 免得「目录还没回来」的那几百毫秒里给普通账号闪一下管理员入口。
+  for (const gate of PERM_SHELL_APPS) {
+    if (permShellAppAllowed(gate.urn)) continue
+    const index = base.findIndex((app) => app.id === gate.id)
+    if (index >= 0) base.splice(index, 1)
+  }
   const taken = new Set(base.map((app) => app.id))
+  for (const gate of PERM_SHELL_APPS) {
+    if (taken.has(gate.id)) continue
+    if (!permShellAppAllowed(gate.urn)) continue
+    const gated = BUILTIN_MAP[gate.id]
+    if (!gated) continue
+    base.push(gated)
+    taken.add(gate.id)
+  }
   // 目录里若将来也登记了同 code 的 profile 行，就用目录那行（fromRow 认 BUILTIN_MAP
   // 里的内置渲染器），不重复追加；否则始终补在末尾，保证入口永远存在。
   for (const id of SHELL_APP_IDS) {
@@ -528,6 +571,23 @@ export function useRegistryVersion(): number {
   return useSyncExternalStore(subscribe, getVersion, getVersion)
 }
 
+function permShellSignatureOf(): string {
+  return PERM_SHELL_APPS.filter((gate) => permShellAppAllowed(gate.urn))
+    .map((gate) => gate.id)
+    .join(',')
+}
+
+let permShellSignature = permShellSignatureOf()
+
+// 权限 URN 与组件目录同一份快照：加载完成、换号或管理员补授权后刷新，才重建应用表。
+// 只在不同权限组合之间重建，避免目录抖动把整张表反复换引用。
+subscribeWidgetCatalog(() => {
+  const next = permShellSignatureOf()
+  if (next === permShellSignature) return
+  permShellSignature = next
+  rebuild()
+})
+
 // 首次求值：还没有目录、也没有快捷方式，桌面就是内置清单
 rebuild()
 
@@ -540,5 +600,6 @@ export const DEFAULT_PINNED = [
   'syn',
   'api',
   'settings',
+  'platform',
   'about',
 ]

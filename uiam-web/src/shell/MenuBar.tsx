@@ -19,6 +19,7 @@ import { Modal } from '../components/ui'
 import { PersonalCredentialsSection } from '../apps/PersonalCredentialsSection'
 import { useAuth } from '../lib/auth-context'
 import { siteIconPath, siteIconSrc, useSiteConfig } from '../lib/site'
+import { APP_MAP, useRegistryVersion } from '../apps/meta'
 import { cx } from '../components/ui'
 import { useShell } from './state'
 import { NotificationCenter } from './NotificationCenter'
@@ -313,13 +314,23 @@ export function MenuBar() {
   const themeRef = useRef<HTMLButtonElement>(null)
   const now = useClock()
   const path = siteIconPath(site.icon)
+  // 平台设置按权限出现；目录或权限变化后要重新判断品牌区该开哪扇窗
+  useRegistryVersion()
+
+  const openSiteSettings = () => {
+    if (APP_MAP['platform']) {
+      shell.openApp('platform')
+      return
+    }
+    toast.info('站点身份由管理员在「平台设置」里统一维护；外观与桌面在「系统设置」里')
+  }
 
   return (
     <div className="menubar">
       <div className="mb-left">
         <button
           className="mb-brand"
-          onClick={() => shell.openApp('settings')}
+          onClick={openSiteSettings}
           title="站点设置：图标与标题"
           aria-label={`${site.name}，打开站点设置`}
         >

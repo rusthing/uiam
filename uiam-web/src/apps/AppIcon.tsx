@@ -45,6 +45,7 @@ export const APP_TONE: Record<string, TileTone> = {
   gateway: { top: '#7391C7', mid: '#5677B2', bottom: '#36548B' },
   api: { top: '#699BB9', mid: '#4882A3', bottom: '#255E7E' },
   settings: { top: '#6C929B', mid: '#4E7983', bottom: '#2D5760' },
+  platform: { top: '#8A8FD0', mid: '#6A70BC', bottom: '#464C94' },
   life: { top: '#38B4B5', mid: '#009C9E', bottom: '#007679' },
   about: { top: '#9794BE', mid: '#7E7AA8', bottom: '#5C5782' },
   profile: { top: '#7A97B3', mid: '#5E7E9D', bottom: '#3D5B78' },
@@ -330,6 +331,20 @@ export function AppIcon({ id }: { id: string }) {
           ))}
           <circle cx="12" cy="12" r="7.1" />
           <circle cx="12" cy="12" r="2.9" fill={HOLE} />
+        </Glyph>
+      )
+    case 'platform':
+      return (
+        <Glyph>
+          <circle cx="12" cy="12" r="8.3" fill="none" stroke="currentColor" strokeWidth="2.2" />
+          <path
+            d="M3.7 12h16.6M12 3.7c2.4 2.3 3.7 5.1 3.7 8.3s-1.3 6-3.7 8.3c-2.4-2.3-3.7-5.1-3.7-8.3S9.6 6 12 3.7Z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </Glyph>
       )
     case 'life':

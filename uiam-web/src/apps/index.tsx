@@ -23,6 +23,7 @@ const ProfileApp = lazy(() => import('./ProfileApp').then((m) => ({ default: m.P
 const LifeApp = lazy(() => import('./LifeApp').then((m) => ({ default: m.LifeApp })))
 const ApiApp = lazy(() => import('./ApiApp').then((m) => ({ default: m.ApiApp })))
 const SettingsApp = lazy(() => import('./SettingsApp').then((m) => ({ default: m.SettingsApp })))
+const PlatformApp = lazy(() => import('./platform/PlatformApp').then((m) => ({ default: m.PlatformApp })))
 const AboutApp = lazy(() => import('./AboutApp').then((m) => ({ default: m.AboutApp })))
 
 function InternalBody({ id }: { id: string }) {
@@ -37,6 +38,8 @@ function InternalBody({ id }: { id: string }) {
       return <ApiApp />
     case 'settings':
       return <SettingsApp windowId={id} />
+    case 'platform':
+      return <PlatformApp windowId={id} />
     case 'about':
       return <AboutApp />
     default:

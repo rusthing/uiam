@@ -1,10 +1,11 @@
 /**
- * 站点分区：全局站点身份（标题 + 图标），带三处真实位置的预览。
+ * 站点身份：全局站点标题 + 图标，带三处真实位置的预览。
  *
- * 这一区是设置里唯一「改了自己、别人也变」的地方，所以：
- *   · 标题与图标都做成草稿，点保存才生效，切换/关窗有未保存拦截；
+ * 这是「平台设置」唯一的内容，也是整个 shell 里唯一「改了自己、所有人也变」的地方：
+ *   · 标题与图标都做成草稿，点保存才生效，关窗有未保存拦截；
  *   · 预览按真实渲染位置摆（浏览器标签、菜单栏、登录页），不只给一个图标方块；
- *   · 没有 `PUT:/uiam/site` 权限时整区只读，并说明去找谁开权限；
+ *   · 没有 `PUT:/uiam/site` 权限时由 `PlatformApp` 直接挡住整个应用，这里只留
+ *     一道服务端兜底：403 译成人话，不甩原始报文；
  *   · 恢复默认是破坏性动作，二次确认。
  */
 import { useEffect, useRef, useState } from 'react'
@@ -50,10 +51,10 @@ function IconGlyph({ icon, draft, size = 20 }: { icon: string; draft?: boolean; 
   )
 }
 
-/** 403 在站点区几乎只有一种原因：没有「站点 → 修改」权限，别把原始报文甩给用户 */
+/** 403 在站点身份里几乎只有一种原因：没有「站点 → 修改」权限，别把原始报文甩给用户 */
 function describeSaveError(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) {
-    return '没有修改站点配置的权限（需要「系统设置 → 站点 → 修改」）'
+    return '没有修改站点配置的权限（需要「站点 → 修改」）'
   }
   if (error instanceof Error && error.message) return error.message
   return '保存站点配置失败'
@@ -61,11 +62,9 @@ function describeSaveError(error: unknown): string {
 
 export function SiteSection({
   capability,
-  discardTick,
   onDirtyChange,
 }: {
   capability: SiteCapability
-  discardTick: number
   onDirtyChange: (dirty: boolean) => void
 }) {
   const site = useSiteConfig()
@@ -90,18 +89,6 @@ export function SiteSection({
     setName(site.name)
     setIcon(site.icon)
   }, [site.name, site.icon])
-
-  // 上层确认「丢弃草稿」后回到已保存值。用 ref 记已处理的 tick：
-  // 依赖里带上 site.* 之后，tick 不变时的全局刷新不该再把草稿清掉。
-  const handledDiscard = useRef(0)
-  useEffect(() => {
-    if (discardTick === handledDiscard.current) return
-    handledDiscard.current = discardTick
-    editedRef.current = false
-    setName(site.name)
-    setIcon(site.icon)
-    setError('')
-  }, [discardTick, site.name, site.icon])
 
   useEffect(() => {
     onDirtyChange(dirty)
@@ -183,7 +170,7 @@ export function SiteSection({
     <>
       {readonly && (
         <div className="settings-banner" role="status">
-          当前账号没有「站点 → 修改」权限，这一区只读。需要修改请联系管理员在角色里补上该权限。
+          当前账号没有「站点 → 修改」权限，这里只读。需要修改请联系管理员在角色里补上该权限。
         </div>
       )}
 

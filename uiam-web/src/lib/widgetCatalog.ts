@@ -138,9 +138,12 @@ export async function loadDesktopPerms(force = false): Promise<void> {
   }
 }
 
-export function hasDesktopLayoutPerm(urn: string): boolean {
+/** 当前账号是否持有某个权限 URN（`METHOD:path`）；同一份 `/adm/auth/me` 快照 */
+export function hasPermUrn(urn: string): boolean {
   return permUrns.has(urn)
 }
+
+export const hasDesktopLayoutPerm = hasPermUrn
 
 export function desktopPermsReady(): boolean {
   return permsLoaded

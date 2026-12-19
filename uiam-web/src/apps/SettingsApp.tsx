@@ -1,26 +1,23 @@
 /**
- * 系统设置：左栏五分区 + 右侧内容，站点草稿未保存时拦截切区与关窗。
+ * 系统设置：左栏四分区 + 右侧内容，只放**只影响本账号**的东西。
  *
- * 为什么从「一列堆九段」改成两栏：这些设置的影响范围差别很大——外观只影响
- * 本机，站点标题影响登录页和所有人，应用目录只是排障信息。堆在一列里，用户
- * 改一个开关要滑过三段全局配置，也看不出哪一项会「波及别人」。分区之后左栏
- * 直接回答「我在改谁的东西」，全局项（站点）单独一区并在标题上说明。
+ * 为什么拆成两栏：这些设置的影响范围差别很大——外观只影响本机，桌面布局只影响
+ * 自己，应用目录只是排障信息。分区之后左栏直接回答「我在改谁的东西」，不用在
+ * 一列长表单里滑过一堆无关开关。
  *
- * 五个分区常驻挂载、用 `hidden` 切换：站点草稿与表单光标在切区后还得在，
- * 否则「切过去看一眼再切回来」就得重填。真正会丢状态的路径只有关窗，
- * 那由 `shell/closeGuard` 拦一道。
+ * 站点身份（名称、图标）已经从这扇窗里移走：它是全局配置，入口只对站点管理员
+ * 出现，独立在「平台设置」。这里不再有跨用户写操作，也就没有未保存拦截。
+ *
+ * 四个分区常驻挂载、用 `hidden` 切换：表单光标与滚动位置在切区后还得在，
+ * 否则「切过去看一眼再切回来」就得重填。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ConfirmDialog } from '../components/ConfirmDialog'
 import { cx } from '../components/ui'
 import { profileApi, type AdmMe } from '../lib/profile'
-import { clearWindowCloseGuard, setWindowCloseGuard } from '../shell/closeGuard'
-import { useShellActions } from '../shell/state'
 import { AccountSection } from './settings/AccountSection'
 import { DesktopSection } from './settings/DesktopSection'
 import { DiagnosticsSection } from './settings/DiagnosticsSection'
 import { GeneralSection } from './settings/GeneralSection'
-import { SiteSection } from './settings/SiteSection'
 import { SearchIcon, SectionIcon } from './settings/icons'
 import {
   SETTINGS_SECTIONS,
@@ -28,7 +25,6 @@ import {
   saveSettingsSection,
   searchSettings,
   sectionLabel,
-  siteCapabilityFromUrns,
   type SettingsEntry,
   type SettingsSectionId,
 } from './settings/model'
@@ -37,11 +33,6 @@ import './settings/settings.css'
 export function SettingsApp({ windowId }: { windowId?: string } = {}) {
   const [section, setSection] = useState<SettingsSectionId>(() => readSettingsSection())
   const [query, setQuery] = useState('')
-  const [siteDirty, setSiteDirty] = useState(false)
-  /** 递增即要求站点分区丢弃草稿，回到已保存值 */
-  const [discardTick, setDiscardTick] = useState(0)
-  const [pendingSection, setPendingSection] = useState<SettingsSectionId | null>(null)
-  const [pendingClose, setPendingClose] = useState(false)
   const [focusTarget, setFocusTarget] = useState<string | null>(null)
 
   const [me, setMe] = useState<AdmMe | null>(null)
@@ -50,18 +41,11 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
 
   const bodyRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const pendingFocus = useRef<string | null>(null)
   const [size, setSize] = useState<'wide' | 'compact' | 'narrow'>('wide')
   const searchRef = useRef<HTMLInputElement>(null)
   const flashTimer = useRef<number | null>(null)
-  /** 关窗守卫读 ref：它要在事件回调里同步拿到最新脏状态 */
-  const dirtyRef = useRef(false)
-  dirtyRef.current = siteDirty
-  const closingRef = useRef(false)
 
-  const { closeWin } = useShellActions()
-
-  // 权限上下文只读一次：`/adm/auth/me` 在生产已用于个人中心，这里只多取 `permUrns`
+  // 账号与诊断要展示身份、角色与权限数；读取失败只让这两区显示错误，不影响其他设置
   useEffect(() => {
     let alive = true
     profileApi
@@ -83,7 +67,6 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
     }
   }, [])
 
-  const capability = useMemo(() => siteCapabilityFromUrns(me?.permUrns), [me])
   const searching = query.trim().length > 0
   const results = useMemo(() => searchSettings(query), [query])
   const active = SETTINGS_SECTIONS.find((item) => item.id === section) ?? SETTINGS_SECTIONS[0]
@@ -92,43 +75,6 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
     setSection(id)
     saveSettingsSection(id)
   }, [])
-
-  const goSection = useCallback(
-    (id: SettingsSectionId) => {
-      if (id === section) return
-      if (dirtyRef.current) {
-        setPendingSection(id)
-        return
-      }
-      commitSection(id)
-    },
-    [commitSection, section],
-  )
-
-  const discardAndGo = () => {
-    setDiscardTick((tick) => tick + 1)
-    setSiteDirty(false)
-    if (pendingSection) {
-      commitSection(pendingSection)
-      setPendingSection(null)
-    }
-    if (pendingFocus.current) {
-      setFocusTarget(pendingFocus.current)
-      pendingFocus.current = null
-    }
-  }
-
-  // 关窗守卫：⌘W、红绿灯、Dock 菜单最后都会走到 closeWin
-  useEffect(() => {
-    if (!windowId) return
-    const guard = () => {
-      if (closingRef.current || !dirtyRef.current) return true
-      setPendingClose(true)
-      return false
-    }
-    setWindowCloseGuard(windowId, guard)
-    return () => clearWindowCloseGuard(windowId, guard)
-  }, [windowId])
 
   // 窗口宽度不等于视口宽度，分档只能量自己：980 两栏、820 以下收窄、600 以下顶部横排
   useEffect(() => {
@@ -142,7 +88,7 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
     return () => observer.disconnect()
   }, [])
 
-  // ⌘1–5 切分区、⌘F 聚焦搜索
+  // ⌘1–4 切分区、⌘F 聚焦搜索
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return
@@ -155,12 +101,12 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
       const index = Number(event.key)
       if (Number.isInteger(index) && index >= 1 && index <= SETTINGS_SECTIONS.length) {
         event.preventDefault()
-        goSection(SETTINGS_SECTIONS[index - 1].id)
+        commitSection(SETTINGS_SECTIONS[index - 1].id)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [goSection])
+  }, [commitSection])
 
   // 搜索命中后滚到对应设置项并闪一下，告诉用户「就是这里」
   useEffect(() => {
@@ -183,12 +129,6 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
 
   const pick = (entry: SettingsEntry) => {
     setQuery('')
-    // 搜索跳转也要走未保存拦截，否则「搜一下」就成了绕过草稿确认的后门
-    if (dirtyRef.current) {
-      pendingFocus.current = entry.target
-      setPendingSection(entry.section)
-      return
-    }
     commitSection(entry.section)
     setFocusTarget(entry.target)
   }
@@ -230,7 +170,7 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
               aria-current={!searching && section === item.id ? 'page' : undefined}
               onClick={() => {
                 setQuery('')
-                goSection(item.id)
+                commitSection(item.id)
               }}
             >
               <SectionIcon id={item.id} />
@@ -241,7 +181,7 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
         </nav>
 
         <p className="settings-nav-foot">
-          外观与桌面只影响本账号；<b>站点</b>对登录页和所有用户生效。
+          这里只放<b>只影响本账号</b>的设置；站点身份在「平台设置」里由管理员统一维护。
         </p>
       </aside>
 
@@ -263,7 +203,7 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
           <div className="settings-results" hidden={!searching}>
             {results.length === 0 ? (
               <p className="settings-empty">
-                没有匹配「{query.trim()}」的设置项。试试「图标」「动效」「口令」「审计」。
+                没有匹配「{query.trim()}」的设置项。试试「动效」「组件」「口令」「审计」。
               </p>
             ) : (
               <ul className="settings-result-list">
@@ -288,13 +228,6 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
           <div className="settings-panel" hidden={searching || section !== 'desktop'}>
             <DesktopSection windowId={windowId} />
           </div>
-          <div className="settings-panel" hidden={searching || section !== 'site'}>
-            <SiteSection
-              capability={capability}
-              discardTick={discardTick}
-              onDirtyChange={setSiteDirty}
-            />
-          </div>
           <div className="settings-panel" hidden={searching || section !== 'account'}>
             <AccountSection me={me} loading={meLoading} error={meError} />
           </div>
@@ -303,40 +236,6 @@ export function SettingsApp({ windowId }: { windowId?: string } = {}) {
           </div>
         </div>
       </section>
-
-      <ConfirmDialog
-        open={pendingSection !== null}
-        title="切换分区会丢弃未保存的站点修改"
-        description={
-          <>
-            站点分区还有未保存的标题或图标。切到「{pendingSection ? sectionLabel(pendingSection) : '其他分区'}
-            」会回到上一次保存的值。
-          </>
-        }
-        confirmText="丢弃并切换"
-        cancelText="留在站点"
-        danger
-        onCancel={() => {
-          pendingFocus.current = null
-          setPendingSection(null)
-        }}
-        onConfirm={discardAndGo}
-      />
-
-      <ConfirmDialog
-        open={pendingClose}
-        title="关闭设置会丢弃未保存的站点修改"
-        description="站点标题或图标还没有保存。关闭窗口后草稿会丢失，线上仍是上一次保存的值。"
-        confirmText="丢弃并关闭"
-        cancelText="继续编辑"
-        danger
-        onCancel={() => setPendingClose(false)}
-        onConfirm={() => {
-          closingRef.current = true
-          setPendingClose(false)
-          if (windowId) closeWin(windowId)
-        }}
-      />
     </div>
   )
 }
