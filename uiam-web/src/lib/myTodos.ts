@@ -19,7 +19,7 @@ export { normalizeCounts, normalizeItems }
 import { authHeaders, handleUnauthorized, readSession } from './auth-core'
 
 export const SMW_API_BASE = (
-  import.meta.env.VITE_SMW_API_BASE ?? (import.meta.env.PROD ? '/smw-rs-svr' : '')
+  import.meta.env.VITE_SMW_API_BASE ?? (import.meta.env.PROD ? '/smw-svr' : '')
 ).replace(/\/+$/, '')
 
 interface Ro<T> {
