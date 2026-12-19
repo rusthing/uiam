@@ -49,6 +49,8 @@ interface ImportMetaEnv {
   readonly VITE_OSS_WEB_URL?: string
   readonly VITE_PONG_WEB_URL?: string
   readonly VITE_SMW_WEB_URL?: string
+  /** smw 接口前缀：桌面待办角标直接查工作流收件箱，不走前端代理 */
+  readonly VITE_SMW_API_BASE?: string
   /** 联邦：开发期各子应用 remoteEntry.js 的绝对地址（生产走同源前缀） */
   readonly VITE_SYN_REMOTE_ENTRY?: string
   readonly VITE_MSG_REMOTE_ENTRY?: string

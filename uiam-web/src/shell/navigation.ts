@@ -15,6 +15,8 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 export type NavDirection = 'back' | 'forward'
+/** `goto` 是「直接跳到某个路径」，不是历史回溯：待办点一条任务就靠它落进处理页 */
+export type NavDir = NavDirection | 'goto'
 
 export interface NavSnapshot {
   canBack: boolean
@@ -35,7 +37,7 @@ interface NavStack {
   confirmed: boolean
 }
 
-type NavHandler = (dir: NavDirection, path: string, seq: number) => void
+type NavHandler = (dir: NavDir, path: string, seq: number) => void
 
 const stacks = new Map<string, NavStack>()
 /** useSyncExternalStore 要求快照在没变化时保持同一引用 */
@@ -168,6 +170,31 @@ export function onWindowNav(appId: string, fn: NavHandler): () => void {
     cur.delete(fn)
     if (cur.size === 0) commands.delete(appId)
   }
+}
+
+/**
+ * 直接跳到目标路径（不是前进 / 后退）。
+ *
+ * 和 `emitWindowNav` 共用一条历史栈与同一个序号：目标路径作为新的一条入栈，应用随后
+ * 回报同一路径时被 `expected` 消费掉，不会把栈撑成两条。连点同一目标也会因为序号变化
+ * 而真的重新挂载，不会看起来没反应。
+ *
+ * 返回是否有适配器接管；没人接管时调用方自行决定退化方式（通常是重置为入口）。
+ */
+export function gotoWindowPath(appId: string, path: string): boolean {
+  const target = path || '/'
+  const handlers = commands.get(appId)
+  if (!handlers || handlers.size === 0) return false
+  const stack = stackFor(appId, target)
+  stack.entries = stack.entries.slice(0, stack.index + 1)
+  if (stack.entries[stack.index] !== target) stack.entries.push(target)
+  stack.index = stack.entries.length - 1
+  stack.expected = target
+  stack.confirmed = true
+  seq += 1
+  publish(appId)
+  for (const fn of [...handlers]) fn('goto', target, seq)
+  return true
 }
 
 /** 返回是否有适配器接管；没人接管时不挪指针，免得按钮状态和实际页面对不上 */

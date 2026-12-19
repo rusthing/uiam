@@ -157,8 +157,12 @@ export function IframeApp({ app }: { app: AppMeta }) {
    */
   useEffect(
     () =>
-      onWindowNav(app.id, (dir) => {
-        ref.current?.contentWindow?.history.go(dir === 'back' ? -1 : 1)
+      onWindowNav(app.id, (dir, path) => {
+        const frame = ref.current?.contentWindow
+        if (!frame) return
+        // 深链目标是宿主算出来的绝对路径，iframe 里直接换页；前进 / 后退仍走它自己的历史
+        if (dir === 'goto') frame.location.assign(path)
+        else frame.history.go(dir === 'back' ? -1 : 1)
       }),
     [app.id],
   )

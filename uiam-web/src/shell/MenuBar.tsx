@@ -23,6 +23,7 @@ import { APP_MAP, useRegistryVersion } from '../apps/meta'
 import { cx } from '../components/ui'
 import { useShell } from './state'
 import { NotificationCenter } from './NotificationCenter'
+import { TodoCenter } from './TodoCenter'
 
 const SUN = (
   <svg
@@ -400,6 +401,7 @@ export function MenuBar() {
         >
           {BOLT}
         </button>
+        <TodoCenter />
         <NotificationCenter />
         <AccountMenu />
         <div className="mb-clock">{now}</div>

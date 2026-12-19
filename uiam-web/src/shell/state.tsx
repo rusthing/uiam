@@ -33,7 +33,7 @@ import {
   type PinPreference,
 } from './dockPins'
 import { recordAppOpen } from '../lib/app-usage'
-import { clearNav, resetNav } from './navigation'
+import { clearNav, gotoWindowPath, resetNav } from './navigation'
 import { allowWindowClose, clearWindowCloseGuard } from './closeGuard'
 import { cancelOcclusion, recomputeOcclusion } from './occlusion'
 import { publishWindows } from './window-store'
@@ -90,6 +90,11 @@ interface ShellApi {
   /** 每个应用本次打开时希望落在的初始路由；不填用 meta 里的 route */
   routes: Record<string, string>
   openApp: (id: string, route?: string) => void
+  /**
+   * 跳到应用内某个子页。窗没开就等价于 `openApp(id, route)`；已经开着就原地跳，
+   * 保留窗口位置与其它窗口——待办点一条任务不该把桌面重排一遍。
+   */
+  navigateWin: (id: string, route: string) => void
   closeWin: (id: string) => void
   /** 「在新页面打开」之后收尾：演完「被吸走」的退场再卸载（见 ejecting 相位） */
   ejectWin: (id: string) => void
@@ -132,6 +137,7 @@ type ShellActionKey =
   | 'setWinTitle'
   | 'setWinPath'
   | 'openApp'
+  | 'navigateWin'
   | 'closeWin'
   | 'ejectWin'
   | 'minimizeWin'
@@ -532,7 +538,24 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     })
     setFocusId(id)
     setLaunchpad(false)
-  }, [cancelAnim])
+  }, [cancelAnim, recordAppOpen, resetNav, setLaunchpad, setRoutes, setTemp])
+
+  /**
+   * 跳到应用内某个子页。
+   *
+   * `openApp` 对已经开着的窗口刻意不重置页面（免得打断用户），但「点一条待办」要的
+   * 恰恰是跳过去，所以这里多走一步：先按常规开窗 / 抬到最前，窗已在则让适配器原地
+   * 跳转；适配器还没挂上（窗口刚开、模块还在加载）就靠 `routes` 里的入口路径生效。
+   */
+  const navigateWin = useCallback(
+    (id: string, route: string) => {
+      if (!APP_MAP[id]) return
+      openApp(id, route)
+      if (!winsRef.current.some((w) => w.id === id)) return
+      if (!gotoWindowPath(id, route)) resetNav(id, route)
+    },
+    [openApp, resetNav],
+  )
 
   /** 真正把窗口从桌面上拿掉（含标题与 Dock 收尾），关窗动画结束后才由定时器调用 */
   const unmountWin = useCallback((id: string) => {
@@ -784,6 +807,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setWinTitle,
       setWinPath,
       openApp,
+      navigateWin,
       closeWin,
       ejectWin,
       minimizeWin,
@@ -802,6 +826,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setWinTitle,
       setWinPath,
       openApp,
+      navigateWin,
       closeWin,
       ejectWin,
       minimizeWin,
