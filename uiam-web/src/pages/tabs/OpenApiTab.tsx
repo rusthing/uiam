@@ -26,6 +26,7 @@ import type {
   Route,
 } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { DateRangePicker } from '../../components/DateRangePicker'
 import {
   IconArrowDown,
   IconArrowUp,
@@ -1055,11 +1056,16 @@ function LogsPanel({
             <option value="false">失败</option>
           </select>
         </Field>
-        <Field label="起始时间" className="w-[190px]">
-          <input className="input" type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
-        </Field>
-        <Field label="结束时间" className="w-[190px]">
-          <input className="input" type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
+        <Field label="调用时间">
+          <DateRangePicker
+            precision="datetime"
+            value={{ start: from || undefined, end: to || undefined }}
+            onChange={(next) => {
+              setFrom(next.start ?? '')
+              setTo(next.end ?? '')
+              setPage(1)
+            }}
+          />
         </Field>
         <button
           className="btn btn-primary btn-sm"
