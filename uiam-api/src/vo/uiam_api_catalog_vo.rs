@@ -31,6 +31,12 @@ pub struct UiamApiRouteVo {
     pub state: String,
     /// 登记表里的访问策略：`inherit` / `public` / `authn` / `authz` / `deny` / `api`
     pub access_policy: Option<String>,
+    /// 关键字命中的字段名（最多 3 个，小写）
+    ///
+    /// 只有"靠字段名才命中"的行才非空——用来在列表里解释这条为什么出现，
+    /// 否则搜 `alertLevel` 出来一堆路径里根本没有这个词的接口，看着像 bug。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hit_fields: Vec<String>,
 }
 
 /// # 一个服务的目录概况

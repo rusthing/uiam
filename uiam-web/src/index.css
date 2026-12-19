@@ -8066,6 +8066,9 @@ html[data-fx='lite'] .widgets.editing .widget {
 .catalog-stat.tone-warn b {
   color: #9a5b00;
 }
+.catalog-stat.tone-mute b {
+  color: var(--t3);
+}
 [data-theme='dark'] .catalog-stat.tone-ok b {
   color: #6ee7a0;
 }
@@ -8074,6 +8077,61 @@ html[data-fx='lite'] .widgets.editing .widget {
 }
 [data-theme='dark'] .catalog-stat.tone-warn b {
   color: #ffcc66;
+}
+
+/* 五个状态给一行可读图例：颜色 + 一句话，别让人去 hover 猜 */
+.catalog-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 8px 16px 0;
+  font-size: 11px;
+  color: var(--t3);
+}
+.catalog-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.catalog-legend-item i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--t3);
+}
+.catalog-legend-item b {
+  font-weight: 600;
+  color: var(--t2);
+}
+.catalog-legend-item.tone-ok i {
+  background: #1a7f37;
+}
+.catalog-legend-item.tone-danger i {
+  background: #c1271c;
+}
+.catalog-legend-item.tone-warn i {
+  background: #9a5b00;
+}
+[data-theme='dark'] .catalog-legend-item.tone-ok i {
+  background: #6ee7a0;
+}
+[data-theme='dark'] .catalog-legend-item.tone-danger i {
+  background: #ff8a80;
+}
+[data-theme='dark'] .catalog-legend-item.tone-warn i {
+  background: #ffcc66;
+}
+
+.catalog-loading {
+  padding: 24px 20px;
+  color: var(--t3);
+  font-size: 12px;
+}
+
+.catalog-detail-actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .catalog-warn {

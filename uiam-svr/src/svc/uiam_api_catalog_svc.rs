@@ -57,6 +57,11 @@ const SNAPSHOT_TTL_MS: u64 = 60_000;
 
 /// 每页默认条数
 const DEFAULT_PAGE_SIZE: u32 = 50;
+/// 单个操作最多收多少个字段名
+///
+/// 一个 `PageRx<T>` 的闭包能到几百个名字；再往上对"搜字段"没有增量价值，
+/// 只会让快照变大、命中变糊。
+const MAX_OPERATION_FIELDS: usize = 400;
 /// 每页最大条数
 const MAX_PAGE_SIZE: u32 = 200;
 
@@ -112,6 +117,13 @@ struct RouteRow {
     access_policy: Option<String>,
     /// 登记表里的归属服务名（`svc_code`），与路径前缀不同名，如 `adm-svr`
     registry_svc: Option<String>,
+    /// 这个操作可达的字段名（小写、去重）
+    ///
+    /// 速查最常问的不是"哪个接口叫 user"，而是"哪个接口带 `alertLevel`"。
+    /// 只按路径/摘要搜，这类问题只能靠人去翻详情；把字段名收进快照是为了让
+    /// 关键字直接命中它。字段来自请求体、参数与响应三处的 schema 引用闭包，
+    /// 不是整份文档的字段表——整份会让任何接口都命中任何字段。
+    fields: Vec<String>,
 }
 
 /// 一次聚合的结果
@@ -209,20 +221,7 @@ pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, Sv
         .filter(|row| method.as_deref().is_none_or(|value| row.method == value))
         .filter(|row| state.as_deref().is_none_or(|value| row.state == value))
         .filter(|row| source.as_deref().is_none_or(|value| row.source == value))
-        .filter(|row| {
-            keyword.as_deref().is_none_or(|needle| {
-                row.template.to_lowercase().contains(needle)
-                    || row.operation_id.to_lowercase().contains(needle)
-                    || row
-                        .summary
-                        .as_deref()
-                        .is_some_and(|summary| summary.to_lowercase().contains(needle))
-                    || row
-                        .tags
-                        .iter()
-                        .any(|tag| tag.to_lowercase().contains(needle))
-            })
-        })
+        .filter(|row| keyword.as_deref().is_none_or(|needle| matches_keyword(row, needle)))
         .collect();
 
     let page = query.page.unwrap_or(1).max(1);
@@ -235,7 +234,19 @@ pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, Sv
         .iter()
         .skip(start)
         .take(page_size as usize)
-        .map(|row| to_route_vo(row))
+        .map(|row| {
+            let mut vo = to_route_vo(row);
+            if let Some(needle) = keyword.as_deref() {
+                vo.hit_fields = row
+                    .fields
+                    .iter()
+                    .filter(|field| field.contains(needle))
+                    .take(3)
+                    .cloned()
+                    .collect();
+            }
+            vo
+        })
         .collect();
 
     Ok(UiamApiCatalogPageVo {
@@ -244,6 +255,24 @@ pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, Sv
         page_size,
         rows,
     })
+}
+
+/// 关键字命中：路径、操作标识、摘要、标签、模块名、字段名
+///
+/// `needle` 必须已小写（调用方统一转换，避免逐条重复分配）。
+fn matches_keyword(row: &RouteRow, needle: &str) -> bool {
+    row.template.to_lowercase().contains(needle)
+        || row.operation_id.to_lowercase().contains(needle)
+        || row
+            .summary
+            .as_deref()
+            .is_some_and(|summary| summary.to_lowercase().contains(needle))
+        || row
+            .tags
+            .iter()
+            .any(|tag| tag.to_lowercase().contains(needle))
+        || row.module.to_lowercase().contains(needle)
+        || row.fields.iter().any(|field| field.contains(needle))
 }
 
 /// # 单个操作的完整契约
@@ -433,6 +462,7 @@ fn to_route_vo(row: &RouteRow) -> UiamApiRouteVo {
         source: row.source.clone(),
         state: row.state.clone(),
         access_policy: row.access_policy.clone(),
+        hit_fields: Vec::new(),
     }
 }
 
@@ -793,6 +823,8 @@ fn reconcile(
                 state: "stale".to_string(),
                 access_policy: Some(row.access_policy.clone()),
                 registry_svc: Some(row.svc_code.clone()),
+                // 只在登记表里的行没有文档，自然没有字段名
+                fields: Vec::new(),
             });
         }
     }
@@ -812,6 +844,14 @@ fn rows_of(doc: &serde_json::Value, svc: &str) -> Vec<RouteRow> {
     let Some(paths) = doc.get("paths").and_then(|value| value.as_object()) else {
         return Vec::new();
     };
+    let schemas = doc
+        .get("components")
+        .and_then(|value| value.get("schemas"))
+        .and_then(|value| value.as_object())
+        .cloned()
+        .unwrap_or_default();
+    // 字段闭包按 schema 名记忆：2926 条操作大量复用同一批 Vo，逐条重算是浪费
+    let mut field_cache: HashMap<String, BTreeSet<String>> = HashMap::new();
     let mut rows = Vec::new();
     for (template, item) in paths {
         let Some(operations) = item.as_object() else {
@@ -861,10 +901,121 @@ fn rows_of(doc: &serde_json::Value, svc: &str) -> Vec<RouteRow> {
                 state: String::new(),
                 access_policy: None,
                 registry_svc: None,
+                fields: operation_fields(operation, &schemas, &mut field_cache),
             });
         }
     }
     rows
+}
+
+/// 一个操作可达的字段名
+///
+/// 只看三处：参数、请求体、响应。响应里 `Ro<T>` 这类壳的字段（`code`/`msg`）
+/// 会进来，这是想要的——它们确实是这个接口的字段。
+fn operation_fields(
+    operation: &serde_json::Value,
+    schemas: &serde_json::Map<String, serde_json::Value>,
+    cache: &mut HashMap<String, BTreeSet<String>>,
+) -> Vec<String> {
+    let mut visiting: BTreeSet<String> = BTreeSet::new();
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    let mut walk = |node: &serde_json::Value, names: &mut BTreeSet<String>| {
+        collect_fields(node, schemas, cache, &mut visiting, names);
+    };
+    if let Some(parameters) = operation.get("parameters").and_then(|value| value.as_array()) {
+        for parameter in parameters {
+            if let Some(schema) = parameter.get("schema") {
+                walk(schema, &mut names);
+            }
+        }
+    }
+    if let Some(body) = operation.get("requestBody") {
+        for schema in content_schemas(body) {
+            walk(&schema, &mut names);
+        }
+    }
+    if let Some(responses) = operation.get("responses").and_then(|value| value.as_object()) {
+        for response in responses.values() {
+            for schema in content_schemas(response) {
+                walk(&schema, &mut names);
+            }
+        }
+    }
+    names.into_iter().take(MAX_OPERATION_FIELDS).collect()
+}
+
+/// `content` 下各媒体类型的 schema
+fn content_schemas(node: &serde_json::Value) -> Vec<serde_json::Value> {
+    node.get("content")
+        .and_then(|value| value.as_object())
+        .map(|content| {
+            content
+                .values()
+                .filter_map(|media| media.get("schema").cloned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 收集一个 schema 节点里的字段名（递归引用闭包，带环保护）
+fn collect_fields(
+    node: &serde_json::Value,
+    schemas: &serde_json::Map<String, serde_json::Value>,
+    cache: &mut HashMap<String, BTreeSet<String>>,
+    visiting: &mut BTreeSet<String>,
+    out: &mut BTreeSet<String>,
+) {
+    let Some(object) = node.as_object() else {
+        return;
+    };
+    if let Some(reference) = object.get("$ref").and_then(|value| value.as_str()) {
+        names_of_schema(reference, schemas, cache, visiting, out);
+        return;
+    }
+    if let Some(properties) = object.get("properties").and_then(|value| value.as_object()) {
+        for (key, child) in properties {
+            out.insert(key.to_lowercase());
+            collect_fields(child, schemas, cache, visiting, out);
+        }
+    }
+    if let Some(items) = object.get("items") {
+        collect_fields(items, schemas, cache, visiting, out);
+    }
+    for key in ["allOf", "anyOf", "oneOf"] {
+        if let Some(branches) = object.get(key).and_then(|value| value.as_array()) {
+            for branch in branches {
+                collect_fields(branch, schemas, cache, visiting, out);
+            }
+        }
+    }
+}
+
+/// 按引用名展开闭包，结果按名字记忆
+fn names_of_schema(
+    reference: &str,
+    schemas: &serde_json::Map<String, serde_json::Value>,
+    cache: &mut HashMap<String, BTreeSet<String>>,
+    visiting: &mut BTreeSet<String>,
+    out: &mut BTreeSet<String>,
+) {
+    let Some(name) = reference.strip_prefix("#/components/schemas/") else {
+        return;
+    };
+    if let Some(hit) = cache.get(name) {
+        out.extend(hit.iter().cloned());
+        return;
+    }
+    // 自引用（树、链）在这里收敛：同一个名字在递归栈上就不再往里走
+    if !visiting.insert(name.to_string()) {
+        return;
+    }
+    let mut collected: BTreeSet<String> = BTreeSet::new();
+    if let Some(target) = schemas.get(name) {
+        collect_fields(target, schemas, cache, visiting, &mut collected);
+    }
+    visiting.remove(name);
+    cache.insert(name.to_string(), collected.clone());
+    out.extend(collected);
 }
 
 /// 展开框架报出的「文档有、路由表无」的注解漂移
@@ -908,6 +1059,7 @@ fn drift_rows_of(doc: &serde_json::Value, svc: &str) -> Vec<RouteRow> {
             state: "drift".to_string(),
             access_policy: None,
             registry_svc: None,
+            fields: Vec::new(),
         });
     }
     rows
@@ -1516,5 +1668,103 @@ mod tests {
         let operation = serde_json::json!({ "$ref": "#/components/schemas/S0" });
         let collected = collect_schemas(&doc, &operation);
         assert_eq!(collected.len(), MAX_DETAIL_SCHEMAS, "按上限截断");
+    }
+
+    #[test]
+    fn 字段闭包收齐请求与响应且自引用不死循环() {
+        let doc = serde_json::json!({
+            "components": {
+                "schemas": {
+                    "Node": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "integer" },
+                            "children": {
+                                "type": "array",
+                                "items": { "$ref": "#/components/schemas/Node" }
+                            }
+                        }
+                    },
+                    "SaveDto": {
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "alertLevel": { "type": "string" },
+                            "node": { "$ref": "#/components/schemas/Node" }
+                        }
+                    }
+                }
+            },
+            "paths": {
+                "/x/save": {
+                    "post": {
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/SaveDto" }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {
+                                "description": "ok",
+                                "content": {
+                                    "application/json": {
+                                        "schema": {
+                                            "type": "object",
+                                            "properties": { "code": { "type": "integer" } }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "x-robotech": { "shape": "/x/save", "module": "x", "source": "typed" }
+                    }
+                }
+            }
+        });
+        let rows = rows_of(&doc, "x");
+        let fields = &rows[0].fields;
+        for expected in ["name", "alertlevel", "node", "id", "children", "code"] {
+            assert!(
+                fields.iter().any(|field| field == expected),
+                "缺字段 {expected}: {fields:?}"
+            );
+        }
+        // 自引用只收敛一次，不会把同一批名字无限放大
+        assert!(fields.len() < 20, "{fields:?}");
+    }
+
+    #[test]
+    fn 关键字能命中字段名与模块名() {
+        let doc = serde_json::json!({
+            "components": {
+                "schemas": {
+                    "SaveDto": {
+                        "type": "object",
+                        "properties": { "alertLevel": { "type": "string" } }
+                    }
+                }
+            },
+            "paths": {
+                "/alarm/rule/save": {
+                    "post": {
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/SaveDto" }
+                                }
+                            }
+                        },
+                        "x-robotech": { "shape": "/alarm/rule/save", "module": "rule", "source": "typed" }
+                    }
+                }
+            }
+        });
+        let rows = rows_of(&doc, "alarm");
+        // 字段名大小写混写也能命中：字段名入库时统一小写
+        assert!(matches_keyword(&rows[0], "alertlevel"));
+        assert!(matches_keyword(&rows[0], "rule"));
+        assert!(!matches_keyword(&rows[0], "不存在的东西"));
     }
 }

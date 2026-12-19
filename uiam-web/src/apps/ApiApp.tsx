@@ -7,7 +7,7 @@
  * 现在这一屏的内容全部来自后台聚合：每个服务的 `/{svc}/openapi.json`
  * （由 `#[router]` + `#[utoipa::path]` 同源生成）与 `adm` 的路由登记表对账。
  *
- * 三个状态色就是排错顺序：
+ * 状态就是排错顺序，五个都摆在图例里：
  * - 绿 `ok`：代码里有、权限登记表里也有，网关会按 `accessPolicy` 判权；
  * - 红 `uncovered`：代码里有、登记表里没有 —— 网关 `enforce` 会当「未登记」拒绝，
  *   这是发版后最常踩的一个坑；
@@ -16,11 +16,13 @@
  *   `#[router]` 里不存在的路径，文档说有、实际 404。这一层只有各服务自己算得出来
  *   （要拿 `ROUTE_SPEC_SLICE` 比），所以由契约文档的 `x-robotech.unregistered` 带出来。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import type { ApiCatalogDetail, ApiCatalogOverview, ApiCatalogPage, ApiCatalogRoute } from '../lib/types'
 import { Drawer } from '../components/ui'
-import { IconRefresh } from '../components/icons'
+import { IconCheck, IconCopy, IconRefresh } from '../components/icons'
+import { useToast } from '../components/Toast'
+import { copyText } from '../lib/clipboard'
 import { flattenSchema, jsonContentSchema, refName, renderType } from './apiSchema'
 import type { FieldRow, JsonObject } from './apiSchema'
 
@@ -227,14 +229,30 @@ export function ApiApp() {
   const [svc, setSvc] = useState('')
   const [state, setState] = useState('')
   const [source, setSource] = useState('')
+  // 输入框与「生效的关键字」分开：每敲一个字就发一次请求会把后端打成筛子，
+  // 而且返回顺序不保证，慢的那条会把新结果盖掉。300ms 是打字停顿的经验值。
+  const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [pageNo, setPageNo] = useState(1)
 
   const [detail, setDetail] = useState<ApiCatalogDetail | null>(null)
   const [detailError, setDetailError] = useState<string | null>(null)
+  const [detailPending, setDetailPending] = useState(false)
+  // 请求序号：只有最后发出的那次允许写状态。筛选、翻页、刷新都会并发触发取数。
+  const requestSeq = useRef(0)
+
+  useEffect(() => {
+    if (keywordInput === keyword) return
+    const timer = window.setTimeout(() => {
+      setKeyword(keywordInput)
+      setPageNo(1)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [keywordInput, keyword])
 
   const load = useCallback(
     async (targetPage: number) => {
+      const seq = ++requestSeq.current
       setLoading(true)
       try {
         const [head, list] = await Promise.all([
@@ -248,13 +266,15 @@ export function ApiApp() {
             pageSize: PAGE_SIZE,
           }),
         ])
+        if (seq !== requestSeq.current) return
         setOverview(head)
         setPage(list)
         setError(null)
       } catch (e) {
+        if (seq !== requestSeq.current) return
         setError(e instanceof ApiError ? e.message : String(e))
       } finally {
-        setLoading(false)
+        if (seq === requestSeq.current) setLoading(false)
       }
     },
     [svc, state, source, keyword],
@@ -279,12 +299,19 @@ export function ApiApp() {
   }, [load])
 
   const onPick = useCallback(async (row: ApiCatalogRoute) => {
+    const seq = ++requestSeq.current
     setDetailError(null)
     setDetail(null)
+    setDetailPending(true)
     try {
-      setDetail(await api.apiCatalog.detail(row.method, row.shape, row.svc))
+      const next = await api.apiCatalog.detail(row.method, row.shape, row.svc)
+      if (seq !== requestSeq.current) return
+      setDetail(next)
     } catch (e) {
+      if (seq !== requestSeq.current) return
       setDetailError(e instanceof ApiError ? e.message : String(e))
+    } finally {
+      if (seq === requestSeq.current) setDetailPending(false)
     }
   }, [])
 
@@ -442,10 +469,36 @@ export function ApiApp() {
             <b>{overview.drift}</b>
             <span>注解漂移</span>
           </button>
+          {overview.unknown > 0 && (
+            <button
+              type="button"
+              className={`catalog-stat tone-mute${state === 'unknown' ? ' is-on' : ''}`}
+              onClick={() => {
+                setState(state === 'unknown' ? '' : 'unknown')
+                setPageNo(1)
+              }}
+            >
+              <b>{overview.unknown}</b>
+              <span>未对账</span>
+            </button>
+          )}
           <div className="catalog-stat is-static">
             <b>{(overview.coverage * 100).toFixed(1)}%</b>
             <span>schema 覆盖</span>
           </div>
+        </div>
+      )}
+
+      {/* 五个状态只用颜色和 tooltip 讲不清，速查页必须一眼能读懂 */}
+      {overview && (
+        <div className="catalog-legend">
+          {Object.entries(STATE_META).map(([key, meta]) => (
+            <span key={key} className={`catalog-legend-item tone-${meta.tone}`}>
+              <i />
+              <b>{meta.label}</b>
+              {meta.hint}
+            </span>
+          ))}
         </div>
       )}
 
@@ -502,12 +555,9 @@ export function ApiApp() {
         </select>
         <input
           className="input"
-          placeholder="搜路径 / 操作标识 / 摘要 / 标签"
-          value={keyword}
-          onChange={(e) => {
-            setKeyword(e.target.value)
-            setPageNo(1)
-          }}
+          placeholder="搜路径 / 操作标识 / 摘要 / 标签 / 模块 / 字段名"
+          value={keywordInput}
+          onChange={(e) => setKeywordInput(e.target.value)}
         />
         <span className="catalog-count">
           {page ? `${page.total} 条` : '—'}
@@ -548,6 +598,9 @@ export function ApiApp() {
                   </td>
                   <td className="mono" style={{ wordBreak: 'break-all' }}>
                     {row.template}
+                    {row.hitFields && row.hitFields.length > 0 && (
+                      <div className="catalog-summary">命中字段 {row.hitFields.join(' · ')}</div>
+                    )}
                     {row.summary && <div className="catalog-summary">{row.summary}</div>}
                   </td>
                   <td className="mono">
@@ -587,10 +640,11 @@ export function ApiApp() {
       </div>
 
       <Drawer
-        open={detail !== null || detailError !== null}
+        open={detail !== null || detailError !== null || detailPending}
         onClose={() => {
           setDetail(null)
           setDetailError(null)
+          setDetailPending(false)
         }}
         title={detail ? detail.operationId : '接口详情'}
         subtitle={
@@ -600,6 +654,7 @@ export function ApiApp() {
         }
         width={760}
       >
+        {detailPending && <div className="catalog-loading">正在拉这份契约…</div>}
         {detailError && <div className="catalog-warn tone-danger">{detailError}</div>}
         {detail && <DetailBody detail={detail} />}
       </Drawer>
@@ -616,6 +671,10 @@ function DetailBody({ detail }: { detail: ApiCatalogDetail }) {
   const bodySchema = requestBody ? jsonContentSchema(requestBody.content) : null
   const responses = asObject(operation.responses) ?? {}
   const bodyRef = refName(bodySchema?.$ref)
+  // 速查的落地动作是"把字段抄到代码里"，所以要能一次拿走
+  const bodyFields = bodySchema
+    ? flattenSchema(bodySchema, schemas).rows.filter((row) => row.depth === 0).map((row) => row.name)
+    : []
 
   return (
     <div style={{ padding: '12px 20px 24px' }}>
@@ -624,6 +683,11 @@ function DetailBody({ detail }: { detail: ApiCatalogDetail }) {
         <span className="mono">{detail.shape}</span>
         <span>策略 {detail.accessPolicy ?? '—'}</span>
         <span>{STATE_META[detail.state]?.label ?? detail.state}</span>
+        <span className="catalog-detail-actions">
+          <CopyChip label="复制路径" text={detail.template} />
+          <CopyChip label="复制标识" text={detail.operationId} />
+          {bodyFields.length > 0 && <CopyChip label="复制请求字段" text={bodyFields.join('\n')} />}
+        </span>
       </div>
 
       {text(operation.summary) && <p className="catalog-detail-summary">{text(operation.summary)}</p>}
@@ -646,5 +710,25 @@ function DetailBody({ detail }: { detail: ApiCatalogDetail }) {
         <pre className="catalog-json">{JSON.stringify(detail.operation, null, 2)}</pre>
       </details>
     </div>
+  )
+}
+
+/** 一键复制：路径、操作标识、字段名都是要原样抄进代码的东西 */
+function CopyChip({ label, text }: { label: string; text: string }) {
+  const toast = useToast()
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    if (await copyText(text)) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } else {
+      toast.error('浏览器不允许写剪贴板，请手动选中复制')
+    }
+  }
+  return (
+    <button type="button" className="btn btn-sm !h-7" onClick={copy} title={text}>
+      {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+      {copied ? '已复制' : label}
+    </button>
   )
 }

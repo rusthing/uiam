@@ -487,6 +487,8 @@ export interface ApiCatalogRoute {
    */
   state: 'ok' | 'uncovered' | 'stale' | 'drift' | 'unknown'
   accessPolicy: string | null
+  /** 关键字命中的字段名（最多 3 个）：解释"这条路里没有这个词，为什么出现" */
+  hitFields?: string[]
 }
 
 /** 一个服务的目录概况 */
