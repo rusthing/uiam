@@ -81,7 +81,8 @@ npm run build    # 产物在 dist/
   无效字段（`[upstream-error].content-type`、`StripPrefix.parts` 等 serde 会静默忽略的键）
   在图和属性栏里显式标红
 - 主题只有 `light` / `dark` 两态，点菜单栏图标直接切，扩散圆心是图标中心（见 `src/lib/theme.ts`）
-- 一期没有登录，写接口靠「系统设置」里的操作者 ID 填 `X-User-Id`，审计落在 `release.creater_id`
+- 审计字段来自写接口必带的 `X-User-Id`：默认取当前登录账号（`syncOperatorFromSession`），
+  可在「系统设置 → 诊断 → 审计身份」核对写接口实际携带的值；豁免登录的路由仍靠它记账
 - 生产形态：`npm run build` 的 `dist/` 由 gatex 的 `[static].root-dir` 托管，接口前缀
   `/uiam-svr`（网关按服务名分流并 `StripPrefix`，uiam-svr 收到的仍是 `/uiam/...`）——
   值写在 `uiam-web/.env.production` 的 `VITE_API_BASE`，两边同源不需要 CORS；dev 侧

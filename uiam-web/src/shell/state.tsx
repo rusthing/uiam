@@ -34,6 +34,7 @@ import {
 } from './dockPins'
 import { recordAppOpen } from '../lib/app-usage'
 import { clearNav, resetNav } from './navigation'
+import { allowWindowClose, clearWindowCloseGuard } from './closeGuard'
 import { cancelOcclusion, recomputeOcclusion } from './occlusion'
 import { publishWindows } from './window-store'
 
@@ -257,6 +258,12 @@ function loadGeo(): Record<string, Geo> {
       if (!APP_MAP[id] || !g || typeof g !== 'object') continue
       const { x, y, w, h } = g as Geo
       if ([x, y, w, h].some((n) => typeof n !== 'number' || !Number.isFinite(n))) continue
+      // 系统设置改版后默认尺寸从 760×560 提到 980×640。老用户存下来的正是旧默认值，
+      // 直接沿用会一直开在窄档、新布局等于只对他们降级；其余手调过的尺寸不动。
+      if (id === 'settings' && w === 760 && h === 560) {
+        out[id] = { x, y, w: 980, h: 640 }
+        continue
+      }
       out[id] = { x, y, w, h }
     }
     return out
@@ -530,6 +537,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   /** 真正把窗口从桌面上拿掉（含标题与 Dock 收尾），关窗动画结束后才由定时器调用 */
   const unmountWin = useCallback((id: string) => {
     clearNav(id)
+    clearWindowCloseGuard(id)
     setWins((prev) => prev.filter((w) => w.id !== id))
     setTitles((prev) => {
       if (!(id in prev)) return prev
@@ -562,6 +570,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       if (!cur) return
       // 已经在退场：别把这条动画从头再排一遍
       if (cur.anim === 'closing') return
+      // 有未保存的草稿：由窗口自己弹确认，确认后它会再调一次 closeWin
+      if (!allowWindowClose(id)) return
       cancelAnim(id)
       setWins((prev) => prev.map((w) => (w.id === id ? { ...w, anim: 'closing' } : w)))
       setFocusId((cur) => (cur === id ? null : cur))

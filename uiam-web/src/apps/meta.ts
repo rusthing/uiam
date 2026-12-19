@@ -133,10 +133,10 @@ export const BUILTIN_APPS: AppMeta[] = [
   },
   {
     id: 'settings',    name: '系统设置',
-    desc: '外观、操作者与桌面布局',
+    desc: '外观、桌面、站点与诊断',
     tone: APP_TONE['settings'],
-    w: 760,
-    h: 560,
+    w: 980,
+    h: 640,
     mode: 'internal',
   },
   {

@@ -36,7 +36,7 @@ function InternalBody({ id }: { id: string }) {
     case 'api':
       return <ApiApp />
     case 'settings':
-      return <SettingsApp />
+      return <SettingsApp windowId={id} />
     case 'about':
       return <AboutApp />
     default:

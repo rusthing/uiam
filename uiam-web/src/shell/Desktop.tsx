@@ -19,7 +19,7 @@ import {
 } from 'react'
 import { cx } from '../components/ui'
 import { useToast } from '../components/Toast'
-import { BEFORE_STOP_EDITING_EVENT, useShell } from './state'
+import { BEFORE_STOP_EDITING_EVENT, useShell, useShellActions } from './state'
 import {
   gridOf,
   SIZE_FAMILY,
@@ -294,6 +294,8 @@ const DesktopWidget = memo(function DesktopWidget({
 
 export function Desktop() {
   const shell = useShell()
+  // 只取稳定回调：`shell` 每次拖窗都会换引用，放进 effect 依赖会反复重绑监听
+  const { setEditing: beginEditing } = useShellActions()
   const {
     layout, layoutSource, scope, roles, rolesLoading, rolesError,
     canViewManagedLayout, canModifyManagedLayout, dirty, saving,
@@ -453,6 +455,23 @@ export function Desktop() {
     window.addEventListener('uiam-reset-desktop', onReset)
     return () => window.removeEventListener('uiam-reset-desktop', onReset)
   }, [reset, toast])
+
+  // 设置页的「小组件中心」：桌面组件库里没有可打开的入口，用事件把它叫出来，
+  // 免得为一次跳转把 galleryOpen 提升成全局状态
+  useEffect(() => {
+    const onOpen = () => {
+      if (readOnly) {
+        toast.info('当前角色布局由管理员统一维护，不能添加或调整组件')
+        return
+      }
+      if (!beginEditing(true)) return
+      setGalleryOpen(true)
+      // 设置页收到这个事件后把设置窗收进 Dock，否则窗口正好盖住组件库
+      window.dispatchEvent(new CustomEvent('uiam-gallery-opened'))
+    }
+    window.addEventListener('uiam-open-gallery', onOpen)
+    return () => window.removeEventListener('uiam-open-gallery', onOpen)
+  }, [beginEditing, readOnly, toast])
 
   useEffect(() => {
     if (!editingWidgets) setGalleryOpen(false)

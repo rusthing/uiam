@@ -8,7 +8,7 @@
 import { APPS, clientTypeLabel, useRegistryVersion } from './meta'
 import { loadDirectory, useDirectory } from './directory'
 
-export function DirectorySection() {
+export function DirectorySection({ showHeading = true }: { showHeading?: boolean } = {}) {
   const directory = useDirectory()
   // 目录生效时 APPS 会原地重建，订阅版本号才会重新统计
   useRegistryVersion()
@@ -42,7 +42,7 @@ export function DirectorySection() {
 
   return (
     <>
-      <div className="sec-label">应用目录</div>
+      {showHeading && <div className="sec-label">应用目录</div>}
       <p className="hint" style={{ marginTop: 0, marginBottom: 8 }}>
         桌面上的应用由 adm 定义、uiam 只负责渲染：叫什么、属于哪一端、点开去哪个地址、图标和顺序，
         都在 adm「应用管理」里改。{`当前 ${statusText}${summary}。`}
