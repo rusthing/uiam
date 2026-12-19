@@ -30,6 +30,7 @@ import { createPortal } from 'react-dom'
 import { Modal } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { copyText } from '../lib/clipboard'
+import { useReleaseClickGuard } from '../lib/useLongPress'
 import { useShell } from '../shell/state'
 import { AppTile } from './AppTile'
 import { APP_MAP, clientTypeLabel } from './meta'
@@ -51,6 +52,8 @@ export interface AppMenuAnchor {
   /** 视口坐标（clientX / clientY）；菜单在 portal 里用 position: fixed 定位 */
   x: number
   y: number
+  /** 触屏长按打开：松手那一下还压在刚弹出来的菜单项上，要挡掉 */
+  fromTouch?: boolean
 }
 
 function AppMenuPanel({
@@ -100,6 +103,12 @@ function AppMenuPanel({
       window.removeEventListener('resize', onClose)
     }
   }, [onClose])
+
+  /**
+   * 长按弹出来的菜单压在指头底下：松手补发的 click 会直接点中第一项。
+   * 挡法与取舍见 `useReleaseClickGuard`。
+   */
+  useReleaseClickGuard(Boolean(anchor.fromTouch))
 
   const app = APP_MAP[anchor.id]
   if (!app) return null
@@ -279,19 +288,27 @@ function AppInfoDialog({ id, onClose }: { id: string; onClose: () => void }) {
 
 /**
  * 一套「菜单 + 简介」的挂载器：调用方只要在图标上 `onContextMenu={(e) => open(e, id)}`，
- * 再把 `node` 渲染出去。
+ * 再把 `node` 渲染出去。触屏没有右键的入口用 `openAt(id, x, y)`，菜单是同一份。
  */
 export function useAppMenu() {
   const [anchor, setAnchor] = useState<AppMenuAnchor | null>(null)
   const [infoId, setInfoId] = useState<string | null>(null)
 
-  const open = useCallback((e: ReactMouseEvent, id: string) => {
-    e.preventDefault()
-    // 图标在卡片 / Dock 里：拦住冒泡，别让「右击桌面」那套逻辑顺手打开小组件中心
-    e.stopPropagation()
+  /** 直接给坐标：触屏长按没有鼠标事件，只有手指落点 */
+  const openAt = useCallback((id: string, x: number, y: number, fromTouch = false) => {
     if (!APP_MAP[id]) return
-    setAnchor({ id, x: e.clientX, y: e.clientY })
+    setAnchor({ id, x, y, fromTouch })
   }, [])
+
+  const open = useCallback(
+    (e: ReactMouseEvent, id: string) => {
+      e.preventDefault()
+      // 图标在卡片 / Dock 里：拦住冒泡，别让「右击桌面」那套逻辑顺手打开小组件中心
+      e.stopPropagation()
+      openAt(id, e.clientX, e.clientY)
+    },
+    [openAt],
+  )
 
   const close = useCallback(() => setAnchor(null), [])
 
@@ -310,5 +327,5 @@ export function useAppMenu() {
     </>
   )
 
-  return { open, close, node }
+  return { open, openAt, close, node }
 }

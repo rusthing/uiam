@@ -16,6 +16,7 @@ import { APP_MAP, useRegistryVersion } from '../apps/meta'
 import { AppTile } from '../apps/AppTile'
 import { PAPER_TONE, tileVars } from '../apps/AppIcon'
 import { cx } from '../components/ui'
+import { useLongPress } from '../lib/useLongPress'
 import { useShell } from './state'
 
 const LAUNCH_ICON = (
@@ -48,6 +49,89 @@ const DESK_ICON = (
 )
 
 
+interface DockItemProps {
+  id: string
+  /** 固定栏下标；临时栏传 undefined，即不可拖、不参与重排 */
+  pinIdx?: number
+  dragId: string | null
+  setDragId: (id: string | null) => void
+  /** 打开应用菜单（右键 / 长按共用同一份），坐标是视口坐标 */
+  onMenu: (id: string, x: number, y: number, fromTouch?: boolean) => void
+}
+
+/**
+ * 一个 Dock 图标。抽成组件是因为长按要用 hook：`item()` 那种「渲染时现拼」的
+ * 写法在循环里调 hook 不合法。
+ *
+ * 触屏没有右键，长按 500ms 弹同一份菜单；鼠标按住左键不动仍然是拖拽重排。
+ */
+function DockItem({ id, pinIdx, dragId, setDragId, onMenu }: DockItemProps) {
+  const shell = useShell()
+  const app = APP_MAP[id]
+  const sortable = pinIdx !== undefined
+  const running = shell.wins.some((w) => w.id === id)
+  const active = shell.focusId === id && shell.wins.some((w) => w.id === id && !w.min)
+  const press = useLongPress(({ clientX, clientY }) => onMenu(id, clientX, clientY, true))
+
+  if (!app) return null
+
+  return (
+    <button
+      className={cx(
+        'dock-item',
+        sortable && 'pinned',
+        running && 'running',
+        active && 'active',
+        dragId === id && 'dragging',
+      )}
+      data-id={id}
+      draggable={sortable}
+      onClick={(e) => {
+        // 长按已经弹过菜单：这次 click 是松手的副产物，别再顺手把应用打开
+        if (press.consumeClick()) {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+        shell.openApp(id)
+      }}
+      {...press.handlers}
+      onDragStart={(e) => {
+        if (!sortable) return
+        e.dataTransfer.effectAllowed = 'move'
+        // Firefox 不写 data 就不会真正开始拖拽
+        e.dataTransfer.setData('text/plain', id)
+        setDragId(id)
+      }}
+      onDragEnter={() => {
+        if (dragId && sortable && dragId !== id) shell.movePin(dragId, pinIdx)
+      }}
+      onDragOver={(e) => {
+        if (dragId) e.preventDefault()
+      }}
+      onDragEnd={() => setDragId(null)}
+      onDrop={(e) => {
+        if (dragId) e.preventDefault()
+        setDragId(null)
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        // 冒泡会让「右击桌面」那套逻辑再打开小组件中心
+        e.stopPropagation()
+        // 长按已经弹过菜单：Android 之后还会补一次系统菜单事件，别再重开一遍
+        if (press.didLongPress()) return
+        onMenu(id, e.clientX, e.clientY)
+      }}
+      aria-label={app.name}
+      aria-haspopup="menu"
+    >
+      <AppTile id={id} />
+      <div className="tip">{app.name}</div>
+      <div className="run" />
+    </button>
+  )
+}
+
 export function Dock() {
   const shell = useShell()
   // 目录到位、快捷方式增删都会原地重建 `APP_MAP`：不订阅这份信号，
@@ -59,9 +143,6 @@ export function Dock() {
   const [dragId, setDragId] = useState<string | null>(null)
 
   const temp = shell.temp
-  const isRunning = (id: string) => shell.wins.some((w) => w.id === id)
-  const isActive = (id: string) =>
-    shell.focusId === id && shell.wins.some((w) => w.id === id && !w.min)
   /** 桌面上一个窗口都没露出来（全收着或本来就没开），按钮就变成「还原」 */
   const deskShown = !shell.wins.some((w) => !w.min) && shell.wins.length > 0
 
@@ -69,50 +150,16 @@ export function Dock() {
    * `pinIdx` 只有固定栏的图标才给：它既是「可拖」的开关，也是落点位置。
    * 临时栏不参与重排（顺序跟开窗/关闭的先后绑定，拖了也没有语义）。
    */
-  const item = (id: string, pinIdx?: number) => {
-    const app = APP_MAP[id]
-    if (!app) return null
-    const sortable = pinIdx !== undefined
-    return (
-      <button
-        key={id}
-        className={cx(
-          'dock-item',
-          sortable && 'pinned',
-          isRunning(id) && 'running',
-          isActive(id) && 'active',
-          dragId === id && 'dragging',
-        )}
-        data-id={id}
-        draggable={sortable}
-        onClick={() => shell.openApp(id)}
-        onDragStart={(e) => {
-          if (!sortable) return
-          e.dataTransfer.effectAllowed = 'move'
-          // Firefox 不写 data 就不会真正开始拖拽
-          e.dataTransfer.setData('text/plain', id)
-          setDragId(id)
-        }}
-        onDragEnter={() => {
-          if (dragId && sortable && dragId !== id) shell.movePin(dragId, pinIdx)
-        }}
-        onDragOver={(e) => {
-          if (dragId) e.preventDefault()
-        }}
-        onDragEnd={() => setDragId(null)}
-        onDrop={(e) => {
-          if (dragId) e.preventDefault()
-          setDragId(null)
-        }}
-        onContextMenu={(e) => menu.open(e, id)}
-        aria-label={app.name}
-      >
-        <AppTile id={id} />
-        <div className="tip">{app.name}</div>
-        <div className="run" />
-      </button>
-    )
-  }
+  const item = (id: string, pinIdx?: number) => (
+    <DockItem
+      key={id}
+      id={id}
+      pinIdx={pinIdx}
+      dragId={dragId}
+      setDragId={setDragId}
+      onMenu={menu.openAt}
+    />
+  )
 
   return (
     <>

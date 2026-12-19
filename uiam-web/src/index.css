@@ -1871,6 +1871,9 @@ body.editing .dock {
   background: none;
   padding: 0;
   font-family: inherit;
+  /* 触屏长按弹的是我们自己那份菜单：先按住别让系统弹「拷贝 / 查询」和原生菜单 */
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 .dock-item .tile {
   width: 50px;
