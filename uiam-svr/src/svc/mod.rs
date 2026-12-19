@@ -1,3 +1,4 @@
+mod uiam_api_catalog_svc;
 mod uiam_gateway_balancer_svc;
 mod uiam_gateway_import_svc;
 mod uiam_gateway_listener_svc;
@@ -16,6 +17,7 @@ mod uiam_pref_svc;
 mod uiam_site_svc;
 mod uiam_widget_svc;
 
+pub use uiam_api_catalog_svc::*;
 pub use uiam_gateway_balancer_svc::*;
 pub use uiam_gateway_import_svc::*;
 pub use uiam_gateway_listener_svc::*;

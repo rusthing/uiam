@@ -1,3 +1,4 @@
+pub mod uiam_api_catalog_dto;
 pub mod uiam_gateway_balancer_dto;
 pub mod uiam_gateway_dto;
 pub mod uiam_gateway_import_dto;
@@ -13,6 +14,7 @@ pub mod uiam_pref_dto;
 pub mod uiam_site_dto;
 pub mod uiam_widget_dto;
 
+pub use uiam_api_catalog_dto::*;
 pub use uiam_gateway_balancer_dto::*;
 pub use uiam_gateway_dto::*;
 pub use uiam_gateway_import_dto::*;

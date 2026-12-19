@@ -1,0 +1,1313 @@
+//! # 接口目录（契约聚合读模型）
+//!
+//! 把「全后端有哪些接口」收成一份可查询的快照，取代散落的 Swagger 页面。
+//!
+//! ## 事实来源只有两个
+//!
+//! 1. **各服务自己的契约文档** `GET /{svc}/openapi.json`——由 robotech 框架在
+//!    启动时把 `#[router]` 的路由表与 `#[utoipa::path]` 的类型推导合并而成，
+//!    所以它天生与代码同源，不存在"文档写一套、代码跑一套"。
+//! 2. **权限登记表** `GET /adm/route-registry/rows`——`perm-sync` 从各仓
+//!    `data/route.jsonl` 写入的投影，是网关判权的依据。
+//!
+//! 两者的连接键是 URN：契约侧 `operationId = "{方法}:{形状}"`，登记侧
+//! `"{方法}:{route_shape}"`，同一个族，直接 join。
+//!
+//! **不要用 `svc_code` 做连接键**。两侧的"服务名"是两套命名空间：
+//! 路径前缀 `adm`（由代码里的路由派生，也是网关的路由维度）与登记归属
+//! `adm-svr`（`data/meta.jsonl`，权限体系沿用的旧名，部署改名也不必动它）。
+//! 形状本身带服务前缀（`/adm/user/{}`），所以 `(方法, 形状)` 已经全局唯一；
+//! `svc_code` 只作为该服务的**登记归属**展示（`registrySvc`）。
+//!
+//! ## 为什么要运行期拉、不生成静态清单
+//!
+//! 排障时用户问的是"**现在这版**有没有这个接口"。静态清单在 CI 里生成，
+//! 一旦有人跳过流水线直接部署，清单立刻开始说谎，而且没有任何信号提示它旧了。
+//! 运行期拉取把"快照年龄"暴露给前端（`ageMs`），旧了看得见。
+//!
+//! ## 服务清单来自 `[api.*]` 配置
+//!
+//! 不多造一套配置：`[api.adm]`、`[api.oss]` 这些条目本来就在，`key` 是**服务键**
+//! （= 路由里的路径前缀）。要纳管一个新服务，加一段配置即可，不动代码。uiam
+//! 自己永远在清单里，用进程内的 `contract_doc()`，不发 HTTP。
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use arc_swap::{ArcSwap, ArcSwapOption};
+use robotech::api_client::ApiClientConfig;
+use robotech::micro_svc::FeignApiClient;
+use robotech::svc::SvcError;
+use robotech::web::{contract_doc, route_shape};
+use serde::Deserialize;
+use tracing::warn;
+use uiam_api::dto::{UiamApiCatalogQuery, UiamApiDetailQuery};
+use uiam_api::vo::{
+    UiamApiCatalogOverviewVo, UiamApiCatalogPageVo, UiamApiDetailVo, UiamApiRouteVo,
+    UiamApiServiceVo,
+};
+
+/// 快照有效期（毫秒）
+///
+/// 60 秒是"够新"与"别把 14 个服务当健康检查打"的折中：契约只在发版时变，
+/// 用户点刷新（`POST /refresh`）随时可以强制重建。
+const SNAPSHOT_TTL_MS: u64 = 60_000;
+
+/// 每页默认条数
+const DEFAULT_PAGE_SIZE: u32 = 50;
+/// 每页最大条数
+const MAX_PAGE_SIZE: u32 = 200;
+
+/// 当前快照
+static SNAPSHOT: LazyLock<ArcSwapOption<CatalogSnapshot>> =
+    LazyLock::new(|| ArcSwapOption::const_empty());
+
+/// 各服务的 HTTP 客户端，`setup` 时建一次、配置热更新重建
+static CLIENTS: LazyLock<ArcSwap<Vec<(String, Arc<FeignApiClient>)>>> =
+    LazyLock::new(|| ArcSwap::from_pointee(Vec::new()));
+
+/// 拉登记表用的 adm 客户端
+static ADM_CLIENT: LazyLock<ArcSwapOption<FeignApiClient>> =
+    LazyLock::new(|| ArcSwapOption::const_empty());
+
+/// 重建中标记：拉取要跨多个服务、总耗时可达数秒，并发请求不该各自再拉一遍。
+/// 用无锁标记而不是 `tokio::sync::Mutex`——拿不到标记的直接读旧快照，不排队。
+static REBUILDING: AtomicBool = AtomicBool::new(false);
+
+/// 一个服务拉回来的文档
+#[derive(Debug, Clone)]
+struct ServiceDoc {
+    key: String,
+    title: String,
+    version: String,
+    error: Option<String>,
+    /// 完整文档，详情接口从这里取原文
+    doc: Option<serde_json::Value>,
+    rows: Vec<RouteRow>,
+    /// 框架自述的端点（`x-robotech.frameworkRoutes`）：`/_meta/*` 与
+    /// `/{svc}/openapi.json`。它们不在 `paths` 里，但确实可访问且有登记行，
+    /// 对账时要算「已声明」，否则会误报 stale。
+    framework_ids: BTreeSet<String>,
+}
+
+/// 目录行的内部形态（对外的 `state`/`access_policy` 在对账阶段填）
+#[derive(Debug, Clone)]
+struct RouteRow {
+    svc: String,
+    module: String,
+    method: String,
+    shape: String,
+    template: String,
+    operation_id: String,
+    summary: Option<String>,
+    tags: Vec<String>,
+    source: String,
+    state: String,
+    access_policy: Option<String>,
+    /// 登记表里的归属服务名（`svc_code`），与路径前缀不同名，如 `adm-svr`
+    registry_svc: Option<String>,
+}
+
+/// 一次聚合的结果
+#[derive(Debug)]
+struct CatalogSnapshot {
+    generated_at: u64,
+    registry_error: Option<String>,
+    services: Vec<ServiceDoc>,
+    /// 对账后按 `(服务, 形状, 方法)` 排序的全量行，分页只在这个 Vec 上过滤
+    rows: Vec<RouteRow>,
+}
+
+/// 登记表行（只取对账需要的字段）
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistryRow {
+    svc_code: String,
+    method: String,
+    route_shape: String,
+    path_template: String,
+    access_policy: String,
+    #[allow(dead_code)]
+    state: String,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn runtime_error(message: impl Into<String>) -> SvcError {
+    SvcError::Runtime(anyhow::anyhow!(message.into()))
+}
+
+/// # 取快照（必要时重建）
+///
+/// ## 返回值
+/// 当前快照；重建失败时仍是上一次成功的快照
+async fn snapshot() -> Arc<CatalogSnapshot> {
+    let current = SNAPSHOT.load_full();
+    if let Some(snapshot) = &current
+        && now_ms().saturating_sub(snapshot.generated_at) < SNAPSHOT_TTL_MS
+    {
+        return snapshot.clone();
+    }
+    if REBUILDING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        // 别人正在建：宁可给稍旧的快照，也不让请求排队
+        if let Some(snapshot) = current {
+            return snapshot;
+        }
+        return Arc::new(build().await);
+    }
+    let built = Arc::new(build().await);
+    SNAPSHOT.store(Some(built.clone()));
+    REBUILDING.store(false, Ordering::Release);
+    built
+}
+
+/// # 强制重建
+///
+/// 忽略 TTL，用于"我刚发完版，立刻要看到新契约"。已有构建在跑时等它结束、
+/// 再读一次，而不是并发再建一份。
+pub async fn refresh() -> Result<UiamApiCatalogOverviewVo, SvcError> {
+    SNAPSHOT.store(None);
+    let snapshot = snapshot().await;
+    Ok(overview_of(&snapshot))
+}
+
+/// # 目录概况
+pub async fn overview() -> Result<UiamApiCatalogOverviewVo, SvcError> {
+    let snapshot = snapshot().await;
+    Ok(overview_of(&snapshot))
+}
+
+/// # 分页查询接口
+pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, SvcError> {
+    let snapshot = snapshot().await;
+    let svc = normalize(&query.svc);
+    let module = normalize(&query.module);
+    let method = normalize(&query.method).map(|value| value.to_ascii_uppercase());
+    let keyword = normalize(&query.keyword).map(|value| value.to_lowercase());
+    let state = normalize(&query.state);
+    let source = normalize(&query.source);
+
+    let matched: Vec<&RouteRow> = snapshot
+        .rows
+        .iter()
+        .filter(|row| svc.as_deref().is_none_or(|value| row.svc == value))
+        .filter(|row| module.as_deref().is_none_or(|value| row.module == value))
+        .filter(|row| method.as_deref().is_none_or(|value| row.method == value))
+        .filter(|row| state.as_deref().is_none_or(|value| row.state == value))
+        .filter(|row| source.as_deref().is_none_or(|value| row.source == value))
+        .filter(|row| {
+            keyword.as_deref().is_none_or(|needle| {
+                row.template.to_lowercase().contains(needle)
+                    || row.operation_id.to_lowercase().contains(needle)
+                    || row
+                        .summary
+                        .as_deref()
+                        .is_some_and(|summary| summary.to_lowercase().contains(needle))
+                    || row
+                        .tags
+                        .iter()
+                        .any(|tag| tag.to_lowercase().contains(needle))
+            })
+        })
+        .collect();
+
+    let page = query.page.unwrap_or(1).max(1);
+    let page_size = query
+        .page_size
+        .unwrap_or(DEFAULT_PAGE_SIZE)
+        .clamp(1, MAX_PAGE_SIZE);
+    let start = ((page - 1) as usize).saturating_mul(page_size as usize);
+    let rows = matched
+        .iter()
+        .skip(start)
+        .take(page_size as usize)
+        .map(|row| to_route_vo(row))
+        .collect();
+
+    Ok(UiamApiCatalogPageVo {
+        total: matched.len() as u64,
+        page,
+        page_size,
+        rows,
+    })
+}
+
+/// # 单个操作的完整契约
+pub async fn detail(query: UiamApiDetailQuery) -> Result<UiamApiDetailVo, SvcError> {
+    let snapshot = snapshot().await;
+    let method = query.method.trim().to_ascii_uppercase();
+    let wanted_shape = route_shape(query.shape.trim());
+    let svc = normalize(&query.svc);
+
+    let candidates: Vec<&RouteRow> = snapshot
+        .rows
+        .iter()
+        .filter(|row| row.method == method)
+        .filter(|row| row.shape == wanted_shape || row.template == query.shape.trim())
+        .filter(|row| svc.as_deref().is_none_or(|value| row.svc == value))
+        .collect();
+
+    let row = match candidates.as_slice() {
+        [] => {
+            return Err(SvcError::NotFound(format!(
+                "目录里没有 {method} {wanted_shape}"
+            )));
+        }
+        [only] => *only,
+        many => {
+            let services: Vec<&str> = many.iter().map(|row| row.svc.as_str()).collect();
+            return Err(runtime_error(format!(
+                "{method} {wanted_shape} 在多个服务里同名（{}），请指定 svc",
+                services.join(", ")
+            )));
+        }
+    };
+
+    let operation = snapshot
+        .services
+        .iter()
+        .find(|service| service.key == row.svc)
+        .and_then(|service| service.doc.as_ref())
+        .and_then(|doc| doc.get("paths"))
+        .and_then(|paths| paths.get(&row.template))
+        .and_then(|item| item.get(row.method.to_lowercase().as_str()))
+        .cloned()
+        .ok_or_else(|| {
+            runtime_error(format!(
+                "{} {} 只在登记表里存在，代码里没有对应操作",
+                row.method, row.template
+            ))
+        })?;
+
+    let schemas = snapshot
+        .services
+        .iter()
+        .find(|service| service.key == row.svc)
+        .and_then(|service| service.doc.as_ref())
+        .map(|doc| collect_schemas(doc, &operation))
+        .unwrap_or_default();
+
+    Ok(UiamApiDetailVo {
+        svc: row.svc.clone(),
+        operation_id: row.operation_id.clone(),
+        method: row.method.clone(),
+        shape: row.shape.clone(),
+        template: row.template.clone(),
+        state: row.state.clone(),
+        access_policy: row.access_policy.clone(),
+        operation,
+        schemas,
+    })
+}
+
+/// 详情里随附的 schema 上限。一个操作的 `$ref` 闭包通常 5~20 个；到了 120 说明
+/// 这个服务把 schema 图连成了一大片，再往里拉就把详情接口变成整份文档下载了。
+const MAX_DETAIL_SCHEMAS: usize = 120;
+
+/// # 取该操作引用到的 schema 闭包
+///
+/// 只挑 `operation` 里 `$ref` 递归可达的那几个 `components.schemas`，而不是整套
+/// 文档：`/uiam/api-catalog/detail` 的响应要能直接渲染成字段表，又不该有几百 KB。
+/// 环由 `wanted` 集合天然断掉（同一名字只展开一次）。
+fn collect_schemas(
+    doc: &serde_json::Value,
+    operation: &serde_json::Value,
+) -> BTreeMap<String, serde_json::Value> {
+    let Some(components) = doc
+        .get("components")
+        .and_then(|value| value.get("schemas"))
+        .and_then(|value| value.as_object())
+    else {
+        return BTreeMap::new();
+    };
+
+    let mut queue = Vec::new();
+    collect_ref_names(operation, &mut queue);
+
+    let mut wanted = BTreeSet::new();
+    while let Some(name) = queue.pop() {
+        if wanted.len() >= MAX_DETAIL_SCHEMAS {
+            break;
+        }
+        if !wanted.insert(name.clone()) {
+            continue;
+        }
+        if let Some(schema) = components.get(&name) {
+            collect_ref_names(schema, &mut queue);
+        }
+    }
+
+    wanted
+        .into_iter()
+        .filter_map(|name| {
+            components
+                .get(&name)
+                .map(|schema| (name.clone(), schema.clone()))
+        })
+        .collect()
+}
+
+/// 收集 JSON 里所有 `$ref` 指向的本文档 schema 名，其余 `$ref`（外部文件、
+/// 参数、响应组件）忽略——它们不在 `components.schemas` 里，取了也是空。
+fn collect_ref_names(value: &serde_json::Value, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(name) = map
+                .get("$ref")
+                .and_then(|value| value.as_str())
+                .and_then(|value| value.strip_prefix("#/components/schemas/"))
+            {
+                out.push(name.to_string());
+            }
+            for child in map.values() {
+                collect_ref_names(child, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_ref_names(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn normalize(value: &Option<String>) -> Option<String> {
+    value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn to_route_vo(row: &RouteRow) -> UiamApiRouteVo {
+    UiamApiRouteVo {
+        svc: row.svc.clone(),
+        module: row.module.clone(),
+        method: row.method.clone(),
+        shape: row.shape.clone(),
+        template: row.template.clone(),
+        operation_id: row.operation_id.clone(),
+        summary: row.summary.clone(),
+        tags: row.tags.clone(),
+        source: row.source.clone(),
+        state: row.state.clone(),
+        access_policy: row.access_policy.clone(),
+    }
+}
+
+fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
+    let mut total = 0u64;
+    let mut typed = 0u64;
+    let mut placeholder = 0u64;
+    let mut ok = 0u64;
+    let mut uncovered = 0u64;
+    let mut stale = 0u64;
+    let mut unknown = 0u64;
+
+    for row in &snapshot.rows {
+        total += 1;
+        match row.source.as_str() {
+            "typed" => typed += 1,
+            "route" => placeholder += 1,
+            _ => {}
+        }
+        match row.state.as_str() {
+            "ok" => ok += 1,
+            "uncovered" => uncovered += 1,
+            "stale" => stale += 1,
+            _ => unknown += 1,
+        }
+    }
+
+    // 按服务统计一律从**对账后的全量行**里数：只在登记表里的 stale 行不在
+    // 服务自己的 rows 里，若按服务 rows 数，stale 会永远为 0。
+    let services = snapshot
+        .services
+        .iter()
+        .map(|service| {
+            let rows = snapshot.rows.iter().filter(|row| row.svc == service.key);
+            let mut view = UiamApiServiceVo {
+                key: service.key.clone(),
+                title: service.title.clone(),
+                version: service.version.clone(),
+                reachable: service.error.is_none(),
+                error: service.error.clone(),
+                registry_svc: None,
+                total: 0,
+                typed: 0,
+                placeholder: 0,
+                stale: 0,
+                uncovered: 0,
+            };
+            // 登记归属取出现最多的 svc_code：同一个前缀下的行必然同属一个服务，
+            // 万一登记数据里混了别的 svc_code，多数派才是这个服务的名字。
+            let mut label_counts: HashMap<&str, u64> = HashMap::new();
+            for row in rows {
+                view.total += 1;
+                match row.source.as_str() {
+                    "typed" => view.typed += 1,
+                    "route" => view.placeholder += 1,
+                    _ => {}
+                }
+                match row.state.as_str() {
+                    "stale" => view.stale += 1,
+                    "uncovered" => view.uncovered += 1,
+                    _ => {}
+                }
+                if let Some(label) = row.registry_svc.as_deref() {
+                    *label_counts.entry(label).or_default() += 1;
+                }
+            }
+            view.registry_svc = label_counts
+                .into_iter()
+                .max_by_key(|(_, count)| *count)
+                .map(|(label, _)| label.to_string());
+            view
+        })
+        .collect();
+
+    UiamApiCatalogOverviewVo {
+        generated_at: snapshot.generated_at,
+        age_ms: now_ms().saturating_sub(snapshot.generated_at),
+        registry_error: snapshot.registry_error.clone(),
+        services,
+        total,
+        typed,
+        placeholder,
+        coverage: if total == 0 {
+            0.0
+        } else {
+            typed as f64 / total as f64
+        },
+        ok,
+        uncovered,
+        stale,
+        unknown,
+    }
+}
+
+/// # 初始化 / 热更新
+///
+/// 由 `main::setup` 调用：`[api.*]` 里每个条目就是一个要纳管的服务，
+/// `key` 同时是网关的 `svc_code`。客户端在这里建一次，重建快照时只复用。
+///
+/// uiam 自己不出现在 `[api]` 里（它用进程内文档），所以这里只关心别人。
+pub async fn setup(api: &HashMap<String, ApiClientConfig>) {
+    let mut keys: Vec<&String> = api.keys().collect();
+    keys.sort();
+    // 建客户端会各自预热门服务发现（失败只告警）。串行时 12 次预热就是 12 次
+    // 注册中心往返，注册中心不可达时启动会被拖成分钟级，所以并发建。
+    let mut set = tokio::task::JoinSet::new();
+    for key in keys {
+        let Some(config) = api.get(key) else {
+            continue;
+        };
+        let key = key.clone();
+        let config = config.clone();
+        set.spawn(async move {
+            let client = Arc::new(FeignApiClient::new(config).await);
+            (key, client)
+        });
+    }
+    let mut clients = Vec::with_capacity(api.len());
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(entry) => clients.push(entry),
+            Err(error) => warn!(%error, "建 API 客户端任务异常退出"),
+        }
+    }
+    clients.sort_by(|a, b| a.0.cmp(&b.0));
+    CLIENTS.store(Arc::new(clients));
+
+    match api.get("adm") {
+        Some(config) => ADM_CLIENT.store(Some(Arc::new(FeignApiClient::new(config.clone()).await))),
+        None => ADM_CLIENT.store(None),
+    }
+
+    // 配置变了，旧快照里的地址可能已经失效
+    SNAPSHOT.store(None);
+}
+
+/// 重建快照：拉所有服务的契约 + 一次登记表，然后对账
+async fn build() -> CatalogSnapshot {
+    let mut services = vec![self_doc()];
+    let mut registry_error = None;
+    let mut registry: HashMap<String, RegistryRow> = HashMap::new();
+
+    let clients = CLIENTS.load();
+    // 并发拉：串行时 12 个服务各自的超时会叠加（最坏 20 秒以上），而它们互不依赖。
+    // 每跳自带 timeout，整轮耗时由最慢的一跳决定。
+    let mut set = tokio::task::JoinSet::new();
+    for (key, client) in clients.iter() {
+        if key == &services[0].key {
+            // 自己在清单里，再走一遍 HTTP 没有意义
+            continue;
+        }
+        let key = key.clone();
+        let client = Arc::clone(client);
+        set.spawn(async move { fetch_service(&key, &client).await });
+    }
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(service) => services.push(service),
+            Err(error) => warn!(%error, "契约拉取任务异常退出"),
+        }
+    }
+    // 完成顺序不确定，排一次，服务下拉与统计才稳定
+    services[1..].sort_by(|a, b| a.key.cmp(&b.key));
+
+    match fetch_registry().await {
+        Ok(rows) => {
+            for row in rows {
+                let operation_id = format!("{}:{}", row.method, row.route_shape);
+                if let Some(previous) = registry.insert(operation_id.clone(), row.clone()) {
+                    // 同一个形状被两个 svc_code 登记：网关按前缀只会路由到其中一个，
+                    // 出现即说明登记数据有重叠，保留先到的并留痕。
+                    warn!(
+                        operation_id = %operation_id,
+                        kept = %previous.svc_code,
+                        dropped = %row.svc_code,
+                        "登记表里同一操作被多个服务登记"
+                    );
+                }
+            }
+        }
+        Err(error) => {
+            warn!(%error, "拉取路由登记表失败，三态退化为 unknown");
+            registry_error = Some(error);
+        }
+    }
+
+    let mut rows = reconcile(services.as_mut_slice(), &registry, registry_error.is_some());
+    rows.sort_by(|a, b| (&a.svc, &a.shape, &a.method).cmp(&(&b.svc, &b.shape, &b.method)));
+
+    CatalogSnapshot {
+        generated_at: now_ms(),
+        registry_error,
+        services,
+        rows,
+    }
+}
+
+/// 本服务的契约：进程内取，不发 HTTP
+fn self_doc() -> ServiceDoc {
+    let doc = contract_doc();
+    let value: serde_json::Value =
+        serde_json::from_str(doc.json()).unwrap_or(serde_json::json!({}));
+    let rows = rows_of(&value, doc.service());
+    ServiceDoc {
+        key: doc.service().to_string(),
+        title: title_of(&value),
+        version: version_of(&value),
+        error: None,
+        framework_ids: framework_ids_of(&value),
+        doc: Some(value),
+        rows,
+    }
+}
+
+/// 拉一个服务的机器契约
+async fn fetch_service(key: &str, client: &FeignApiClient) -> ServiceDoc {
+    let path = format!("/{key}/{}", robotech::web::OPENAPI_SUFFIX);
+    match client
+        .get_bytes::<()>(&path, None, None)
+        .await
+        .map_err(|error| format!("{error}"))
+    {
+        Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(value) => {
+                let rows = rows_of(&value, key);
+                ServiceDoc {
+                    key: key.to_string(),
+                    title: title_of(&value),
+                    version: version_of(&value),
+                    error: None,
+                    framework_ids: framework_ids_of(&value),
+                    doc: Some(value),
+                    rows,
+                }
+            }
+            Err(error) => ServiceDoc::failed(key, format!("契约不是合法 JSON: {error}")),
+        },
+        Err(error) => ServiceDoc::failed(key, error),
+    }
+}
+
+impl ServiceDoc {
+    fn failed(key: &str, error: String) -> Self {
+        Self {
+            key: key.to_string(),
+            title: String::new(),
+            version: String::new(),
+            error: Some(error),
+            framework_ids: BTreeSet::new(),
+            doc: None,
+            rows: Vec::new(),
+        }
+    }
+}
+
+/// 拉权限登记表（经 `[api.adm]`）
+async fn fetch_registry() -> Result<Vec<RegistryRow>, String> {
+    let client = ADM_CLIENT
+        .load_full()
+        .ok_or_else(|| "未配置 [api.adm]，无法对账权限登记表".to_string())?;
+    let response: robotech::api::Ro<Vec<RegistryRow>> = client
+        .request::<(), Vec<RegistryRow>>(
+            reqwest::Method::GET,
+            "/adm/route-registry/rows",
+            None,
+            None,
+            None,
+        )
+        .await
+        .map_err(|error| format!("调用 adm 登记表接口失败: {error}"))?;
+    if response.result != robotech::api::RoResult::Success {
+        return Err(format!("adm 拒绝导出登记表: {}", response.msg));
+    }
+    response
+        .extra
+        .ok_or_else(|| "adm 未返回登记表数据".to_string())
+}
+
+/// 把契约行与登记表行合成三态，并补出只在登记表里的 stale 行
+///
+/// 登记表以 `operationId`（`{方法}:{形状}`）为键，不看 `svc_code`：形状带服务
+/// 前缀，已全局唯一，而 `svc_code` 是另一套命名空间（见模块注释）。
+fn reconcile(
+    services: &mut [ServiceDoc],
+    registry: &HashMap<String, RegistryRow>,
+    registry_unavailable: bool,
+) -> Vec<RouteRow> {
+    let mut all: Vec<RouteRow> = Vec::new();
+    let mut seen: HashMap<String, ()> = HashMap::new();
+
+    for service in services.iter_mut() {
+        for row in service.rows.iter_mut() {
+            seen.insert(row.operation_id.clone(), ());
+            match registry.get(&row.operation_id) {
+                Some(entry) => {
+                    row.state = "ok".to_string();
+                    row.access_policy = Some(entry.access_policy.clone());
+                    row.registry_svc = Some(entry.svc_code.clone());
+                }
+                None if registry_unavailable => row.state = "unknown".to_string(),
+                None => row.state = "uncovered".to_string(),
+            }
+        }
+        all.extend(service.rows.iter().cloned());
+    }
+
+    if !registry_unavailable {
+        // 框架端点没有业务 paths，但确实存在；登记了它们不算漂移
+        let framework: BTreeSet<&String> = services
+            .iter()
+            .flat_map(|service| service.framework_ids.iter())
+            .collect();
+        let mut stale: Vec<&RegistryRow> = registry
+            .iter()
+            .filter(|(operation_id, _)| {
+                !seen.contains_key(*operation_id) && !framework.contains(*operation_id)
+            })
+            .map(|(_, row)| row)
+            .collect();
+        stale.sort_by(|a, b| (&a.route_shape, &a.method).cmp(&(&b.route_shape, &b.method)));
+        for row in stale {
+            all.push(RouteRow {
+                // 归到路径前缀下，才能和同服务的其它行排在一起；前缀缺失才退回 svc_code
+                svc: prefix_of(&row.path_template).unwrap_or_else(|| row.svc_code.clone()),
+                module: module_of(&row.path_template).to_string(),
+                method: row.method.clone(),
+                shape: row.route_shape.clone(),
+                template: row.path_template.clone(),
+                operation_id: format!("{}:{}", row.method, row.route_shape),
+                summary: None,
+                tags: Vec::new(),
+                source: "registry".to_string(),
+                state: "stale".to_string(),
+                access_policy: Some(row.access_policy.clone()),
+                registry_svc: Some(row.svc_code.clone()),
+            });
+        }
+    }
+
+    all
+}
+
+/// 展开 OpenAPI 的 `paths` 成行
+fn rows_of(doc: &serde_json::Value, svc: &str) -> Vec<RouteRow> {
+    let Some(paths) = doc.get("paths").and_then(|value| value.as_object()) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for (template, item) in paths {
+        let Some(operations) = item.as_object() else {
+            continue;
+        };
+        for (method, operation) in operations {
+            // `paths` 里可能混入 `parameters` / `summary` 这类键，不是操作
+            let method = method.to_ascii_uppercase();
+            if !matches!(
+                method.as_str(),
+                "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
+            ) {
+                continue;
+            }
+            let extension = operation.get("x-robotech");
+            let shape = extension
+                .and_then(|value| value.get("shape"))
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| route_shape(template));
+            let tags = operation
+                .get("tags")
+                .and_then(|value| value.as_array())
+                .map(|tags| {
+                    tags.iter()
+                        .filter_map(|tag| tag.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            rows.push(RouteRow {
+                svc: svc.to_string(),
+                module: module_of(template).to_string(),
+                method: method.clone(),
+                shape: shape.clone(),
+                template: template.clone(),
+                operation_id: format!("{method}:{shape}"),
+                summary: operation
+                    .get("summary")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string),
+                tags,
+                source: extension
+                    .and_then(|value| value.get("source"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("route")
+                    .to_string(),
+                state: String::new(),
+                access_policy: None,
+                registry_svc: None,
+            });
+        }
+    }
+    rows
+}
+
+fn module_of(template: &str) -> &str {
+    template
+        .split('/')
+        .nth(2)
+        .filter(|segment| !segment.is_empty() && !segment.starts_with('{'))
+        .unwrap_or("root")
+}
+
+/// 框架自述的端点，转成 `{方法}:{形状}`，与 `operationId` 同一族
+fn framework_ids_of(doc: &serde_json::Value) -> BTreeSet<String> {
+    doc.get("x-robotech")
+        .and_then(|value| value.get("frameworkRoutes"))
+        .and_then(|value| value.as_array())
+        .map(|routes| {
+            routes
+                .iter()
+                .filter_map(|route| {
+                    let method = route.get("method")?.as_str()?.to_ascii_uppercase();
+                    let shape = route
+                        .get("shape")
+                        .and_then(|value| value.as_str())
+                        .or_else(|| route.get("template").and_then(|value| value.as_str()))
+                        .map(|value| route_shape(value))?;
+                    Some(format!("{method}:{shape}"))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 路径里的服务前缀：`/adm/user/{id}` → `adm`。第二个路径段就是服务键，
+/// 与 `[api.*]` 的 `key`、契约文档的 `x-robotech.service` 同一个值。
+fn prefix_of(template: &str) -> Option<String> {
+    template
+        .split('/')
+        .nth(1)
+        .filter(|segment| !segment.is_empty() && !segment.starts_with('{'))
+        .map(str::to_string)
+}
+
+fn title_of(doc: &serde_json::Value) -> String {
+    doc.get("info")
+        .and_then(|info| info.get("title"))
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn version_of(doc: &serde_json::Value) -> String {
+    doc.get("info")
+        .and_then(|info| info.get("version"))
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// 预热：进程启动后拉一次，用户打开窗口时不必等
+pub fn warm_up() {
+    tokio::spawn(async {
+        let _ = snapshot().await;
+    });
+}
+
+/// 快照年龄上限，供测试与文档引用
+pub const fn ttl() -> Duration {
+    Duration::from_millis(SNAPSHOT_TTL_MS)
+}
+
+/// 汇总表：仅用于测试断言，避免测试里重复实现过滤逻辑
+#[allow(dead_code)]
+fn state_counts(rows: &[RouteRow]) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for row in rows {
+        *counts.entry(row.state.clone()).or_insert(0) += 1;
+    }
+    counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_doc() -> serde_json::Value {
+        serde_json::json!({
+            "info": { "title": "adm-svr", "version": "1.0.0" },
+            "x-robotech": {
+                "service": "adm",
+                "frameworkRoutes": [
+                    { "method": "GET", "template": "/_meta/contract", "shape": "/_meta/contract" },
+                    { "method": "GET", "template": "/_meta/health", "shape": "/_meta/health" },
+                    { "method": "GET", "template": "/adm/openapi.json", "shape": "/adm/openapi.json" }
+                ]
+            },
+            "paths": {
+                "/adm/user/{id}": {
+                    "get": {
+                        "operationId": "GET:/adm/user/{}",
+                        "summary": "按 ID 查用户",
+                        "tags": ["user"],
+                        "x-robotech": { "shape": "/adm/user/{}", "module": "user", "source": "typed" }
+                    }
+                },
+                "/adm/legacy": {
+                    "post": {
+                        "operationId": "POST:/adm/legacy",
+                        "x-robotech": { "shape": "/adm/legacy", "module": "legacy", "source": "route" }
+                    }
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn 展开路径得到行与操作标识() {
+        let rows = rows_of(&sample_doc(), "adm");
+        assert_eq!(rows.len(), 2);
+        let get = rows
+            .iter()
+            .find(|row| row.method == "GET")
+            .expect("应展开 GET");
+        assert_eq!(get.operation_id, "GET:/adm/user/{}");
+        assert_eq!(get.module, "user");
+        assert_eq!(get.source, "typed");
+        assert_eq!(get.tags, vec!["user".to_string()]);
+        let post = rows
+            .iter()
+            .find(|row| row.method == "POST")
+            .expect("应展开 POST");
+        assert_eq!(post.summary, None);
+        assert_eq!(post.source, "route");
+    }
+
+    #[test]
+    fn 登记表命中即为绿_缺失为红() {
+        let mut services = vec![ServiceDoc {
+            key: "adm".to_string(),
+            title: String::new(),
+            version: String::new(),
+            error: None,
+            doc: Some(sample_doc()),
+            rows: rows_of(&sample_doc(), "adm"),
+            framework_ids: BTreeSet::new(),
+        }];
+        let mut registry = HashMap::new();
+        registry.insert(
+            "GET:/adm/user/{}".to_string(),
+            RegistryRow {
+                svc_code: "adm-svr".to_string(),
+                method: "GET".to_string(),
+                route_shape: "/adm/user/{}".to_string(),
+                path_template: "/adm/user/{id}".to_string(),
+                access_policy: "authz".to_string(),
+                state: "ok".to_string(),
+            },
+        );
+
+        let rows = reconcile(services.as_mut_slice(), &registry, false);
+        let get = rows.iter().find(|row| row.method == "GET").expect("GET 行");
+        assert_eq!(get.state, "ok");
+        assert_eq!(get.access_policy.as_deref(), Some("authz"));
+        let post = rows
+            .iter()
+            .find(|row| row.method == "POST")
+            .expect("POST 行");
+        assert_eq!(post.state, "uncovered");
+        assert_eq!(state_counts(&rows).get("ok"), Some(&1));
+    }
+
+    #[test]
+    fn 只在登记表里的接口是灰的() {
+        let mut services = vec![ServiceDoc {
+            key: "adm".to_string(),
+            title: String::new(),
+            version: String::new(),
+            error: None,
+            doc: Some(sample_doc()),
+            rows: rows_of(&sample_doc(), "adm"),
+            framework_ids: BTreeSet::new(),
+        }];
+        let mut registry = HashMap::new();
+        registry.insert(
+            "GET:/adm/user/{}".to_string(),
+            RegistryRow {
+                svc_code: "adm-svr".to_string(),
+                method: "GET".to_string(),
+                route_shape: "/adm/user/{}".to_string(),
+                path_template: "/adm/user/{id}".to_string(),
+                access_policy: "authz".to_string(),
+                state: "ok".to_string(),
+            },
+        );
+        registry.insert(
+            "GET:/adm/gone".to_string(),
+            RegistryRow {
+                svc_code: "adm-svr".to_string(),
+                method: "GET".to_string(),
+                route_shape: "/adm/gone".to_string(),
+                path_template: "/adm/gone".to_string(),
+                access_policy: "authz".to_string(),
+                state: "stale".to_string(),
+            },
+        );
+
+        let rows = reconcile(services.as_mut_slice(), &registry, false);
+        let stale = rows
+            .iter()
+            .filter(|row| row.state == "stale")
+            .collect::<Vec<_>>();
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].source, "registry");
+        assert_eq!(stale[0].operation_id, "GET:/adm/gone");
+    }
+
+    #[test]
+    fn 登记表不可用时三态退化为未知() {
+        let mut services = vec![ServiceDoc {
+            key: "adm".to_string(),
+            title: String::new(),
+            version: String::new(),
+            error: None,
+            doc: Some(sample_doc()),
+            rows: rows_of(&sample_doc(), "adm"),
+            framework_ids: BTreeSet::new(),
+        }];
+        let rows = reconcile(services.as_mut_slice(), &HashMap::new(), true);
+        assert!(rows.iter().all(|row| row.state == "unknown"));
+        assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn 路径形状与框架同算法() {
+        assert_eq!(route_shape("/adm/user/{id}"), "/adm/user/{}");
+        assert_eq!(route_shape("/adm/ws/{*rest}"), "/adm/ws/*");
+    }
+
+    // ── 端到端：真起一个 HTTP 服务，走完整「拉契约 + 拉登记表 + 对账」──────
+    //
+    // 不连数据库、不起真服务：假服务同时扮演「被纳管服务」与「adm」，
+    // 这样 CLIENTS 与 ADM_CLIENT 两条真实链路都被走了一遍。
+
+    use axum::{Json, Router, routing::get};
+
+    /// 两个端到端用例共写全局快照，必须串行
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    use robotech::api::{Ro, RoResult};
+
+    async fn fake_server(contract: serde_json::Value, registry: serde_json::Value) -> String {
+        let app = Router::new()
+            .route(
+                "/adm/openapi.json",
+                get({
+                    let contract = contract.clone();
+                    move || {
+                        let contract = contract.clone();
+                        async move { Json(contract) }
+                    }
+                }),
+            )
+            .route(
+                "/adm/route-registry/rows",
+                get({
+                    let registry = registry.clone();
+                    move || {
+                        let registry = registry.clone();
+                        async move {
+                            Json(Ro {
+                                result: RoResult::Success,
+                                msg: "ok".to_string(),
+                                timestamp: 0,
+                                extra: Some(registry),
+                                detail: None,
+                                code: None,
+                            })
+                        }
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("绑定随机端口");
+        let addr = listener.local_addr().expect("取本地地址");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        format!("http://{addr}")
+    }
+
+    fn simple(base_url: &str) -> robotech::api_client::ApiClientConfig {
+        robotech::api_client::ApiClientConfig::Simple {
+            base_url: base_url.to_string(),
+            auth: None,
+            timeout: Duration::from_secs(3),
+        }
+    }
+
+    #[tokio::test]
+    async fn 端到端_拉契约与登记表后三态成立() {
+        let _guard = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+        let contract = sample_doc();
+        let registry = serde_json::json!([
+            {
+                "svcCode": "adm-svr",
+                "method": "GET",
+                "routeShape": "/adm/user/{}",
+                "pathTemplate": "/adm/user/{id}",
+                "accessPolicy": "authz",
+                "state": "ok"
+            },
+            {
+                "svcCode": "adm-svr",
+                "method": "GET",
+                "routeShape": "/_meta/health",
+                "pathTemplate": "/_meta/health",
+                "accessPolicy": "authn",
+                "state": "ok"
+            },
+            {
+                "svcCode": "adm-svr",
+                "method": "GET",
+                "routeShape": "/adm/ghost",
+                "pathTemplate": "/adm/ghost",
+                "accessPolicy": "authn",
+                "state": "stale"
+            }
+        ]);
+        let base = fake_server(contract, registry).await;
+
+        let mut api = HashMap::new();
+        api.insert("adm".to_string(), simple(&base));
+        setup(&api).await;
+
+        let head = refresh().await.expect("重建快照");
+        let adm = head
+            .services
+            .iter()
+            .find(|item| item.key == "adm")
+            .expect("应纳管 adm");
+        assert!(adm.reachable, "假服务应可访问: {:?}", adm.error);
+        assert_eq!(adm.total, 3, "adm 两条契约 + 一条只在登记表");
+        assert_eq!(adm.uncovered, 1, "POST /adm/legacy 未登记");
+        assert_eq!(adm.stale, 1, "GET /adm/ghost 只在登记表");
+        assert_eq!(
+            adm.registry_svc.as_deref(),
+            Some("adm-svr"),
+            "登记归属是 svc_code，与路径前缀 adm 不是同一个名"
+        );
+        assert_eq!(head.registry_error, None);
+        let everything = page(UiamApiCatalogQuery {
+            page: Some(1),
+            page_size: Some(MAX_PAGE_SIZE),
+            ..Default::default()
+        })
+        .await
+        .expect("取全量一页");
+        assert!(
+            !everything
+                .rows
+                .iter()
+                .any(|row| row.operation_id == "GET:/_meta/health"),
+            "框架自述端点在登记表里也不算漂移，且不该出现在业务目录里"
+        );
+        assert!(head.total >= 3, "uiam 自身路由也应出现在目录里");
+
+        // 只看 adm：uiam 自身在本轮登记表里没有条目，会是红的，不该混进这条断言
+        let page = page(UiamApiCatalogQuery {
+            svc: Some("adm".to_string()),
+            state: Some("uncovered".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect("按三态筛选");
+        assert_eq!(page.total, 1);
+        assert_eq!(page.rows[0].operation_id, "POST:/adm/legacy");
+
+        let detail = detail(UiamApiDetailQuery {
+            svc: Some("adm".to_string()),
+            method: "GET".to_string(),
+            shape: "/adm/user/{id}".to_string(),
+        })
+        .await
+        .expect("按模板取详情");
+        assert_eq!(detail.operation_id, "GET:/adm/user/{}");
+        assert_eq!(detail.access_policy.as_deref(), Some("authz"));
+        assert_eq!(detail.operation["summary"], "按 ID 查用户");
+    }
+
+    #[tokio::test]
+    async fn 端到端_登记表拉不到时三态为未知但契约照常可用() {
+        let _guard = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+        // 只提供契约，不提供登记表：模拟 adm 挂了
+        let app = Router::new().route(
+            "/adm/openapi.json",
+            get({
+                let contract = sample_doc();
+                move || {
+                    let contract = contract.clone();
+                    async move { Json(contract) }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("绑定随机端口");
+        let addr = listener.local_addr().expect("取本地地址");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let mut api = HashMap::new();
+        api.insert("adm".to_string(), simple(&format!("http://{addr}")));
+        setup(&api).await;
+
+        let head = refresh().await.expect("重建快照");
+        assert!(head.registry_error.is_some(), "应记录登记表失败原因");
+        let adm = head
+            .services
+            .iter()
+            .find(|item| item.key == "adm")
+            .expect("应纳管 adm");
+        assert_eq!(adm.total, 2, "契约仍然可用");
+        assert_eq!(adm.uncovered, 0, "登记表没拉到，不能判成红的");
+        assert_eq!(adm.stale, 0);
+    }
+
+    #[test]
+    fn 详情只带引用闭包里的_schema() {
+        let doc = serde_json::json!({
+            "components": {
+                "schemas": {
+                    "RoUserVo": {
+                        "type": "object",
+                        "properties": {
+                            "detail": { "$ref": "#/components/schemas/UserVo" }
+                        }
+                    },
+                    "UserVo": {
+                        "type": "object",
+                        "properties": {
+                            "org": { "allOf": [{ "$ref": "#/components/schemas/OrgVo" }] }
+                        }
+                    },
+                    "OrgVo": { "type": "object" },
+                    "Unrelated": { "type": "object" }
+                }
+            }
+        });
+        let operation = serde_json::json!({
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": { "$ref": "#/components/schemas/RoUserVo" }
+                        }
+                    }
+                }
+            }
+        });
+
+        let schemas = collect_schemas(&doc, &operation);
+        let names: Vec<&str> = schemas.keys().map(String::as_str).collect();
+        assert_eq!(names, vec!["OrgVo", "RoUserVo", "UserVo"], "只取闭包");
+        assert!(!schemas.contains_key("Unrelated"), "无关 schema 不进详情");
+    }
+
+    #[test]
+    fn schema_闭包遇环不死循环() {
+        let doc = serde_json::json!({
+            "components": {
+                "schemas": {
+                    "Node": {
+                        "type": "object",
+                        "properties": {
+                            "children": {
+                                "type": "array",
+                                "items": { "$ref": "#/components/schemas/Node" }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let operation = serde_json::json!({
+            "requestBody": { "$ref": "#/components/schemas/Node" }
+        });
+        let schemas = collect_schemas(&doc, &operation);
+        assert_eq!(schemas.len(), 1);
+        assert!(schemas.contains_key("Node"));
+    }
+
+    #[test]
+    fn schema_闭包有数量上限() {
+        let mut schemas = serde_json::Map::new();
+        for index in 0..(MAX_DETAIL_SCHEMAS + 20) {
+            let name = format!("S{index}");
+            let next = format!("S{}", index + 1);
+            schemas.insert(
+                name,
+                serde_json::json!({ "properties": { "next": { "$ref": format!("#/components/schemas/{next}") } } }),
+            );
+        }
+        let doc = serde_json::json!({ "components": { "schemas": schemas } });
+        let operation = serde_json::json!({ "$ref": "#/components/schemas/S0" });
+        let collected = collect_schemas(&doc, &operation);
+        assert_eq!(collected.len(), MAX_DETAIL_SCHEMAS, "按上限截断");
+    }
+}

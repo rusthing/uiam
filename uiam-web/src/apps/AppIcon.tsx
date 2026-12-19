@@ -43,7 +43,8 @@ export const APP_TONE: Record<string, TileTone> = {
   pong: { top: '#D97FAB', mid: '#C35F92', bottom: '#9A3C6E' },
   smw: { top: '#BB81C4', mid: '#A464AE', bottom: '#7E4188' },
   gateway: { top: '#7391C7', mid: '#5677B2', bottom: '#36548B' },
-  api: { top: '#699BB9', mid: '#4882A3', bottom: '#255E7E' },
+  // 接口速查：跨系统的接口目录，已经不是「系统设置」那一族的面板，给独立主色（API 蓝）
+  api: { top: '#5B90F2', mid: '#2F6FE0', bottom: '#1E4A9E' },
   settings: { top: '#6C929B', mid: '#4E7983', bottom: '#2D5760' },
   platform: { top: '#8A8FD0', mid: '#6A70BC', bottom: '#464C94' },
   life: { top: '#38B4B5', mid: '#009C9E', bottom: '#007679' },
@@ -299,20 +300,19 @@ export function AppIcon({ id }: { id: string }) {
         </Glyph>
       )
     case 'api':
+      // 契约页 + 端点清单：页＝接口契约，右上折角保证 50px 下仍读作文档；
+      // 三行「点＋路径」是端点清单，和消息气泡的三个圆点、网关的分流器都不撞脸。
       return (
         <Glyph>
-          <g fill="none" stroke="currentColor" strokeWidth="2.9" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M8.6 6.4 3.4 12l5.2 5.6" />
-            <path d="M15.4 6.4 20.6 12l-5.2 5.6" />
+          <path d="M6.2 2.8h8.2l4.6 4.6v11.8a2.6 2.6 0 0 1-2.6 2.6H6.2a2.6 2.6 0 0 1-2.6-2.6V5.4a2.6 2.6 0 0 1 2.6-2.6Z" />
+          <g fill={HOLE}>
+            <circle cx="9" cy="8.9" r="1.4" />
+            <rect x="11.6" y="7.9" width="4.6" height="2" rx="1" />
+            <circle cx="9" cy="12.2" r="1.4" />
+            <rect x="11.6" y="11.2" width="4" height="2" rx="1" />
+            <circle cx="9" cy="15.5" r="1.4" />
+            <rect x="11.6" y="14.5" width="2.9" height="2" rx="1" />
           </g>
-          <path
-            d="M13.4 5.6 10.6 18.4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.9"
-            strokeLinecap="round"
-            opacity=".55"
-          />
         </Glyph>
       )
     case 'settings':

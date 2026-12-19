@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use uiam_svr::adm_client::setup_adm_client;
 use uiam_svr::config::AppConfig;
+use uiam_svr::svc::setup as setup_api_catalog;
 use uiam_svr::kv::setup_consul_kv;
 use uiam_svr::oss_client::setup_oss_client;
 
@@ -44,6 +45,8 @@ async fn setup(
     setup_consul_kv(&app_config.consul)?;
     setup_adm_client(&app_config.api).await;
     setup_oss_client(&app_config.api).await;
+    // 接口目录：只建客户端，不在这里拉契约（拉取是懒的，第一次打开窗口才发）
+    setup_api_catalog(&app_config.api).await;
     setup_web_server(app_config.web.clone(), port, old_pid, changed).await?;
 
     Ok(())

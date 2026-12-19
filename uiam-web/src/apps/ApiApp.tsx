@@ -1,62 +1,289 @@
 /**
- * 接口速查：把 api.ts 里那十几个端点摆成一张表。
+ * 接口速查：全后端接口目录。
  *
- * 这张表不是文档的替代品，是**排错时的第一现场**：调不通的时候要能立刻确认
- * 路径前缀、查询参数和返回信封长什么样，而不是回去翻代码。
+ * 这里**不再有任何手写接口表**。上一版的 22 行是抄自 `api.ts` 的静态清单，
+ * 路由加一个、改一个路径，它就开始说谎，而且没有任何信号提示它旧了。
  *
- * 表里的路径是 **uiam-svr 自己认的路径**（不含服务名前缀）——前缀由
- * `VITE_API_BASE` 在 `lib/api.ts` 里统一拼，当前值显示在题头那一行。
+ * 现在这一屏的内容全部来自后台聚合：每个服务的 `/{svc}/openapi.json`
+ * （由 `#[router]` + `#[utoipa::path]` 同源生成）与 `adm` 的路由登记表对账。
+ *
+ * 三个状态色就是排错顺序：
+ * - 绿 `ok`：代码里有、权限登记表里也有，网关会按 `accessPolicy` 判权；
+ * - 红 `uncovered`：代码里有、登记表里没有 —— 网关 `enforce` 会当「未登记」拒绝，
+ *   这是发版后最常踩的一个坑；
+ * - 灰 `stale`：登记表里有、代码里没有 —— 路由删了没同步声明，权限点成了空挂。
  */
-import { useState } from 'react'
-import { API_BASE } from '../lib/api'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, ApiError } from '../lib/api'
+import type { ApiCatalogDetail, ApiCatalogOverview, ApiCatalogPage, ApiCatalogRoute } from '../lib/types'
+import { Drawer } from '../components/ui'
+import { IconRefresh } from '../components/icons'
+import { flattenSchema, jsonContentSchema, refName, renderType } from './apiSchema'
+import type { FieldRow, JsonObject } from './apiSchema'
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
+const PAGE_SIZE = 50
 
-interface Row {
-  group: string
-  method: Method
-  path: string
-  desc: string
+const STATE_META: Record<string, { label: string; tone: string; hint: string }> = {
+  ok: { label: '已登记', tone: 'ok', hint: '代码与权限登记一致，网关按策略判权' },
+  uncovered: { label: '未登记', tone: 'danger', hint: '代码里有、登记表里没有：网关 enforce 会拒绝' },
+  stale: { label: '已失效', tone: 'warn', hint: '登记表里有、代码里没有：路由已删，声明没跟上' },
+  unknown: { label: '未对账', tone: 'mute', hint: '这次没拉到登记表，无法判定' },
 }
 
-const ROWS: Row[] = [
-  { group: '网关实例', method: 'GET', path: '/uiam/gateway/list', desc: '列表，可加 ?enabled=true 过滤' },
-  { group: '网关实例', method: 'GET', path: '/uiam/gateway/{id}', desc: '按编号取单条' },
-  { group: '网关实例', method: 'POST', path: '/uiam/gateway', desc: '新建（编号留空）' },
-  { group: '网关实例', method: 'PUT', path: '/uiam/gateway', desc: '修改（请求体带编号）' },
-  { group: '网关实例', method: 'DELETE', path: '/uiam/gateway/{id}', desc: '删除，不影响配置中心' },
-  { group: '监听器', method: 'GET', path: '/uiam/gateway-listener/list?gatewayId=', desc: '按实例取监听器' },
-  { group: '监听器', method: 'POST', path: '/uiam/gateway-listener', desc: '类型填 1 表示 HTTP，2 表示 TCP' },
-  { group: '监听器', method: 'PUT', path: '/uiam/gateway-listener', desc: '修改地址属于结构性变更' },
-  { group: '监听器', method: 'DELETE', path: '/uiam/gateway-listener/{id}', desc: '删监听器（连带路由）' },
-  { group: '路由', method: 'GET', path: '/uiam/gateway-route/list?listenerId=', desc: '按监听器取路由' },
-  { group: '路由', method: 'POST', path: '/uiam/gateway-route', desc: '序号小的先匹配' },
-  { group: '路由', method: 'PUT', path: '/uiam/gateway-route', desc: '修改匹配器或目标' },
-  { group: '路由', method: 'DELETE', path: '/uiam/gateway-route/{id}', desc: '删路由' },
-  { group: '负载均衡', method: 'GET', path: '/uiam/gateway-balancer/list?gatewayId=', desc: '按实例取负载均衡器' },
-  { group: '负载均衡', method: 'POST', path: '/uiam/gateway-balancer', desc: '名称会被路由按名引用' },
-  { group: '负载均衡', method: 'PUT', path: '/uiam/gateway-balancer', desc: '改配置' },
-  { group: '负载均衡', method: 'DELETE', path: '/uiam/gateway-balancer/{id}', desc: '仍被引用时发布会失败' },
-  { group: '发布', method: 'GET', path: '/uiam/gateway/render-preview/{id}', desc: '只渲染，不落库不推 KV' },
-  { group: '发布', method: 'POST', path: '/uiam/gateway/publish/{id}', desc: 'body: {force, confirmRestart}' },
-  { group: '发布', method: 'POST', path: '/uiam/gateway/rollback/{releaseId}', desc: 'content 原样重推' },
-  { group: '发布历史', method: 'GET', path: '/uiam/gateway-release/list?gatewayId=', desc: '版本号倒序由前端排' },
-  { group: '发布历史', method: 'GET', path: '/uiam/gateway-release/{id}', desc: '取完整 TOML 内容' },
-]
+const SOURCE_LABEL: Record<string, string> = {
+  typed: '有 schema',
+  route: '仅路由',
+  registry: '仅登记',
+}
 
-const METHOD_TONE: Record<Method, string> = {
-  GET: 'blue',
-  POST: 'green',
-  PUT: 'amber',
-  DELETE: 'red',
+/** 方法配色复用现有 badge 色调（没有单独的 blue/green，别自造一套） */
+function methodTone(method: string): 'brand' | 'ok' | 'warn' | 'danger' | 'mute' {
+  switch (method) {
+    case 'GET':
+      return 'brand'
+    case 'POST':
+      return 'ok'
+    case 'PUT':
+    case 'PATCH':
+      return 'warn'
+    case 'DELETE':
+      return 'danger'
+    default:
+      return 'mute'
+  }
+}
+
+function age(ms: number): string {
+  if (ms < 1000) return '刚刚'
+  if (ms < 60_000) return `${Math.floor(ms / 1000)} 秒前`
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} 分钟前`
+  return `${Math.floor(ms / 3_600_000)} 小时前`
+}
+
+function asObject(value: unknown): JsonObject | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined
+}
+
+/** 字段表：一行一个字段，嵌套字段按路径缩进 */
+function FieldTable({ rows }: { rows: FieldRow[] }) {
+  return (
+    <table className="tbl catalog-schema">
+      <thead>
+        <tr>
+          <th>字段</th>
+          <th style={{ width: 190 }}>类型</th>
+          <th>说明</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.name}>
+            <td className="mono" style={{ paddingLeft: 12 + row.depth * 18 }}>
+              {row.name.slice(row.name.lastIndexOf('.') + 1)}
+              {row.required && <span className="catalog-required">必填</span>}
+              {row.deprecated && <span className="catalog-required tone-warn">已弃用</span>}
+            </td>
+            <td className="mono">{row.type}</td>
+            <td className="catalog-summary">{row.description ?? ''}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** 一段 schema：标题 + 字段表；没有字段时给出原因，而不是空白 */
+function SchemaBlock({
+  title,
+  schema,
+  schemas,
+  hint,
+}: {
+  title: string
+  schema: unknown
+  schemas: Record<string, JsonObject>
+  hint?: string
+}) {
+  const summary = flattenSchema(schema, schemas)
+  return (
+    <div className="catalog-block">
+      <h4 className="catalog-detail-title">
+        {title}
+        {summary.name !== 'inline' && <span className="catalog-ref-name mono">{summary.name}</span>}
+        {hint && <span className="catalog-block-hint">{hint}</span>}
+      </h4>
+      {summary.rows.length > 0 ? (
+        <FieldTable rows={summary.rows} />
+      ) : (
+        <div className="catalog-summary catalog-block-empty">{summary.note ?? '没有字段'}</div>
+      )}
+    </div>
+  )
+}
+
+/** 参数表：路径 / 查询 / 头 / Cookie 一起列，`in` 单独一列 */
+function ParamBlock({ parameters, schemas }: { parameters: unknown[]; schemas: Record<string, JsonObject> }) {
+  if (parameters.length === 0) return null
+  return (
+    <div className="catalog-block">
+      <h4 className="catalog-detail-title">参数</h4>
+      <table className="tbl catalog-schema">
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th style={{ width: 80 }}>位置</th>
+            <th style={{ width: 170 }}>类型</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          {parameters.map((raw, index) => {
+            const param = asObject(raw) ?? {}
+            const schema = asObject(param.schema)
+            return (
+              <tr key={`${text(param.name) ?? index}:${text(param.in) ?? ''}`}>
+                <td className="mono">
+                  {text(param.name) ?? '—'}
+                  {param.required === true && <span className="catalog-required">必填</span>}
+                </td>
+                <td className="mono">{text(param.in) ?? '—'}</td>
+                <td className="mono">{renderType(schema ?? { type: text(param.in) }, schemas)}</td>
+                <td className="catalog-summary">{text(param.description) ?? ''}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** 全部响应码；每个码给状态说明 + 响应体字段 */
+function ResponseBlock({
+  responses,
+  schemas,
+}: {
+  responses: Record<string, unknown>
+  schemas: Record<string, JsonObject>
+}) {
+  const codes = Object.keys(responses)
+  if (codes.length === 0) return null
+  return (
+    <div className="catalog-block">
+      <h4 className="catalog-detail-title">响应</h4>
+      {codes.map((code) => {
+        const response = asObject(responses[code]) ?? {}
+        const schema = jsonContentSchema(response.content)
+        const summary = schema ? flattenSchema(schema, schemas) : null
+        return (
+          <details key={code} className="catalog-response" open={codes.length <= 2}>
+            <summary>
+              <span className={`badge badge-${code.startsWith('2') ? 'ok' : 'warn'}`}>{code}</span>
+              <span className="catalog-response-desc">{text(response.description) ?? ''}</span>
+              {summary && summary.name !== 'inline' && (
+                <span className="catalog-ref-name mono">{summary.name}</span>
+              )}
+            </summary>
+            {summary ? (
+              summary.rows.length > 0 ? (
+                <FieldTable rows={summary.rows} />
+              ) : (
+                <div className="catalog-summary catalog-block-empty">{summary.note ?? '无响应体'}</div>
+              )
+            ) : (
+              <div className="catalog-summary catalog-block-empty">无响应体</div>
+            )}
+          </details>
+        )
+      })}
+    </div>
+  )
 }
 
 export function ApiApp() {
-  const [kw, setKw] = useState('')
-  const k = kw.trim().toLowerCase()
-  const rows = ROWS.filter(
-    (r) => !k || r.path.toLowerCase().includes(k) || r.desc.toLowerCase().includes(k) || r.group.includes(k),
+  const [overview, setOverview] = useState<ApiCatalogOverview | null>(null)
+  const [page, setPage] = useState<ApiCatalogPage | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [showServices, setShowServices] = useState(false)
+
+  const [svc, setSvc] = useState('')
+  const [state, setState] = useState('')
+  const [source, setSource] = useState('')
+  const [keyword, setKeyword] = useState('')
+  const [pageNo, setPageNo] = useState(1)
+
+  const [detail, setDetail] = useState<ApiCatalogDetail | null>(null)
+  const [detailError, setDetailError] = useState<string | null>(null)
+
+  const load = useCallback(
+    async (targetPage: number) => {
+      setLoading(true)
+      try {
+        const [head, list] = await Promise.all([
+          api.apiCatalog.overview(),
+          api.apiCatalog.page({
+            svc: svc || undefined,
+            state: state || undefined,
+            source: source || undefined,
+            keyword: keyword.trim() || undefined,
+            page: targetPage,
+            pageSize: PAGE_SIZE,
+          }),
+        ])
+        setOverview(head)
+        setPage(list)
+        setError(null)
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : String(e))
+      } finally {
+        setLoading(false)
+      }
+    },
+    [svc, state, source, keyword],
   )
+
+  useEffect(() => {
+    void load(pageNo)
+  }, [load, pageNo])
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      const head = await api.apiCatalog.refresh()
+      setOverview(head)
+      await load(1)
+      setPageNo(1)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e))
+    } finally {
+      setRefreshing(false)
+    }
+  }, [load])
+
+  const onPick = useCallback(async (row: ApiCatalogRoute) => {
+    setDetailError(null)
+    setDetail(null)
+    try {
+      setDetail(await api.apiCatalog.detail(row.method, row.shape, row.svc))
+    } catch (e) {
+      setDetailError(e instanceof ApiError ? e.message : String(e))
+    }
+  }, [])
+
+  const totalPages = useMemo(() => {
+    if (!page || page.pageSize <= 0) return 1
+    return Math.max(1, Math.ceil(page.total / page.pageSize))
+  }, [page])
 
   return (
     <div className="pane">
@@ -64,51 +291,254 @@ export function ApiApp() {
         <div>
           <div className="pane-title">接口速查</div>
           <div className="pane-desc">
-            uiam-svr 对外接口 · 统一信封 <span className="mono">{'{result, msg, timestamp, extra}'}</span> ·
-            <span className="mono"> result !== 1</span> 也是失败
-            <span> · </span>
-            前缀 <span className="mono">{API_BASE || '（同源，无前缀）'}</span>
+            全后端接口的统一清单 · 契约来自各服务 <span className="mono">/{'{svc}'}/openapi.json</span> ·
+            与权限登记表对账
+            {overview && (
+              <>
+                <span> · </span>
+                快照 {age(overview.ageMs)}
+              </>
+            )}
           </div>
         </div>
         <div className="pane-actions">
-          <input
-            className="input"
-            style={{ width: 190, height: 26 }}
-            placeholder="搜索路径或说明"
-            value={kw}
-            onChange={(e) => setKw(e.target.value)}
-          />
+          <button
+            className="btn btn-sm"
+            onClick={() => setShowServices((value) => !value)}
+            disabled={!overview}
+          >
+            {showServices ? '收起服务概况' : '服务概况'}
+          </button>
+          <button className="btn btn-sm" onClick={onRefresh} disabled={refreshing || loading}>
+            <IconRefresh size={14} />
+            {refreshing ? '重建中…' : '重建快照'}
+          </button>
         </div>
       </div>
 
-      <div className="table-wrap" style={{ maxHeight: 'calc(100vh - 300px)' }}>
+      {showServices && overview && (
+        <div className="table-wrap catalog-services">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th style={{ width: 110 }}>服务</th>
+                <th style={{ width: 150 }}>登记归属</th>
+                <th style={{ width: 96 }}>接口</th>
+                <th style={{ width: 120 }}>schema 覆盖</th>
+                <th style={{ width: 90 }}>权限欠账</th>
+                <th style={{ width: 90 }}>失效声明</th>
+                <th>契约</th>
+              </tr>
+            </thead>
+            <tbody>
+              {overview.services.map((item) => {
+                const ratio = item.total > 0 ? item.typed / item.total : 0
+                return (
+                  <tr
+                    key={item.key}
+                    onClick={() => {
+                      setSvc(item.key)
+                      setPageNo(1)
+                    }}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <td className="mono">{item.key}</td>
+                    <td className="mono catalog-summary">{item.registrySvc ?? '—'}</td>
+                    <td className="mono">{item.reachable ? item.total : '拉取失败'}</td>
+                    <td className="mono">
+                      {(ratio * 100).toFixed(1)}%
+                      <div className="catalog-bar">
+                        <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+                      </div>
+                    </td>
+                    <td className="mono">
+                      {item.uncovered > 0 ? (
+                        <span className="badge badge-danger">{item.uncovered}</span>
+                      ) : (
+                        '0'
+                      )}
+                    </td>
+                    <td className="mono">
+                      {item.stale > 0 ? <span className="badge badge-warn">{item.stale}</span> : '0'}
+                    </td>
+                    <td className="mono catalog-summary">
+                      {`/${item.key}/openapi.json`}
+                      {item.error && <div className="tone-danger">{item.error}</div>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {overview && (
+        <div className="catalog-stats">
+          <button
+            type="button"
+            className={`catalog-stat${state === '' ? ' is-on' : ''}`}
+            onClick={() => {
+              setState('')
+              setPageNo(1)
+            }}
+          >
+            <b>{overview.total}</b>
+            <span>接口总数</span>
+          </button>
+          <button
+            type="button"
+            className={`catalog-stat tone-ok${state === 'ok' ? ' is-on' : ''}`}
+            onClick={() => {
+              setState(state === 'ok' ? '' : 'ok')
+              setPageNo(1)
+            }}
+          >
+            <b>{overview.ok}</b>
+            <span>已登记</span>
+          </button>
+          <button
+            type="button"
+            className={`catalog-stat tone-danger${state === 'uncovered' ? ' is-on' : ''}`}
+            onClick={() => {
+              setState(state === 'uncovered' ? '' : 'uncovered')
+              setPageNo(1)
+            }}
+          >
+            <b>{overview.uncovered}</b>
+            <span>权限欠账</span>
+          </button>
+          <button
+            type="button"
+            className={`catalog-stat tone-warn${state === 'stale' ? ' is-on' : ''}`}
+            onClick={() => {
+              setState(state === 'stale' ? '' : 'stale')
+              setPageNo(1)
+            }}
+          >
+            <b>{overview.stale}</b>
+            <span>失效声明</span>
+          </button>
+          <div className="catalog-stat is-static">
+            <b>{(overview.coverage * 100).toFixed(1)}%</b>
+            <span>schema 覆盖</span>
+          </div>
+        </div>
+      )}
+
+      {overview?.registryError && (
+        <div className="catalog-warn">
+          权限登记表本次没拉到：<span className="mono">{overview.registryError}</span> ·
+          三态全部显示为「未对账」，修好 <span className="mono">[api.adm]</span> 后点「重建快照」
+        </div>
+      )}
+
+      {overview && overview.services.some((item) => !item.reachable) && (
+        <div className="catalog-warn">
+          以下服务契约拉取失败（窗口里只显示拿到的部分）：
+          {overview.services
+            .filter((item) => !item.reachable)
+            .map((item) => (
+              <div key={item.key} className="mono">
+                {item.key}：{item.error}
+              </div>
+            ))}
+        </div>
+      )}
+
+      <div className="catalog-filter">
+        <select
+          className="input"
+          value={svc}
+          onChange={(e) => {
+            setSvc(e.target.value)
+            setPageNo(1)
+          }}
+        >
+          <option value="">全部服务</option>
+          {overview?.services.map((item) => (
+            <option key={item.key} value={item.key}>
+              {item.registrySvc && item.registrySvc !== item.key
+                ? `${item.key}（${item.total}）· 登记为 ${item.registrySvc}`
+                : `${item.key}（${item.total}）`}
+            </option>
+          ))}
+        </select>
+        <select
+          className="input"
+          value={source}
+          onChange={(e) => {
+            setSource(e.target.value)
+            setPageNo(1)
+          }}
+        >
+          <option value="">全部来源</option>
+          <option value="typed">有 schema</option>
+          <option value="route">仅路由</option>
+          <option value="registry">仅登记</option>
+        </select>
+        <input
+          className="input"
+          placeholder="搜路径 / 操作标识 / 摘要 / 标签"
+          value={keyword}
+          onChange={(e) => {
+            setKeyword(e.target.value)
+            setPageNo(1)
+          }}
+        />
+        <span className="catalog-count">
+          {page ? `${page.total} 条` : '—'}
+          {loading ? ' · 加载中' : ''}
+        </span>
+      </div>
+
+      {error && <div className="catalog-warn tone-danger">{error}</div>}
+
+      <div className="table-wrap catalog-table">
         <table className="tbl">
           <thead>
             <tr>
-              <th style={{ width: 76 }}>方法</th>
-              <th style={{ width: 380 }}>路径</th>
-              <th>说明</th>
+              <th style={{ width: 78 }}>方法</th>
+              <th style={{ width: 92 }}>状态</th>
+              <th>路径</th>
+              <th style={{ width: 110 }}>服务 / 模块</th>
+              <th style={{ width: 96 }}>策略</th>
+              <th style={{ width: 96 }}>来源</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={`${r.method} ${r.path}`}>
-                <td>
-                  <span className={`chip ${METHOD_TONE[r.method]}`}>{r.method}</span>
-                </td>
-                <td className="mono" style={{ fontSize: 11.5 }}>
-                  {r.path}
-                </td>
-                <td>
-                  <span className="muted" style={{ color: 'var(--t2)' }}>
-                    {r.desc}
-                  </span>
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && (
+            {page?.rows.map((row) => {
+              const meta = STATE_META[row.state] ?? STATE_META.unknown
+              return (
+                <tr
+                  key={`${row.svc}:${row.operationId}`}
+                  onClick={() => void onPick(row)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <td>
+                    <span className={`badge badge-${methodTone(row.method)}`}>{row.method}</span>
+                  </td>
+                  <td>
+                    <span className={`badge badge-${meta.tone}`} title={meta.hint}>
+                      {meta.label}
+                    </span>
+                  </td>
+                  <td className="mono" style={{ wordBreak: 'break-all' }}>
+                    {row.template}
+                    {row.summary && <div className="catalog-summary">{row.summary}</div>}
+                  </td>
+                  <td className="mono">
+                    {row.svc}
+                    <div className="catalog-summary">{row.module}</div>
+                  </td>
+                  <td className="mono">{row.accessPolicy ?? '—'}</td>
+                  <td className="catalog-summary">{SOURCE_LABEL[row.source] ?? row.source}</td>
+                </tr>
+              )
+            })}
+            {page && page.rows.length === 0 && !loading && (
               <tr>
-                <td colSpan={3} style={{ textAlign: 'center', padding: 24, color: 'var(--t3)' }}>
+                <td colSpan={6} className="catalog-empty">
                   没有匹配的接口
                 </td>
               </tr>
@@ -117,11 +547,81 @@ export function ApiApp() {
         </table>
       </div>
 
-      <p className="hint" style={{ marginTop: 10 }}>
-        列表接口都支持 <span className="mono">/search</span> 变体（字段过滤 + 分页），字段参数形如
-        <span className="mono"> field-1=name&amp;field-op=like&amp;field-ic=1</span>，全局参数是
-        <span className="mono"> _page / _size / _orderBy / _keyword</span>。
-      </p>
+      <div className="catalog-pager">
+        <button className="btn btn-sm" disabled={pageNo <= 1} onClick={() => setPageNo(pageNo - 1)}>
+          上一页
+        </button>
+        <span>
+          {pageNo} / {totalPages}
+        </span>
+        <button
+          className="btn btn-sm"
+          disabled={pageNo >= totalPages}
+          onClick={() => setPageNo(pageNo + 1)}
+        >
+          下一页
+        </button>
+      </div>
+
+      <Drawer
+        open={detail !== null || detailError !== null}
+        onClose={() => {
+          setDetail(null)
+          setDetailError(null)
+        }}
+        title={detail ? detail.operationId : '接口详情'}
+        subtitle={
+          detail
+            ? `${detail.svc} · ${detail.template} · ${STATE_META[detail.state]?.label ?? detail.state}`
+            : undefined
+        }
+        width={760}
+      >
+        {detailError && <div className="catalog-warn tone-danger">{detailError}</div>}
+        {detail && <DetailBody detail={detail} />}
+      </Drawer>
+    </div>
+  )
+}
+
+/** 抽屉主体：把 OpenAPI 操作节点读成参数表 / 请求体字段 / 响应字段 */
+function DetailBody({ detail }: { detail: ApiCatalogDetail }) {
+  const schemas = (detail.schemas ?? {}) as Record<string, JsonObject>
+  const operation = detail.operation as JsonObject
+  const parameters = asArray(operation.parameters)
+  const requestBody = asObject(operation.requestBody)
+  const bodySchema = requestBody ? jsonContentSchema(requestBody.content) : null
+  const responses = asObject(operation.responses) ?? {}
+  const bodyRef = refName(bodySchema?.$ref)
+
+  return (
+    <div style={{ padding: '12px 20px 24px' }}>
+      <div className="catalog-detail-meta">
+        <span className="mono">{detail.method}</span>
+        <span className="mono">{detail.shape}</span>
+        <span>策略 {detail.accessPolicy ?? '—'}</span>
+        <span>{STATE_META[detail.state]?.label ?? detail.state}</span>
+      </div>
+
+      {text(operation.summary) && <p className="catalog-detail-summary">{text(operation.summary)}</p>}
+
+      <ParamBlock parameters={parameters} schemas={schemas} />
+
+      {requestBody && (
+        <SchemaBlock
+          title="请求体"
+          schema={bodySchema}
+          schemas={schemas}
+          hint={requestBody.required === true ? '必填' : undefined}
+        />
+      )}
+
+      <ResponseBlock responses={responses} schemas={schemas} />
+
+      <details className="catalog-raw">
+        <summary>OpenAPI 原文{bodyRef ? ` · ${bodyRef}` : ''}</summary>
+        <pre className="catalog-json">{JSON.stringify(detail.operation, null, 2)}</pre>
+      </details>
     </div>
   )
 }

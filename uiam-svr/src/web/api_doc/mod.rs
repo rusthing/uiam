@@ -1,3 +1,4 @@
+pub mod uiam_api_catalog_api_doc;
 pub mod uiam_gateway_api_doc;
 pub mod uiam_gateway_balancer_api_doc;
 pub mod uiam_gateway_import_api_doc;

@@ -1,3 +1,4 @@
+mod uiam_api_catalog_router;
 mod uiam_gateway_balancer_router;
 mod uiam_gateway_import_router;
 mod uiam_gateway_listener_router;

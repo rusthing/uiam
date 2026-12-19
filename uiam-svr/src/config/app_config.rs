@@ -79,3 +79,26 @@ pub struct ConsulKvConfig {
 fn consul_timeout_ms_default() -> u64 {
     5000
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 接口目录的服务清单直接来自 `[api.*]`，配置写错一个键就会少一个服务，
+    /// 而启动阶段不会报错。用真实的 dev 配置把它钉住。
+    #[test]
+    fn dev_config_declares_every_catalog_service() {
+        let config: AppConfig =
+            toml::from_str(include_str!("../../uiam-svr-dev.toml")).expect("dev 配置应能解析");
+        let mut keys = config.api.keys().cloned().collect::<Vec<_>>();
+        keys.sort();
+        assert_eq!(
+            keys,
+            vec![
+                "adm", "alarm", "dbz", "dcc", "dtw", "ieh", "jobx", "msg", "oss", "pong", "smw",
+                "syn"
+            ],
+            "uiam 自己走进程内文档，不出现在 [api.*] 里"
+        );
+    }
+}

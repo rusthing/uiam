@@ -21,6 +21,61 @@ type = "Simple"
 base-url = "http://localhost:9840"
 timeout = "5s"
 
+# ── 接口目录要纳管的服务 ──────────────────────────────────────────────
+# 每个条目就是一个服务：键 = 路由里的路径前缀（`/jobx/...` 的 `jobx`），
+# 也决定目录去拉 `/{键}/openapi.json`。除 adm/oss 外这些服务本地端口由框架
+# 分配，只能靠注册中心发现；没起的服务会在目录里显示"拉不到 + 原因"，不影响
+# 其它服务。要加服务就在这一层加一段，不动代码。
+[api.jobx]
+type = "MicroSvc"
+svc-name = "jobx-svr"
+timeout = "2s"
+
+[api.msg]
+type = "MicroSvc"
+svc-name = "msgrs-svr"
+timeout = "2s"
+
+[api.alarm]
+type = "MicroSvc"
+svc-name = "alarm-svr"
+timeout = "2s"
+
+[api.dtw]
+type = "MicroSvc"
+svc-name = "dtw-svr"
+timeout = "2s"
+
+[api.dcc]
+type = "MicroSvc"
+svc-name = "dcc-svr"
+timeout = "2s"
+
+[api.ieh]
+type = "MicroSvc"
+svc-name = "ieh-svr"
+timeout = "2s"
+
+[api.syn]
+type = "MicroSvc"
+svc-name = "syn-svr"
+timeout = "2s"
+
+[api.dbz]
+type = "MicroSvc"
+svc-name = "dbz-svr"
+timeout = "2s"
+
+[api.smw]
+type = "MicroSvc"
+svc-name = "smw-svr"
+timeout = "2s"
+
+[api.pong]
+type = "MicroSvc"
+svc-name = "pong-svr"
+timeout = "2s"
+
 [consul]
 base-url = "http://localhost:8500"
 key-prefix = "dev/"

@@ -1,3 +1,4 @@
+mod uiam_api_catalog_vo;
 mod uiam_gateway_balancer_vo;
 mod uiam_gateway_import_vo;
 mod uiam_gateway_listener_vo;
@@ -15,6 +16,7 @@ mod uiam_open_api_rule_vo;
 mod uiam_site_vo;
 mod uiam_widget_vo;
 
+pub use uiam_api_catalog_vo::*;
 pub use uiam_gateway_balancer_vo::*;
 pub use uiam_gateway_import_vo::*;
 pub use uiam_gateway_listener_vo::*;

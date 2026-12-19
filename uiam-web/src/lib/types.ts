@@ -468,3 +468,86 @@ export interface GatewayImportSource {
   modifyIndex: number | null
   note: string | null
 }
+
+/** 目录里的一条接口：`state` 是与权限登记表对账的结论 */
+export interface ApiCatalogRoute {
+  svc: string
+  module: string
+  method: string
+  shape: string
+  template: string
+  operationId: string
+  summary: string | null
+  tags: string[]
+  /** typed=有 schema；route=只有路由；registry=只在登记表里 */
+  source: 'typed' | 'route' | 'registry'
+  /** ok=已登记；uncovered=代码有登记无；stale=登记有代码无；unknown=登记表没拉到 */
+  state: 'ok' | 'uncovered' | 'stale' | 'unknown'
+  accessPolicy: string | null
+}
+
+/** 一个服务的目录概况 */
+export interface ApiCatalogService {
+  key: string
+  title: string
+  version: string
+  reachable: boolean
+  error: string | null
+  /** 权限登记表里的归属服务名（svc_code），如 adm 对应 adm-svr；无登记行为 null */
+  registrySvc: string | null
+  total: number
+  typed: number
+  placeholder: number
+  stale: number
+  uncovered: number
+}
+
+/** 目录概况 */
+export interface ApiCatalogOverview {
+  generatedAt: number
+  ageMs: number
+  registryError: string | null
+  services: ApiCatalogService[]
+  total: number
+  typed: number
+  placeholder: number
+  coverage: number
+  ok: number
+  uncovered: number
+  stale: number
+  unknown: number
+}
+
+/** 分页结果 */
+export interface ApiCatalogPage {
+  total: number
+  page: number
+  pageSize: number
+  rows: ApiCatalogRoute[]
+}
+
+/** 单个操作的完整契约：`operation` 是 OpenAPI 原文节点 */
+export interface ApiCatalogDetail {
+  svc: string
+  operationId: string
+  method: string
+  shape: string
+  template: string
+  state: string
+  accessPolicy: string | null
+  operation: Record<string, unknown>
+  /** 该操作引用到的 schema 闭包：名 → `components.schemas` 定义 */
+  schemas: Record<string, Record<string, unknown>>
+}
+
+/** 目录查询条件 */
+export interface ApiCatalogQuery {
+  svc?: string
+  module?: string
+  method?: string
+  keyword?: string
+  state?: string
+  source?: string
+  page?: number
+  pageSize?: number
+}

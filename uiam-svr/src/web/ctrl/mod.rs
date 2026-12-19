@@ -1,3 +1,4 @@
+pub mod uiam_api_catalog_ctrl;
 pub mod uiam_gateway_balancer_ctrl;
 pub mod uiam_gateway_ctrl;
 pub mod uiam_gateway_import_ctrl;

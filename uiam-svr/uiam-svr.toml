@@ -27,6 +27,60 @@ type = "MicroSvc"
 svc-name = "oss-rs-svr"
 timeout = "5s"
 
+# ── 接口目录要纳管的服务 ──────────────────────────────────────────────
+# 键 = 路由里的路径前缀，也决定去拉 `/{键}/openapi.json`；`svc-name` 是注册
+# 中心里的名字，改名（如 adm → adm-rs-svr）不影响目录的服务键，两者不是一套
+# 命名空间。拉不到的服务在目录里显示原因，不拖累其它服务。
+[api.jobx]
+type = "MicroSvc"
+svc-name = "jobx-svr"
+timeout = "2s"
+
+[api.msg]
+type = "MicroSvc"
+svc-name = "msg-rs-svr"
+timeout = "2s"
+
+[api.alarm]
+type = "MicroSvc"
+svc-name = "alarm-svr"
+timeout = "2s"
+
+[api.dtw]
+type = "MicroSvc"
+svc-name = "dtw-rs-svr"
+timeout = "2s"
+
+[api.dcc]
+type = "MicroSvc"
+svc-name = "dcc-svr"
+timeout = "2s"
+
+[api.ieh]
+type = "MicroSvc"
+svc-name = "ieh-svr"
+timeout = "2s"
+
+[api.syn]
+type = "MicroSvc"
+svc-name = "syn-svr"
+timeout = "2s"
+
+[api.dbz]
+type = "MicroSvc"
+svc-name = "dbz-svr"
+timeout = "2s"
+
+[api.smw]
+type = "MicroSvc"
+svc-name = "smw-svr"
+timeout = "2s"
+
+[api.pong]
+type = "MicroSvc"
+svc-name = "pong-svr"
+timeout = "2s"
+
 # 网关配置的下发目标。与上面的 [micro-svc.consul] 是两件事：
 # 上面是「uiam 自己注册到哪个 Consul」，这里是「网关的配置 TOML 写进哪个 Consul」。
 # 部署上通常指向同一个 agent，但可以分开（另一个数据中心 / 另一套 ACL token）。

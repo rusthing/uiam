@@ -25,6 +25,10 @@
  * 要改二十几处，迟早漏掉一个。
  */
 import type {
+  ApiCatalogDetail,
+  ApiCatalogOverview,
+  ApiCatalogPage,
+  ApiCatalogQuery,
   Balancer,
   BalancerPayload,
   Gateway,
@@ -487,5 +491,39 @@ export const api = {
     /** `dryRun: true` 只校验不落库；正式导入会**整段替换**该实例的结构化数据 */
     run: (gatewayId: string, payload: GatewayImportPayload) =>
       request<GatewayImportResult>('POST', `/uiam/gateway/import/${gatewayId}`, payload),
+  },
+  apiCatalog: {
+    /** 概况：各服务接口数、schema 覆盖率、三态计数；60 秒内复用同一份快照 */
+    overview: () => request<ApiCatalogOverview>('GET', '/uiam/api-catalog/overview'),
+    /**
+     * 分页查接口。
+     *
+     * 服务、模块、方法、三态、来源都是并列的筛选项，关键词只匹配
+     * 路径 / `operationId` / 摘要 / 标签——不搜 schema 字段名，
+     * 那会把一次查询变成一次全文索引重建。
+     */
+    page: (query: ApiCatalogQuery) =>
+      request<ApiCatalogPage>(
+        'GET',
+        '/uiam/api-catalog/page' +
+          qs({
+            svc: query.svc,
+            module: query.module,
+            method: query.method,
+            keyword: query.keyword,
+            state: query.state,
+            source: query.source,
+            page: query.page,
+            pageSize: query.pageSize,
+          }),
+      ),
+    /** 单条详情：`operation` 是 OpenAPI 原文，前端按标准结构渲染 */
+    detail: (method: string, shape: string, svc?: string) =>
+      request<ApiCatalogDetail>(
+        'GET',
+        '/uiam/api-catalog/detail' + qs({ method, shape, svc }),
+      ),
+    /** 强制重建：发版后立刻要看新契约 */
+    refresh: () => request<ApiCatalogOverview>('POST', '/uiam/api-catalog/refresh'),
   },
 }
