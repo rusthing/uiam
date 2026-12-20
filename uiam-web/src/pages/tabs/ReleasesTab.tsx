@@ -104,7 +104,7 @@ export function ReleasesTab({
                   <th>发布者</th>
                   <th className="w-[220px]">备注</th>
                   <th className="w-[250px] whitespace-nowrap">时间</th>
-                  <th className="col-sticky-right w-[170px] text-right">操作</th>
+                  <th className="col-sticky-right w-px whitespace-nowrap text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -141,7 +141,7 @@ export function ReleasesTab({
                           {relativeTime(release.pushedMs ?? release.createMs)}
                         </span>
                       </td>
-                      <td className="col-sticky-right">
+                      <td className="col-sticky-right whitespace-nowrap">
                         <div className="flex justify-end gap-1">
                           <button
                             className="btn btn-ghost btn-sm !px-1.5"

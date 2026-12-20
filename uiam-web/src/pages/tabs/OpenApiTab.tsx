@@ -26,7 +26,7 @@ import type {
   Route,
 } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { DateRangePicker } from '../../components/DateRangePicker'
+import { DateRangePicker } from '@/components/ui/date-range-picker'
 import {
   IconArrowDown,
   IconArrowUp,
@@ -351,7 +351,7 @@ function RoutesPanel({
                 <th>上游</th>
                 <th className="w-[80px]">参数</th>
                 <th className="w-[100px]">状态</th>
-                <th className="w-[120px] text-right">操作</th>
+                <th className="w-px whitespace-nowrap text-right">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -626,7 +626,7 @@ function CredentialsPanel({
       {rows.length === 0 ? <Empty title="还没有开放 API 授权" description="先为旧调用方建立 authCode 与 SM2 公钥，再配置 API 路由。" /> : (
         <div className="table-wrap m-4 mt-0">
           <table className="tbl">
-            <thead><tr><th className="w-[150px]">authCode</th><th className="w-[160px]">签名用户 ID</th><th>公钥</th><th className="w-[70px]">排序</th><th className="w-[110px]">状态</th><th>备注</th><th className="w-[90px] text-right">操作</th></tr></thead>
+            <thead><tr><th className="w-[150px]">authCode</th><th className="w-[160px]">签名用户 ID</th><th>公钥</th><th className="w-[70px]">排序</th><th className="w-[110px]">状态</th><th>备注</th><th className="w-px whitespace-nowrap text-right">操作</th></tr></thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id}>
@@ -825,7 +825,7 @@ function RulesPanel({
       {rows.length === 0 ? <Empty title="还没有限流规则" description="不配置规则时不限制调用次数；规则发布后与旧网关共用同一 Redis 计数键。" /> : (
         <div className="table-wrap m-4 mt-0">
           <table className="tbl">
-            <thead><tr><th>资源编码</th><th className="w-[130px]">范围</th><th>方法/路径</th><th className="w-[90px]">额度</th><th className="w-[90px]">窗口</th><th className="w-[110px]">状态</th><th className="w-[90px] text-right">操作</th></tr></thead>
+            <thead><tr><th>资源编码</th><th className="w-[130px]">范围</th><th>方法/路径</th><th className="w-[90px]">额度</th><th className="w-[90px]">窗口</th><th className="w-[110px]">状态</th><th className="w-px whitespace-nowrap text-right">操作</th></tr></thead>
             <tbody>{rows.map((row) => (
               <tr key={row.id}>
                 <td className="mono text-[11.5px] text-ink-soft" title={row.resourceCode}>{row.resourceCode}</td>

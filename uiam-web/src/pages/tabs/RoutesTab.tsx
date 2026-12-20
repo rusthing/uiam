@@ -10,6 +10,7 @@
  */
 import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
+import { useColumnWidth } from '../../lib/use-column-width'
 import { describeAddrs, describeMatcher, describeTo, shadowedBy } from '../../lib/format'
 import { asRoutePayload } from '../../lib/payload'
 import type { Listener, Route } from '../../lib/types'
@@ -39,6 +40,8 @@ export function RoutesTab({
   onChanged: () => void
 }) {
   const toast = useToast()
+  /** 操作列收敛到内容宽后，状态列的右固定偏移按实测宽度跟随 */
+  const [actionHeadRef, actionWidth] = useColumnWidth()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Route | null>(null)
   const [presetListenerId, setPresetListenerId] = useState<string | undefined>(undefined)
@@ -153,10 +156,10 @@ export function RoutesTab({
                       <th className="col-sticky-left w-[140px]">名称</th>
                       <th>匹配条件</th>
                       <th>转发目标</th>
-                      <th className="col-sticky-right-2 w-[110px]" style={{ right: 120 }}>
+                      <th className="col-sticky-right-2 w-[110px]" style={{ right: actionWidth }}>
                         状态
                       </th>
-                      <th className="col-sticky-right w-[120px] text-right">操作</th>
+                      <th ref={actionHeadRef} className="col-sticky-right w-px whitespace-nowrap text-right">操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -195,7 +198,7 @@ export function RoutesTab({
                           <td className="mono text-[11.5px] text-ink-soft">
                             {describeTo(route.toJson)}
                           </td>
-                          <td className="col-sticky-right-2" style={{ right: 120 }}>
+                          <td className="col-sticky-right-2" style={{ right: actionWidth }}>
                             <Switch
                               on={route.enabled}
                               onChange={() => void toggle(route)}
@@ -204,7 +207,7 @@ export function RoutesTab({
                               offText="停用"
                             />
                           </td>
-                          <td className="col-sticky-right">
+                          <td className="col-sticky-right whitespace-nowrap">
                             <div className="flex justify-end gap-1">
                               <button
                                 className="btn btn-ghost btn-sm !px-1.5"

@@ -194,6 +194,35 @@
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+
+  /* ---- frontend-kit 通用元件的语义令牌 ----
+   * 桌面宿主原来只有 canvas/surface/ink/brand/ok/warn/danger 这一套，kit 的
+   * SpecTable、列筛选、弹层、表单内核按 accent/muted/sunken/… 取名。这里做**别名**
+   * 指回宿主已有的变量（不是第二套皮肤）：换主题时宿主变量一动，kit 元件跟着变。
+   */
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--brand-ink);
+  --color-muted: var(--ink-mute);
+  --color-sunken: var(--surface-sunken);
+  --color-row-hover: var(--surface-hover);
+  --color-success: var(--ok);
+  --color-success-soft: var(--ok-soft);
+  --color-on-danger: #fff;
+  --color-info: var(--accent);
+  --color-info-soft: var(--accent-soft);
+  --color-violet: var(--accent);
+  --color-violet-soft: var(--accent-soft);
+  --color-group-head: var(--surface-strong);
+  --color-guide: var(--line-soft);
+  --color-scrim: rgb(0 0 0 / 32%);
+  --color-focus: var(--accent);
+  --color-switch-knob: #fff;
+  --radius-panel: var(--win-radius);
+  --shadow-panel: var(--shadow-md);
+  --shadow-float: var(--shadow-lg);
+
   --font-mono: var(--mono);
 }
 

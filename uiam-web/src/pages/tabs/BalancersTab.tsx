@@ -9,6 +9,7 @@
  */
 import { useState } from 'react'
 import { api, ApiError } from '../../lib/api'
+import { useColumnWidth } from '../../lib/use-column-width'
 import { describeBalancer, referencedBalancer } from '../../lib/format'
 import { asBalancerPayload } from '../../lib/payload'
 import type { Balancer, Route } from '../../lib/types'
@@ -33,6 +34,8 @@ export function BalancersTab({
   onChanged: () => void
 }) {
   const toast = useToast()
+  /** 操作列收敛到内容宽后，状态列的右固定偏移按实测宽度跟随 */
+  const [actionHeadRef, actionWidth] = useColumnWidth()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Balancer | null>(null)
   const [removing, setRemoving] = useState<Balancer | null>(null)
@@ -96,10 +99,10 @@ export function BalancersTab({
                   <th className="w-[110px]">类型</th>
                   <th>后端 / 服务</th>
                   <th className="w-[80px]">引用</th>
-                  <th className="col-sticky-right-2 w-[110px]" style={{ right: 120 }}>
+                  <th className="col-sticky-right-2 w-[110px]" style={{ right: actionWidth }}>
                     状态
                   </th>
-                  <th className="col-sticky-right w-[120px] text-right">操作</th>
+                  <th ref={actionHeadRef} className="col-sticky-right w-px whitespace-nowrap text-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -140,7 +143,7 @@ export function BalancersTab({
                           </span>
                         )}
                       </td>
-                      <td className="col-sticky-right-2" style={{ right: 120 }}>
+                      <td className="col-sticky-right-2" style={{ right: actionWidth }}>
                         <Switch
                           on={balancer.enabled}
                           onChange={() => void toggle(balancer)}
@@ -149,7 +152,7 @@ export function BalancersTab({
                           offText="停用"
                         />
                       </td>
-                      <td className="col-sticky-right">
+                      <td className="col-sticky-right whitespace-nowrap">
                         <div className="flex justify-end gap-1">
                           <button
                             className="btn btn-ghost btn-sm !px-1.5"
