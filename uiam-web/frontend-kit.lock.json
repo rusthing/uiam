@@ -46,7 +46,7 @@
     "src/lib/kit-scope.ts": "859969bdd7b011f86dc4960d02b663ee6d9e9da6812ae6833850319afab36549",
     "src/lib/utils.ts": "37a5fa4d12fc792b743ffad2b18ef4c315037efc1dd106bb2cf58f3a49f8ad02",
     "src/styles/spec-table.css": "a91c540272f0ddef3304110de87d27a9e503e13e1a9e052560455b910e31315b",
-    "src/components/picker/ManagedPicker.tsx": "71e3ed85034c610cedf7a2f8d8ed9531627d0f6cb695d3a7906e6fd06051bf2a"
+    "src/components/picker/ManagedPicker.tsx": "68875926b88f21fd07a55c5717cdda2f2909cc9550ab065117ebf279ca1fa6f6"
   },
   "localOverrides": {}
 }
