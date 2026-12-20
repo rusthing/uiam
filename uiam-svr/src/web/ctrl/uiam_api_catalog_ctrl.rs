@@ -41,7 +41,7 @@ pub async fn overview_handler() -> Result<Json<Ro<UiamApiCatalogOverviewVo>>, Ct
         ("module" = Option<String>, Query, description = "模块键，如 user"),
         ("method" = Option<String>, Query, description = "请求方法"),
         ("keyword" = Option<String>, Query, description = "路径/操作标识/摘要/标签关键词"),
-        ("state" = Option<String>, Query, description = "ok/uncovered/stale/unknown"),
+        ("state" = Option<String>, Query, description = "ok/uncovered/stale/drift/unknown；drift 是「注解有、路由没注册」的第五态"),
         ("source" = Option<String>, Query, description = "typed/route/registry"),
         ("page" = Option<u32>, Query, description = "页码，从 1 开始"),
         ("pageSize" = Option<u32>, Query, description = "每页条数，默认 50，最大 200"),
