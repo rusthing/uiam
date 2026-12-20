@@ -120,6 +120,12 @@ export default defineConfig(({ command, mode }) => {
       react(),
       tailwindcss(),
     ],
+    // 与其余各端一致：`@/` 指向 src，frontend-kit 的共享元件用它做裸导入
+    resolve: {
+      alias: {
+        '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
+      },
+    },
     server: {
       port: 5183,
       strictPort: false,
