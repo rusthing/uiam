@@ -3,7 +3,7 @@
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
-    "src/components/SpecTable.tsx": "58b825cc4ac2e44336b6d41b1d2cea779b2ad9d53d817b5b81941e7e2a8dd2e0",
+    "src/components/SpecTable.tsx": "f52a00b1d825acf4b164d4ca50f57a8c2011eb7dba9c33664e57a12d660f4b6e",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
     "src/components/crud/column-filter-panel.tsx": "7a13be031f5d9f1f6083d6ba79a779ad4a6e464775347bf7178dffe3258392c9",
@@ -36,7 +36,7 @@
     "src/components/ui/form.test.tsx": "76277a7d95894ae59438f46dc86723e1251de6308577256b82eb2ab4c5f41da9",
     "src/components/ui/form.tsx": "ed577804a04fc6859e10b1631adc9016e0e6ec36285bf5847c9929fd2c0f1cbd",
     "src/components/ui/overlay.tsx": "7714d9ad3a1f975d03636fc820e45c1d47d8b229389e2052bc02643d4eee07c2",
-    "src/components/ui/primitives.tsx": "e6875944931c82ce009e1cb5e69177edabc9b379942ab8f753b22f137a00da1d",
+    "src/components/ui/primitives.tsx": "f316af63647d12a8f4eed89c6d6e38d19dd39287a88bb13039fffa66e3b706ff",
     "src/components/ui/row-actions-menu.tsx": "87b1392cbd766595e5614758ad1b0eda627a323384d666b8869bcc5c458cd641",
     "src/components/ui/tabs.tsx": "47d9c8d106e8567effbf3ecc72f59847c74022a2554b5c7a1de9b228362d04a1",
     "src/components/ui/timeline.tsx": "a7bd3472d1904795764332ce2e48a1f427ad98bbc0af3e20b5fb766f952eee0c",
