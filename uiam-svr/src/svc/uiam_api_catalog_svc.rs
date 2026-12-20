@@ -723,6 +723,11 @@ async fn fetch_service(key: &str, client: &FeignApiClient) -> ServiceDoc {
     {
         Ok(bytes) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
             Ok(value) => {
+                // 结构版本先对齐再解析：旧二进制产出的契约如果少了 `x-robotech` 段，
+                // 静默解析的结果是「服务可达、0 条路由」，比报错更难查。
+                if let Err(error) = contract_identity(&value) {
+                    return ServiceDoc::failed(key, error);
+                }
                 let rows = rows_of(&value, key);
                 let drift_rows = drift_rows_of(&value, key);
                 ServiceDoc {
@@ -1142,6 +1147,28 @@ fn version_of(doc: &serde_json::Value) -> String {
         .to_string()
 }
 
+/// 校验对端契约的结构版本
+///
+/// 聚合器只认自己这一代的 `x-robotech` 语义。对端是旧框架二进制时，`paths` 还在、
+/// `x-robotech` 却没有，`rows_of` 会读出 0 条——表现为「服务可达、路由 0 条」，
+/// 这种静默失真比直接报错危险得多，所以在解析前就卡住。
+fn contract_identity(doc: &serde_json::Value) -> Result<(), String> {
+    let expected = robotech::web::CONTRACT_SCHEMA_VERSION;
+    let meta = doc
+        .get("x-robotech")
+        .ok_or_else(|| format!("契约缺少 x-robotech 段（对端二进制早于契约结构版本 {expected}）"))?;
+    let version = meta
+        .get("contractVersion")
+        .and_then(|value| value.as_u64())
+        .ok_or_else(|| "契约缺少 x-robotech.contractVersion".to_string())?;
+    if version != u64::from(expected) {
+        return Err(format!(
+            "契约结构版本 {version} 与聚合器期望的 {expected} 不一致，拒绝解析"
+        ));
+    }
+    Ok(())
+}
+
 /// 预热：进程启动后拉一次，用户打开窗口时不必等
 pub fn warm_up() {
     tokio::spawn(async {
@@ -1173,6 +1200,7 @@ mod tests {
             "info": { "title": "adm-svr", "version": "1.0.0" },
             "x-robotech": {
                 "service": "adm",
+                "contractVersion": 1,
                 "frameworkRoutes": [
                     { "method": "GET", "template": "/_meta/contract", "shape": "/_meta/contract" },
                     { "method": "GET", "template": "/_meta/health", "shape": "/_meta/health" },
@@ -1205,6 +1233,7 @@ mod tests {
             "info": { "title": "adm 接口契约", "version": "1.0.0" },
             "x-robotech": {
                 "service": "adm",
+                "contractVersion": 1,
                 "unregistered": ["GET /adm/ghost/{id}", "POST /adm/ghost/save"]
             },
             "paths": {
@@ -1788,5 +1817,32 @@ mod tests {
         assert!(matches_keyword(&rows[0], "alertlevel"));
         assert!(matches_keyword(&rows[0], "rule"));
         assert!(!matches_keyword(&rows[0], "不存在的东西"));
+    }
+
+    /// 缺 `x-robotech` 的契约必须被拒，而不是解析成「0 条路由」
+    #[test]
+    fn 契约缺结构版本时拒绝解析() {
+        let doc = serde_json::json!({
+            "info": { "title": "old", "version": "1.0.0" },
+            "paths": { "/old/thing": { "get": { "operationId": "GET:/old/thing" } } }
+        });
+        let error = contract_identity(&doc).expect_err("旧契约不该通过");
+        assert!(error.contains("x-robotech"), "{error}");
+    }
+
+    /// 版本号不同同样拒解析：宁可整服务标红，也不要悄悄读出 0 条
+    #[test]
+    fn 契约结构版本不一致时拒绝解析() {
+        let doc = serde_json::json!({
+            "x-robotech": { "service": "x", "contractVersion": 99 },
+            "paths": {}
+        });
+        let error = contract_identity(&doc).expect_err("版本 99 不该通过");
+        assert!(error.contains("99"), "{error}");
+        let ok = serde_json::json!({
+            "x-robotech": { "service": "x", "contractVersion": robotech::web::CONTRACT_SCHEMA_VERSION },
+            "paths": {}
+        });
+        assert!(contract_identity(&ok).is_ok());
     }
 }

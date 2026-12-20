@@ -14,6 +14,8 @@
 
 pub mod adm_client;
 pub mod config;
+#[cfg(test)]
+mod contract_gate;
 pub mod dao;
 pub mod kv;
 pub mod nats_call_log;
