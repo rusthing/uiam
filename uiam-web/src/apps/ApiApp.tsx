@@ -44,6 +44,7 @@ const KIT_TONE: Record<string, 'success' | 'danger' | 'warn' | 'neutral'> = {
   stale: 'warn',
   drift: 'danger',
   unknown: 'neutral',
+  retired: 'neutral',
 }
 
 const STATE_META: Record<string, { label: string; tone: string; hint: string }> = {
@@ -56,6 +57,11 @@ const STATE_META: Record<string, { label: string; tone: string; hint: string }> 
     hint: '注解声明了、路由表里没有：文档说有，实际 404',
   },
   unknown: { label: '未对账', tone: 'mute', hint: '这次没拉到登记表，无法判定' },
+  retired: {
+    label: '已退役',
+    tone: 'mute',
+    hint: 'perm-sync 停用后留下的墓碑：保留可查，不计入接口数、也不算待办',
+  },
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -649,6 +655,19 @@ export function ApiApp() {
             <b>{overview.drift}</b>
             <span>注解漂移</span>
           </button>
+          {overview.retired > 0 && (
+            <button
+              type="button"
+              className={`catalog-stat tone-mute${state === 'retired' ? ' is-on' : ''}`}
+              onClick={() => {
+                setState(state === 'retired' ? '' : 'retired')
+                setPageNo(1)
+              }}
+            >
+              <b>{overview.retired}</b>
+              <span>已退役</span>
+            </button>
+          )}
           {overview.unknown > 0 && (
             <button
               type="button"
@@ -669,7 +688,7 @@ export function ApiApp() {
         </div>
       )}
 
-      {/* 五个状态只用颜色和 tooltip 讲不清，速查页必须一眼能读懂 */}
+      {/* 六种状态只用颜色和 tooltip 讲不清，速查页必须一眼能读懂 */}
       {overview && (
         <div className="catalog-legend">
           {Object.entries(STATE_META).map(([key, meta]) => (

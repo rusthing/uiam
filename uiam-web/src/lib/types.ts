@@ -483,9 +483,10 @@ export interface ApiCatalogRoute {
   source: 'typed' | 'route' | 'registry'
   /**
    * ok=已登记；uncovered=代码有登记无；stale=登记有代码无；
-   * drift=注解写了路由没注册；unknown=登记表没拉到
+   * drift=注解写了路由没注册；unknown=登记表没拉到；
+   * retired=已退役墓碑（登记表 state=stale，perm-sync 停用后留下的历史行）
    */
-  state: 'ok' | 'uncovered' | 'stale' | 'drift' | 'unknown'
+  state: 'ok' | 'uncovered' | 'stale' | 'drift' | 'unknown' | 'retired'
   accessPolicy: string | null
   /** 关键字命中的字段名（最多 3 个）：解释"这条路里没有这个词，为什么出现" */
   hitFields?: string[]
@@ -507,6 +508,8 @@ export interface ApiCatalogService {
   uncovered: number
   /** 注解漂移：`#[utoipa::path]` 有、`#[router]` 没注册 */
   drift: number
+  /** 已退役墓碑：历史存在、已停用，不计入 total */
+  retired: number
 }
 
 /** 目录概况 */
@@ -525,6 +528,8 @@ export interface ApiCatalogOverview {
   unknown: number
   /** 注解漂移总数，不计入 total / coverage */
   drift: number
+  /** 已退役墓碑总数，不计入 total / coverage，也不算待办 */
+  retired: number
 }
 
 /** 分页结果 */

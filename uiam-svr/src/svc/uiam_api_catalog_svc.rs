@@ -227,6 +227,9 @@ pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, Sv
         .filter(|row| method.as_deref().is_none_or(|value| row.method == value))
         .filter(|row| state.as_deref().is_none_or(|value| row.state == value))
         .filter(|row| source.as_deref().is_none_or(|value| row.source == value))
+        // `retired` 是已停用的墓碑（登记表里 `state=stale`、代码里早就没有）：默认列表
+        // 不展示它，否则「这个服务有多少接口」会被历史行污染；要审计就显式 `state=retired`。
+        .filter(|row| state.is_some() || row.state != "retired")
         .filter(|row| keyword.as_deref().is_none_or(|needle| matches_keyword(row, needle)))
         .collect();
 
@@ -481,12 +484,19 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
     let mut stale = 0u64;
     let mut unknown = 0u64;
     let mut drift = 0u64;
+    let mut retired = 0u64;
 
     for row in &snapshot.rows {
         // 漂移行是「文档说有、运行期没有」，不计入接口总数与覆盖率分母：
         // 把它们算进去会让覆盖率变得比实际乐观，也说不清"这个服务有多少接口"。
         if row.state == "drift" {
             drift += 1;
+            continue;
+        }
+        // `retired` 是已停用的墓碑：留着可查是为了审计，但它既不是现存接口，
+        // 也不是待办，接口数/覆盖率都不能算它。
+        if row.state == "retired" {
+            retired += 1;
             continue;
         }
         total += 1;
@@ -523,12 +533,17 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
                 stale: 0,
                 uncovered: 0,
                 drift: service.drift_rows.len() as u64,
+                retired: 0,
             };
             // 登记归属取出现最多的 svc_code：同一个前缀下的行必然同属一个服务，
             // 万一登记数据里混了别的 svc_code，多数派才是这个服务的名字。
             let mut label_counts: HashMap<&str, u64> = HashMap::new();
             for row in rows {
                 if row.state == "drift" {
+                    continue;
+                }
+                if row.state == "retired" {
+                    view.retired += 1;
                     continue;
                 }
                 view.total += 1;
@@ -572,6 +587,7 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
         drift,
         stale,
         unknown,
+        retired,
     }
 }
 
@@ -622,8 +638,10 @@ async fn build() -> CatalogSnapshot {
     let mut services = vec![self_doc()];
     let mut registry_error = None;
     let mut registry: HashMap<String, RegistryRow> = HashMap::new();
-    // 登记表里的墓碑行数量，只用于留痕：它们不代表任何待办
-    let mut retired = 0usize;
+    // 登记表里的墓碑行：`state='stale'` 由 perm-sync 停用后写入，路由已经从代码里退场。
+    // 它们**不进 `registry`**（进去就会被判成 stale），而是单独成 `retired` 态：可查、可见，
+    // 但不计入接口数、覆盖率与任何告警口径——审计与「待办」必须分开。
+    let mut retired_rows: Vec<RouteRow> = Vec::new();
 
     let clients = CLIENTS.load();
     // 并发拉：串行时 12 个服务各自的超时会叠加（最坏 20 秒以上），而它们互不依赖。
@@ -651,10 +669,26 @@ async fn build() -> CatalogSnapshot {
         Ok(rows) => {
             for row in rows {
                 // `state='stale'` 是 perm-sync 停用后留下的墓碑行：路由已从代码和数据里
-                // 退场，登记表保留它只为审计，不再参与对账。若把墓碑也算成「已声明」，
-                // 退场的路由会被判成 ok；若把它算进「登记有、代码无」，则永远清不掉。
+                // 退场，登记表保留它只为审计。放进 `registry` 会让它被当成「已声明」（判 ok）
+                // 或「登记有、代码无」（判 stale），两种都错——所以单独收进 `retired_rows`。
                 if row.state == "stale" {
-                    retired += 1;
+                    retired_rows.push(RouteRow {
+                        // 归到路径前缀下，和同服务的其它行排在一起
+                        svc: prefix_of(&row.path_template)
+                            .unwrap_or_else(|| row.svc_code.clone()),
+                        module: module_of(&row.path_template).to_string(),
+                        method: row.method.clone(),
+                        shape: row.route_shape.clone(),
+                        template: row.path_template.clone(),
+                        operation_id: format!("{}:{}", row.method, row.route_shape),
+                        summary: None,
+                        tags: Vec::new(),
+                        source: "registry".to_string(),
+                        state: "retired".to_string(),
+                        access_policy: Some(row.access_policy.clone()),
+                        registry_svc: Some(row.svc_code.clone()),
+                        fields: Vec::new(),
+                    });
                     continue;
                 }
                 let operation_id = format!("{}:{}", row.method, row.route_shape);
@@ -676,11 +710,16 @@ async fn build() -> CatalogSnapshot {
         }
     }
 
-    if retired > 0 {
-        info!(retired, "登记表里的停用墓碑行已跳过，不参与三态对账");
+    if !retired_rows.is_empty() {
+        info!(
+            retired = retired_rows.len(),
+            "登记表里的停用墓碑行单列为 retired：可查可见，不计入接口数与告警"
+        );
     }
 
     let mut rows = reconcile(services.as_mut_slice(), &registry, registry_error.is_some());
+    // 墓碑行排最后：默认分页不展示它们，只有显式按 `state=retired` 查才看得到
+    rows.extend(retired_rows);
     rows.sort_by(|a, b| (&a.svc, &a.shape, &a.method).cmp(&(&b.svc, &b.shape, &b.method)));
 
     CatalogSnapshot {

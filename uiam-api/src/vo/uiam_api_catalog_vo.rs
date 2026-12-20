@@ -69,6 +69,9 @@ pub struct UiamApiServiceVo {
     pub uncovered: u64,
     /// 注解漂移：`#[utoipa::path]` 声明了、`#[router]` 没注册这个路径
     pub drift: u64,
+    /// 已退役（墓碑）：登记表里 `state=stale`，perm-sync 停用后留下的历史行。
+    /// 只在显式按 `state=retired` 查询时出现，不计入 `total` / 覆盖率，也不算待办。
+    pub retired: u64,
 }
 
 /// # 目录概况
@@ -101,6 +104,8 @@ pub struct UiamApiCatalogOverviewVo {
     pub unknown: u64,
     /// 注解漂移总数：文档里有、路由表里没有，运行期一定打不到
     pub drift: u64,
+    /// 已退役墓碑总数：历史存在、已停用，保留可查，不进接口数也不进告警
+    pub retired: u64,
 }
 
 /// # 分页结果
