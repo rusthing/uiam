@@ -10,24 +10,9 @@ port = 9009
 # data/route.jsonl 里的 `/{svc}/swagger-ui` 两行。
 openapi-ui = "authn"
 
-# 身份头签名校验：带 `X-User-Id` / `X-Session-Id` 的请求必须带网关的
-# `X-Identity-Signature`，否则 401。密钥走环境变量 GATEWAY_IDENTITY_KEY。
-#
-# 为什么在服务侧也判：这两个头本身只是「我代表谁」的自述，任何能连到本进程端口
-# 的人都能自己写一个。平台原先靠「端口只在受信内网」兜底，这一项把兜底变成校验。
-#
-# 部署顺序（一次到位，不需要两轮）：① 给网关配 GATEWAY_IDENTITY_KEY 并重启
-# （此时服务侧还是 off，签名被忽略）；② 再发布本服务。反序会让所有登录请求 401。
-[web.identity]
-mode = "enforce"
-# 服务间调用（feign 客户端）自己签的内部身份，与网关那把分开
-keys-env = ["INTERNAL_IDENTITY_KEY"]
-
-
-# 网关管理面一期只依赖数据库与 Consul KV：
-#   - 读库渲染 TOML，写库前做引用校验
-#   - 发布 = PUT 到 Consul KV（网关侧不回调 uiam，这是 gatex 的铁律）
-# 所以这里没有 redis / 调度器 段。
+# 身份头校验不在服务侧开启：平台模型是「网关是唯一强鉴权点」，
+# 网关在入口无条件剥掉客户端自带的 X-User-Id / X-Session-Id。
+# 服务端口要收窄面用网络分段（overlay 只放网关与业务服务），不在每个服务里配共享密钥。
 [micro-svc.consul]
 base-url = "http://consul:8500"
 [micro-svc.consul.registry]
