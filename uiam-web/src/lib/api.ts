@@ -331,6 +331,48 @@ export async function uploadSiteIcon(file: File): Promise<string> {
   return preview
 }
 
+/**
+ * 框架统一检索端点 `/{entity}/search/page` 的返回体。
+ *
+ * `total` 是**命中总数**（不是当页条数），分页器必须用它，否则页码算不出来。
+ */
+export interface PageRx<T> {
+  pageNum?: number
+  total: number
+  list: T[] | null
+}
+
+/** 检索参数：`_page` / `_size` / `_orderBy` 是框架全局参数，其余按 `字段` 或 `字段-op` 传 */
+export type PageQuery = Record<string, string | number | boolean | undefined | null>
+
+/**
+ * 服务端分页检索。
+ *
+ * ## 为什么必须走这个端点
+ *
+ * `/list` 是「把整张表拿回来」，前端再 slice 就是本地分页：条数一多页面先卡在
+ * 一次几万行的响应上，而列筛选只能在**当页**里过，工具栏还显示着服务端的总数——
+ * 那是假的。`/search/page` 由后端按 `_page`/`_size` 取一页，条件也由后端算，
+ * 两边口径同一套（`字段` 等值、`字段-op` 运算符）。
+ *
+ * ## 参数命名
+ *
+ * 这里传的是**数据库列名**（`gateway_id`、`create_ms`），不是 `/list` 那套 DTO
+ * 的 camelCase：`/list` 由 serde 反序列化 DTO，`/search/page` 由
+ * `SearchParams::from_query` 解析列名。两套别有用心地不同，混用会「条件静默不生效」。
+ */
+export function searchPage<T>(path: string, params: PageQuery): Promise<{ list: T[]; total: number }> {
+  return request<PageRx<T> | null>('GET', `${path}/search/page` + qs(params)).then((rx) => ({
+    list: rx?.list ?? [],
+    total: Number(rx?.total ?? 0),
+  }))
+}
+
+/** 检索但不分页：用于下拉、版本号清单这类「只要一小撮元数据」的场合 */
+export function searchList<T>(path: string, params: PageQuery): Promise<T[]> {
+  return request<T[] | null>('GET', `${path}/search/list` + qs(params)).then((rows) => rows ?? [])
+}
+
 /** 列表类接口返回的 `extra` 就是数组本身 */
 function listOf<T>(path: string) {
   return request<T[] | null>('GET', path).then((data) => data ?? [])

@@ -545,7 +545,6 @@ export function ConfigTab({
             gatewayId={gatewayId}
             listeners={listeners}
             routes={routes}
-            loading={loading}
             onChanged={onChanged}
           />
           <RoutesTab
@@ -557,18 +556,12 @@ export function ConfigTab({
             onPasteRoute={pasteRouteInto}
             onChanged={onChanged}
           />
-          <BalancersTab
-            gatewayId={gatewayId}
-            balancers={balancers}
-            routes={routes}
-            loading={loading}
-            onChanged={onChanged}
-          />
+          <BalancersTab gatewayId={gatewayId} routes={routes} onChanged={onChanged} />
         </div>
       ) : (
         <ReleasesTab
-          releases={releases}
-          loading={loading}
+          gatewayId={gatewayId}
+          reloadKey={releases.length}
           onRollback={onRollback}
         />
       )}

@@ -8,9 +8,12 @@
  * 图里的节点也用同一个。
  *
  * 表格走母版 `SpecTable`，列筛选/列设置/密度/分页由它负责；本页只声明列。
+ * 数据走服务端分页（`gateway-balancer/search/page`）：`_page`/`_size` 由分页器给，
+ * 列筛选由母版 `specColumnFilterParams` 拼成后端条件，前端不 slice、不在内存里过滤。
  */
 import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
+import { useServerPage } from '../../lib/use-server-page'
 import { describeBalancer, referencedBalancer } from '../../lib/format'
 import { asBalancerPayload } from '../../lib/payload'
 import type { Balancer, Route } from '../../lib/types'
@@ -19,21 +22,18 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { useToast } from '../../components/Toast'
 import { Badge, EmptyState, Switch } from '../../components/ui/primitives'
 import { IconEdit, IconPlus, IconTrash } from '../../components/icons'
-import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { Section } from '../../components/ui'
 
 export function BalancersTab({
   gatewayId,
-  balancers,
   routes,
-  loading,
   onChanged,
 }: {
   gatewayId: string
-  balancers: Balancer[]
+  /** 拓扑图那份全量路由：只用来算「被几条路由引用」，不驱动表格分页 */
   routes: Route[]
-  loading: boolean
   onChanged: () => void
 }) {
   const toast = useToast()
@@ -43,6 +43,8 @@ export function BalancersTab({
   const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  /** 写操作后让表格重新取数（父组件的 onChanged 只管拓扑图那份全量） */
+  const [reloadTick, setReloadTick] = useState(0)
 
   const refCount = (name: string) => routes.filter((r) => referencedBalancer(r.toJson) === name).length
 
@@ -50,6 +52,7 @@ export function BalancersTab({
     try {
       await api.balancer.update({ ...asBalancerPayload(balancer), enabled: !balancer.enabled })
       onChanged()
+      setReloadTick((tick) => tick + 1)
     } catch (e) {
       toast.error((e as ApiError).message)
     }
@@ -62,6 +65,7 @@ export function BalancersTab({
       toast.success('负载均衡器已删除')
       setRemoving(null)
       onChanged()
+      setReloadTick((tick) => tick + 1)
     } catch (e) {
       toast.error((e as ApiError).message)
     }
@@ -115,7 +119,8 @@ export function BalancersTab({
         title: '引用',
         width: 90,
         align: 'right',
-        filter: { type: 'number', required: true, placeholder: '条数' },
+        // 派生列：条数是拿全量路由数出来的，后端没有这一列
+        filter: false,
         render: (_value, balancer) => {
           const used = refCount(balancer.name)
           return used > 0 ? (
@@ -179,17 +184,23 @@ export function BalancersTab({
     [routes],
   )
 
-  const filtered = useMemo(
-    () =>
-      filterSpecRows(balancers, columns, columnFilters, (balancer, key) => {
-        if (key === 'refCount') return refCount(balancer.name)
-        if (key === 'type') return describeBalancer(balancer.configJson).type
-        if (key === 'backends') return describeBalancer(balancer.configJson).backends.join(' ')
-        return (balancer as unknown as Record<string, unknown>)[key]
-      }),
-    [balancers, columns, columnFilters, routes],
+  const filterParams = useMemo(
+    () => specColumnFilterParams(columns, columnFilters),
+    [columns, columnFilters],
   )
-  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
+  const { rows, total, loading: pageLoading, error } = useServerPage<Balancer>(
+    '/uiam/gateway-balancer',
+    {
+      gateway_id: gatewayId,
+      _page: page,
+      _size: pageSize,
+      // 名字稳定排序：分页不带排序会重复/漏行
+      _orderBy: 'name:asc',
+      ...filterParams,
+    },
+    reloadTick,
+  )
 
   return (
     <>
@@ -212,9 +223,9 @@ export function BalancersTab({
           <SpecTable<Balancer>
             pageKey="uiam.gateway.balancers"
             columns={columns}
-            dataSource={pageRows}
+            dataSource={rows}
             rowKey="id"
-            loading={loading}
+            loading={pageLoading}
             fill={false}
             sortable={false}
             columnFilters={columnFilters}
@@ -224,16 +235,17 @@ export function BalancersTab({
             }}
             toolbarLeft={
               <>
-                <Badge tone="neutral">{balancers.length} 个</Badge>
+                <Badge tone="neutral">{total} 个</Badge>
                 {Object.keys(columnFilters).length > 0 ? (
-                  <span className="text-[11.5px] text-muted">筛出 {filtered.length} 个</span>
+                  <span className="text-[11.5px] text-muted">当前条件命中 {total} 个</span>
                 ) : null}
+                {error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
               </>
             }
             pagination={{
               current: page,
               pageSize,
-              total: filtered.length,
+              total,
               showSizeChanger: true,
               onChange: (next, size) => {
                 if (size !== pageSize) {
@@ -246,7 +258,7 @@ export function BalancersTab({
             }}
             locale={{
               emptyText:
-                balancers.length === 0 ? (
+                total === 0 && Object.keys(columnFilters).length === 0 ? (
                   <EmptyState
                     title="还没有负载均衡器"
                     description="路由可以直接指向目标地址；需要多个后端或服务发现时再建负载均衡器。"

@@ -8,11 +8,16 @@
  * 想更直观地改顺序请用拓扑图（同一个 tab 的「图形」视图），它把顺序画成纵向位置；
  * 这个表格保留下来，是因为十几条路由横着扫比看图快。
  *
- * 表格走母版 `SpecTable`：分组仍在页面（每个监听器一个 section），列筛选、列设置、
- * 密度、分页交给母版；筛选用 `filterSpecRows` 在内存里过，与拼参数同一套口径。
+ * ## 分组 + 服务端分页
+ *
+ * 一个监听器一张表，每张表各自走 `gateway-route/search/page`（`listener_id` 等值 +
+ * `_page`/`_size`/`_orderBy=sort_no:asc`）。分组是页面结构，分页是服务端行为：
+ * 前端不 slice、不在内存里过滤，列筛选由母版 `specColumnFilterParams` 变成后端条件。
+ * 每组的筛选状态按 listener 分开存，组与组之间互不影响。
  */
 import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
+import { useServerPage } from '../../lib/use-server-page'
 import { describeAddrs, describeMatcher, describeTo, shadowedBy } from '../../lib/format'
 import { asRoutePayload } from '../../lib/payload'
 import type { Listener, Route } from '../../lib/types'
@@ -21,7 +26,7 @@ import { RouteForm } from '../../components/RouteForm'
 import { useToast } from '../../components/Toast'
 import { Badge, EmptyState, Switch } from '../../components/ui/primitives'
 import { IconCopy, IconEdit, IconImport, IconPlus, IconTrash } from '../../components/icons'
-import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { Section } from '../../components/ui'
 
@@ -35,6 +40,7 @@ export function RoutesTab({
   onChanged,
 }: {
   listeners: Listener[]
+  /** 拓扑图那份全量路由：用来判断「上一条是否覆盖了这一条」，不驱动表格分页 */
   routes: Route[]
   loading: boolean
   /** 剪贴板里那条路由的名字；为空表示没复制过 */
@@ -50,15 +56,13 @@ export function RoutesTab({
   const [removing, setRemoving] = useState<Route | null>(null)
   /** 每个监听器一张表，筛选状态按监听器分开存（分组之间互不影响）。 */
   const [filtersByGroup, setFiltersByGroup] = useState<Record<string, ColumnFilterValues>>({})
+  /** 写操作后让各组的表重新取数 */
+  const [reloadTick, setReloadTick] = useState(0)
 
-  const grouped = useMemo(() => {
-    return listeners.map((listener) => ({
-      listener,
-      routes: routes
-        .filter((r) => r.listenerId === listener.id)
-        .sort((a, b) => a.sortNo - b.sortNo || a.id.localeCompare(b.id)),
-    }))
-  }, [listeners, routes])
+  const reload = () => {
+    onChanged()
+    setReloadTick((tick) => tick + 1)
+  }
 
   const openCreate = (listenerId: string) => {
     setEditing(null)
@@ -75,7 +79,7 @@ export function RoutesTab({
   const toggle = async (route: Route) => {
     try {
       await api.route.update({ ...asRoutePayload(route), enabled: !route.enabled })
-      onChanged()
+      reload()
     } catch (e) {
       toast.error((e as ApiError).message)
     }
@@ -87,7 +91,7 @@ export function RoutesTab({
       await api.route.remove(removing.id)
       toast.success('路由已删除')
       setRemoving(null)
-      onChanged()
+      reload()
     } catch (e) {
       toast.error((e as ApiError).message)
     }
@@ -208,74 +212,19 @@ export function RoutesTab({
   return (
     <>
       <div className="grid gap-4">
-        {grouped.map(({ listener, routes: rows }) => {
-          const filters = filtersByGroup[listener.id] ?? {}
-          const filtered = filterSpecRows(rows, columns, filters, (route, key) => {
-            if (key === 'matcher') return describeMatcher(route.matcherJson)
-            if (key === 'to') return describeTo(route.toJson)
-            return (route as unknown as Record<string, unknown>)[key]
-          })
-          return (
-            <Section
-              key={listener.id}
-              title={
-                <span className="flex items-center gap-2">
-                  <Badge tone={listener.kind === 1 ? 'accent' : 'warn'}>
-                    {listener.kind === 1 ? 'HTTP' : 'TCP'}
-                  </Badge>
-                  <span className="mono text-[12px] text-ink-soft">
-                    {describeAddrs(listener.addrsJson).join(' · ') || '未配置地址'}
-                  </span>
-                  {!listener.enabled && <Badge tone="neutral">监听器已停用</Badge>}
-                </span>
-              }
-              description={`${rows.length} 条路由，按顺序匹配，先命中先生效`}
-              actions={
-                <div className="flex items-center gap-1.5">
-                  <button
-                    className="btn btn-sm"
-                    disabled={!clipboardName}
-                    onClick={() => onPasteRoute(listener.id)}
-                    title={
-                      clipboardName ? `把剪贴板里的「${clipboardName}」粘到这个监听器` : '剪贴板里还没有路由'
-                    }
-                  >
-                    <IconImport size={13} /> 粘贴路由
-                  </button>
-                  <button className="btn btn-sm" onClick={() => openCreate(listener.id)}>
-                    <IconPlus size={13} /> 新建路由
-                  </button>
-                </div>
-              }
-            >
-              <div className="border-t border-line">
-                <SpecTable<Route>
-                  pageKey="uiam.gateway.routes"
-                  columns={columns}
-                  dataSource={filtered}
-                  rowKey="id"
-                  fill={false}
-                  sortable={false}
-                  columnFilters={filters}
-                  onColumnFiltersChange={(next) =>
-                    setFiltersByGroup((prev) => ({ ...prev, [listener.id]: next }))
-                  }
-                  locale={{
-                    emptyText:
-                      rows.length === 0 ? (
-                        <EmptyState
-                          title="该监听器下还没有路由"
-                          description="没有路由时，所有请求会落到 404。"
-                        />
-                      ) : (
-                        <EmptyState title="没有匹配的路由" description="换个筛选条件，或清空表头漏斗。" />
-                      ),
-                  }}
-                />
-              </div>
-            </Section>
-          )
-        })}
+        {listeners.map((listener) => (
+          <RouteGroupTable
+            key={listener.id}
+            listener={listener}
+            columns={columns}
+            filters={filtersByGroup[listener.id] ?? {}}
+            onFiltersChange={(next) => setFiltersByGroup((prev) => ({ ...prev, [listener.id]: next }))}
+            reloadTick={reloadTick}
+            clipboardName={clipboardName}
+            onPasteRoute={onPasteRoute}
+            onCreate={openCreate}
+          />
+        ))}
       </div>
 
       <RouteForm
@@ -284,7 +233,7 @@ export function RoutesTab({
         route={editing}
         presetListenerId={presetListenerId}
         onClose={() => setOpen(false)}
-        onSaved={onChanged}
+        onSaved={reload}
       />
 
       <ConfirmDialog
@@ -301,5 +250,121 @@ export function RoutesTab({
         onConfirm={remove}
       />
     </>
+  )
+}
+
+/**
+ * 一个监听器下的路由表。
+ *
+ * 单独成组件是为了让每组有**自己的** page/pageSize 与取数：分组是页面结构，
+ * 分页必须落在每张表自己的请求上（hook 不能在循环里调用）。
+ */
+function RouteGroupTable({
+  listener,
+  columns,
+  filters,
+  onFiltersChange,
+  reloadTick,
+  clipboardName,
+  onPasteRoute,
+  onCreate,
+}: {
+  listener: Listener
+  columns: SpecColumn<Route>[]
+  filters: ColumnFilterValues
+  onFiltersChange: (next: ColumnFilterValues) => void
+  reloadTick: number
+  clipboardName?: string | null
+  onPasteRoute: (listenerId: string) => void
+  onCreate: (listenerId: string) => void
+}) {
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+
+  const filterParams = useMemo(() => specColumnFilterParams(columns, filters), [columns, filters])
+
+  const { rows, total, loading, error } = useServerPage<Route>(
+    '/uiam/gateway-route',
+    {
+      listener_id: listener.id,
+      _page: page,
+      _size: pageSize,
+      // 顺序即语义：分页必须带稳定排序，否则翻页会重复/漏行
+      _orderBy: 'sort_no:asc',
+      ...filterParams,
+    },
+    reloadTick,
+  )
+
+  return (
+    <Section
+      title={
+        <span className="flex items-center gap-2">
+          <Badge tone={listener.kind === 1 ? 'accent' : 'warn'}>
+            {listener.kind === 1 ? 'HTTP' : 'TCP'}
+          </Badge>
+          <span className="mono text-[12px] text-ink-soft">
+            {describeAddrs(listener.addrsJson).join(' · ') || '未配置地址'}
+          </span>
+          {!listener.enabled && <Badge tone="neutral">监听器已停用</Badge>}
+        </span>
+      }
+      description={`${total} 条路由，按顺序匹配，先命中先生效`}
+      actions={
+        <div className="flex items-center gap-1.5">
+          <button
+            className="btn btn-sm"
+            disabled={!clipboardName}
+            onClick={() => onPasteRoute(listener.id)}
+            title={clipboardName ? `把剪贴板里的「${clipboardName}」粘到这个监听器` : '剪贴板里还没有路由'}
+          >
+            <IconImport size={13} /> 粘贴路由
+          </button>
+          <button className="btn btn-sm" onClick={() => onCreate(listener.id)}>
+            <IconPlus size={13} /> 新建路由
+          </button>
+        </div>
+      }
+    >
+      <div className="border-t border-line">
+        <SpecTable<Route>
+          pageKey="uiam.gateway.routes"
+          columns={columns}
+          dataSource={rows}
+          rowKey="id"
+          loading={loading}
+          fill={false}
+          sortable={false}
+          columnFilters={filters}
+          onColumnFiltersChange={(next) => {
+            onFiltersChange(next)
+            setPage(1)
+          }}
+          toolbarLeft={error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (next, size) => {
+              if (size !== pageSize) {
+                setPageSize(size)
+                setPage(1)
+              } else {
+                setPage(next)
+              }
+            },
+          }}
+          locale={{
+            emptyText:
+              total === 0 && Object.keys(filters).length === 0 ? (
+                <EmptyState title="该监听器下还没有路由" description="没有路由时，所有请求会落到 404。" />
+              ) : (
+                <EmptyState title="没有匹配的路由" description="换个筛选条件，或清空表头漏斗。" />
+              ),
+          }}
+        />
+      </div>
+    </Section>
   )
 }

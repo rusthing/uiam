@@ -10,7 +10,8 @@
  * - 联调：后端代签代发，私钥不出后端
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, ApiError } from '../../lib/api'
+import { api, ApiError, searchList } from '../../lib/api'
+import { useServerPage } from '../../lib/use-server-page'
 import type {
   Listener,
   OpenApiCallLog,
@@ -40,7 +41,7 @@ import {
 import { useToast } from '../../components/Toast'
 import { cx, Field, Modal } from '../../components/ui'
 import { Badge, EmptyState, Spinner, Switch } from '../../components/ui/primitives'
-import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 
 type SubTab = 'routes' | 'credentials' | 'rules' | 'logs' | 'debug'
@@ -206,18 +207,12 @@ export function OpenApiTab({
             <Spinner label="加载中" />
           </div>
         ) : tab === 'routes' ? (
-          <RoutesPanel
-            gatewayId={gatewayId}
-            listeners={listeners}
-            rows={apiRoutes}
-            onChanged={onChanged}
-          />
+          <RoutesPanel gatewayId={gatewayId} listeners={listeners} onChanged={onChanged} />
         ) : tab === 'credentials' ? (
-          <CredentialsPanel gatewayId={gatewayId} rows={credentials} onChanged={onChanged} />
+          <CredentialsPanel gatewayId={gatewayId} onChanged={onChanged} />
         ) : tab === 'rules' ? (
           <RulesPanel
             gatewayId={gatewayId}
-            rows={rules}
             credentials={credentials}
             routes={routes}
             apiRoutes={apiRoutes}
@@ -266,12 +261,11 @@ function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => 
 function RoutesPanel({
   gatewayId,
   listeners,
-  rows,
   onChanged,
 }: {
   gatewayId: string
+  /** 全量监听器：只给「监听器」列和表单下拉用，不当列表数据 */
   listeners: Listener[]
-  rows: OpenApiRoute[]
   onChanged: () => void
 }) {
   const toast = useToast()
@@ -279,6 +273,8 @@ function RoutesPanel({
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<OpenApiRoute | null>(null)
   const [busy, setBusy] = useState(false)
+  // 本面板自己的刷新信号：写完之后当页要重新拉，不能指望父级那份全量缓存
+  const [tick, setTick] = useState(0)
 
   const listenerLabel = (id: string) => {
     const l = listeners.find((x) => x.id === id)
@@ -289,6 +285,7 @@ function RoutesPanel({
     try {
       await api.openApiRoute.update({ ...asRoutePayload(row), enabled: !row.enabled })
       toast.success(row.enabled ? 'API 路由已停用' : 'API 路由已启用')
+      setTick((v) => v + 1)
       onChanged()
     } catch (e) {
       toast.error((e as ApiError).message)
@@ -302,6 +299,7 @@ function RoutesPanel({
       await api.openApiRoute.remove(deleting.id)
       toast.success('API 路由已删除')
       setDeleting(null)
+      setTick((v) => v + 1)
       onChanged()
     } catch (e) {
       toast.error((e as ApiError).message)
@@ -311,9 +309,20 @@ function RoutesPanel({
   }
 
   const move = async (row: OpenApiRoute, delta: -1 | 1) => {
-    const group = rows
-      .filter((r) => r.listenerId === row.listenerId)
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+    // 排序要整组 id 的顺序，本页只有 20 条，所以单独把该监听器下的整组拉回来看一眼；
+    // 这是「算排序」用的瞬时数据，不是把列表搬回前端——表格本身仍是服务端分页。
+    let group: OpenApiRoute[]
+    try {
+      group = await searchList<OpenApiRoute>('/uiam/open-api-route', {
+        gateway_id: gatewayId,
+        listener_id: row.listenerId,
+        _size: 500,
+        _orderBy: 'sort_no:asc',
+      })
+    } catch (e) {
+      toast.error((e as ApiError).message)
+      return
+    }
     const i = group.findIndex((r) => r.id === row.id)
     const j = i + delta
     if (i < 0 || j < 0 || j >= group.length) return
@@ -321,6 +330,7 @@ function RoutesPanel({
     ;[ids[i], ids[j]] = [ids[j], ids[i]]
     try {
       await api.openApiRoute.reorder(ids)
+      setTick((v) => v + 1)
       onChanged()
     } catch (e) {
       toast.error((e as ApiError).message)
@@ -352,7 +362,7 @@ function RoutesPanel({
         title: '监听器',
         width: 120,
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: true, placeholder: '监听器' },
+        filter: { required: true, field: 'listener_id', placeholder: '监听器' },
         render: (value) => listenerLabel(String(value)),
       },
       {
@@ -360,7 +370,8 @@ function RoutesPanel({
         title: '调用方',
         minWidth: 240,
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: false, placeholder: '方法或路径' },
+        // 合成列拆不开两列筛，就按路径那一段（src_uri）包含匹配，方法用后一列看
+        filter: { required: false, field: 'src_uri', placeholder: '调用方路径包含…' },
         render: (_v, row) => (
           <>
             <span className="text-ink">{row.srcMethod}</span> {row.srcUri}
@@ -372,7 +383,7 @@ function RoutesPanel({
         title: '上游',
         minWidth: 240,
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: false, placeholder: '上游地址' },
+        filter: { required: false, field: 'dest_addr', placeholder: '上游地址包含…' },
         render: (_v, row) => (
           <>
             <span className="text-ink">{row.destMethod}</span> {row.destAddr}
@@ -386,6 +397,7 @@ function RoutesPanel({
         title: '参数',
         width: 90,
         filter: {
+          field: 'is_body',
           options: [
             { value: 'true', label: 'body' },
             { value: 'false', label: 'query' },
@@ -443,16 +455,21 @@ function RoutesPanel({
     [listeners],
   )
 
-  const filtered = useMemo(
-    () =>
-      filterSpecRows(rows, columns, columnFilters, (row, key) => {
-        if (key === 'src') return `${row.srcMethod} ${row.srcUri}`
-        if (key === 'dest') return `${row.destMethod} ${row.destAddr}${row.destUri}`
-        return (row as unknown as Record<string, unknown>)[key]
-      }),
-    [rows, columns, columnFilters],
+  const filterParams = useMemo(
+    () => specColumnFilterParams(columns, columnFilters),
+    [columns, columnFilters],
   )
-  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+  const { rows: pageRows, total, loading: pageLoading } = useServerPage<OpenApiRoute>(
+    '/uiam/open-api-route',
+    {
+      gateway_id: gatewayId,
+      _page: page,
+      _size: pageSize,
+      _orderBy: 'sort_no:asc',
+      ...filterParams,
+    },
+    tick,
+  )
 
   return (
     <>
@@ -479,16 +496,14 @@ function RoutesPanel({
           }}
           toolbarLeft={
             <>
-              <Badge tone="neutral">{rows.length} 条</Badge>
-              {Object.keys(columnFilters).length > 0 ? (
-                <span className="text-[11.5px] text-muted">筛出 {filtered.length} 条</span>
-              ) : null}
+              <Badge tone="neutral">{total} 条</Badge>
+              {pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
             </>
           }
           pagination={{
             current: page,
             pageSize,
-            total: filtered.length,
+            total,
             showSizeChanger: true,
             onChange: (next, size) => {
               if (size !== pageSize) {
@@ -501,7 +516,7 @@ function RoutesPanel({
           }}
           locale={{
             emptyText:
-              rows.length === 0 ? (
+              total === 0 && Object.keys(columnFilters).length === 0 ? (
                 <EmptyState title="还没有开放 API 路由" description="一条路由同时描述调用方的 METHOD+精确路径与网关转发目标；保存并发布后生效。" />
               ) : (
                 <EmptyState title="没有匹配的记录" description="换个筛选条件，或清空表头漏斗。" />
@@ -681,11 +696,9 @@ function RouteForm({
 
 function CredentialsPanel({
   gatewayId,
-  rows,
   onChanged,
 }: {
   gatewayId: string
-  rows: OpenApiCredential[]
   onChanged: () => void
 }) {
   const toast = useToast()
@@ -693,10 +706,12 @@ function CredentialsPanel({
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<OpenApiCredential | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
 
   const toggle = async (row: OpenApiCredential) => {
     try {
       await api.openApiCredential.update({ ...asCredentialPayload(row), enabled: !row.enabled })
+      setTick((v) => v + 1)
       onChanged()
     } catch (e) {
       toast.error((e as ApiError).message)
@@ -709,6 +724,7 @@ function CredentialsPanel({
       await api.openApiCredential.remove(deleting.id)
       toast.success('授权已删除')
       setDeleting(null)
+      setTick((v) => v + 1)
       onChanged()
     } catch (e) {
       toast.error((e as ApiError).message)
@@ -737,7 +753,7 @@ function CredentialsPanel({
         title: '签名用户 ID',
         width: 170,
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: true, placeholder: '用户 ID' },
+        filter: { required: true, field: 'sign_user_id', placeholder: '用户 ID' },
       },
       {
         key: 'publicKey',
@@ -746,7 +762,7 @@ function CredentialsPanel({
         minWidth: 260,
         ellipsis: true,
         className: 'mono text-[11.5px] text-muted',
-        filter: { required: true, placeholder: '公钥包含…' },
+        filter: { required: true, field: 'public_key', placeholder: '公钥包含…' },
         render: (value) => {
           const key = String(value)
           return key.length > 32 ? `${key.slice(0, 32)}…` : key
@@ -758,7 +774,7 @@ function CredentialsPanel({
         title: '排序',
         width: 80,
         align: 'right',
-        filter: { type: 'number', required: true, placeholder: '排序号' },
+        filter: { type: 'number', required: true, field: 'sort_order', placeholder: '排序号' },
       },
       {
         key: 'enabled',
@@ -799,14 +815,21 @@ function CredentialsPanel({
     [],
   )
 
-  const filtered = useMemo(
-    () =>
-      filterSpecRows(rows, columns, columnFilters, (row, key) =>
-        (row as unknown as Record<string, unknown>)[key],
-      ),
-    [rows, columns, columnFilters],
+  const filterParams = useMemo(
+    () => specColumnFilterParams(columns, columnFilters),
+    [columns, columnFilters],
   )
-  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+  const { rows: pageRows, total, loading: pageLoading } = useServerPage<OpenApiCredential>(
+    '/uiam/open-api-credential',
+    {
+      gateway_id: gatewayId,
+      _page: page,
+      _size: pageSize,
+      _orderBy: 'sort_order:asc',
+      ...filterParams,
+    },
+    tick,
+  )
 
   return (
     <>
@@ -833,16 +856,14 @@ function CredentialsPanel({
           }}
           toolbarLeft={
             <>
-              <Badge tone="neutral">{rows.length} 条</Badge>
-              {Object.keys(columnFilters).length > 0 ? (
-                <span className="text-[11.5px] text-muted">筛出 {filtered.length} 条</span>
-              ) : null}
+              <Badge tone="neutral">{total} 条</Badge>
+              {pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
             </>
           }
           pagination={{
             current: page,
             pageSize,
-            total: filtered.length,
+            total,
             showSizeChanger: true,
             onChange: (next, size) => {
               if (size !== pageSize) {
@@ -855,7 +876,7 @@ function CredentialsPanel({
           }}
           locale={{
             emptyText:
-              rows.length === 0 ? (
+              total === 0 && Object.keys(columnFilters).length === 0 ? (
                 <EmptyState title="还没有开放 API 授权" description="先为旧调用方建立 authCode 与 SM2 公钥，再配置 API 路由。" />
               ) : (
                 <EmptyState title="没有匹配的记录" description="换个筛选条件，或清空表头漏斗。" />
@@ -973,14 +994,12 @@ function CredentialForm({
 
 function RulesPanel({
   gatewayId,
-  rows,
   credentials,
   routes,
   apiRoutes,
   onChanged,
 }: {
   gatewayId: string
-  rows: OpenApiRule[]
   credentials: OpenApiCredential[]
   routes: Route[]
   apiRoutes: OpenApiRoute[]
@@ -991,6 +1010,7 @@ function RulesPanel({
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<OpenApiRule | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
 
   const sources = useMemo(() => {
     const all = [
@@ -1009,6 +1029,7 @@ function RulesPanel({
   const toggle = async (row: OpenApiRule) => {
     try {
       await api.openApiRule.update({ ...asRulePayload(row), enabled: !row.enabled })
+      setTick((v) => v + 1)
       onChanged()
     } catch (e) { toast.error((e as ApiError).message) }
   }
@@ -1018,6 +1039,7 @@ function RulesPanel({
     try {
       await api.openApiRule.remove(deleting.id)
       setDeleting(null)
+      setTick((v) => v + 1)
       onChanged()
     } catch (e) { toast.error((e as ApiError).message) } finally { setBusy(false) }
   }
@@ -1034,7 +1056,7 @@ function RulesPanel({
         minWidth: 240,
         fixed: 'left',
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: true, placeholder: '资源编码包含…' },
+        filter: { required: true, field: 'resource_code', placeholder: '资源编码包含…' },
       },
       {
         key: 'scope',
@@ -1042,9 +1064,11 @@ function RulesPanel({
         title: '范围',
         width: 130,
         filter: {
+          field: 'scope',
           options: [
             { value: 'credential', label: '授权级' },
             { value: 'route_credential', label: '路由 + 授权' },
+            { value: 'global', label: '全局' },
           ],
         },
         render: (value) => <Badge tone="neutral">{scopeLabel(String(value))}</Badge>,
@@ -1054,7 +1078,7 @@ function RulesPanel({
         title: '方法/路径',
         minWidth: 220,
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: false, placeholder: '方法或路径' },
+        filter: { required: false, field: 'path', placeholder: '路径包含…' },
         render: (_v, row) => `${row.method || '—'} ${row.path ?? ''}`.trim(),
       },
       {
@@ -1063,7 +1087,7 @@ function RulesPanel({
         title: '额度',
         width: 90,
         align: 'right',
-        filter: { type: 'number', required: true, placeholder: '次数' },
+        filter: { type: 'number', required: true, field: 'quantity', placeholder: '次数' },
         render: (value) => `${String(value)} 次`,
       },
       {
@@ -1072,7 +1096,7 @@ function RulesPanel({
         title: '窗口',
         width: 90,
         align: 'right',
-        filter: { type: 'number', required: true, placeholder: '秒' },
+        filter: { type: 'number', required: true, field: 'time_cycle', placeholder: '秒' },
         render: (value) => `${String(value)} 秒`,
       },
       {
@@ -1106,15 +1130,21 @@ function RulesPanel({
     [],
   )
 
-  const filtered = useMemo(
-    () =>
-      filterSpecRows(rows, columns, columnFilters, (row, key) => {
-        if (key === 'target') return `${row.method} ${row.path}`
-        return (row as unknown as Record<string, unknown>)[key]
-      }),
-    [rows, columns, columnFilters],
+  const filterParams = useMemo(
+    () => specColumnFilterParams(columns, columnFilters),
+    [columns, columnFilters],
   )
-  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+  const { rows: pageRows, total, loading: pageLoading } = useServerPage<OpenApiRule>(
+    '/uiam/open-api-rule',
+    {
+      gateway_id: gatewayId,
+      _page: page,
+      _size: pageSize,
+      _orderBy: 'id:asc',
+      ...filterParams,
+    },
+    tick,
+  )
 
   return (
     <>
@@ -1141,16 +1171,14 @@ function RulesPanel({
           }}
           toolbarLeft={
             <>
-              <Badge tone="neutral">{rows.length} 条</Badge>
-              {Object.keys(columnFilters).length > 0 ? (
-                <span className="text-[11.5px] text-muted">筛出 {filtered.length} 条</span>
-              ) : null}
+              <Badge tone="neutral">{total} 条</Badge>
+              {pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
             </>
           }
           pagination={{
             current: page,
             pageSize,
-            total: filtered.length,
+            total,
             showSizeChanger: true,
             onChange: (next, size) => {
               if (size !== pageSize) {
@@ -1163,7 +1191,7 @@ function RulesPanel({
           }}
           locale={{
             emptyText:
-              rows.length === 0 ? (
+              total === 0 && Object.keys(columnFilters).length === 0 ? (
                 <EmptyState title="还没有限流规则" description="不配置规则时不限制调用次数；规则发布后与旧网关共用同一 Redis 计数键。" />
               ) : (
                 <EmptyState title="没有匹配的记录" description="换个筛选条件，或清空表头漏斗。" />

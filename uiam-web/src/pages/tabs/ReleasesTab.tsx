@@ -3,8 +3,16 @@
  *
  * 回滚不是「把指针拨回去」，而是**把某版内容原样再推一次并生成新版本**。
  * 界面上的说法要跟这个一致，否则用户会以为回滚之后还能「回到未来」。
+ *
+ * ## 列表分页在服务端
+ *
+ * 表格走 `gateway-release/search/page`（`gateway_id` 等值 + `_orderBy=version:desc`），
+ * 前端不 slice、不在内存里过滤。另有一份**版本号清单**（`search/list`，只给「上一版」
+ * 和对比下拉用）——它不是列表，是下拉数据源，所以不参与分页。
  */
 import { useEffect, useMemo, useState } from 'react'
+import { searchList } from '../../lib/api'
+import { useServerPage } from '../../lib/use-server-page'
 import { formatTime, relativeTime, shortChecksum } from '../../lib/format'
 import { diffLines } from '../../lib/diff'
 import type { Release } from '../../lib/types'
@@ -12,7 +20,7 @@ import { CodeView } from '../../components/CodeView'
 import { DiffView } from '../../components/DiffView'
 import { Badge, EmptyState, Spinner } from '../../components/ui/primitives'
 import { Drawer, Modal, Section, cx } from '../../components/ui'
-import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { IconDiff, IconEye, IconRefresh, IconUndo } from '../../components/icons'
 
@@ -22,12 +30,13 @@ type ViewMode = 'content' | 'diff'
 type CompareSelection = { baseId: string; targetId: string }
 
 export function ReleasesTab({
-  releases,
-  loading,
+  gatewayId,
+  reloadKey = 0,
   onRollback,
 }: {
-  releases: Release[]
-  loading: boolean
+  gatewayId: string
+  /** 父组件发布/回滚之后自增，用来刷新版本号清单 */
+  reloadKey?: number
   onRollback: (release: Release) => void
 }) {
   const [viewing, setViewing] = useState<Release | null>(null)
@@ -36,13 +45,34 @@ export function ReleasesTab({
   const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const latest = releases[0]
 
-  /** 版本号从大到小；「上一版」按 version 找，不能按数组下标找 */
-  const byVersion = useMemo(
-    () => [...releases].sort((a, b) => b.version - a.version),
-    [releases],
-  )
+  /**
+   * 版本号清单：给「线上是哪版」「上一版」「对比下拉」用。
+   *
+   * 这几个判断要跨页（翻到第 3 页的行也得知道最新版是谁），所以单独取一份倒序清单；
+   * 它**不是**把整表拉回来当列表用——列表仍是服务端的 `search/page` 一页。
+   */
+  const [byVersion, setByVersion] = useState<Release[]>([])
+  useEffect(() => {
+    let alive = true
+    searchList<Release>('/uiam/gateway-release', {
+      gateway_id: gatewayId,
+      _size: 500,
+      _orderBy: 'version:desc',
+    })
+      .then((rows) => {
+        if (alive) setByVersion(rows)
+      })
+      .catch(() => {
+        // 清单拉不到只影响「上一版」「线上」标注，不该把整个列表打成错误
+        if (alive) setByVersion([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [gatewayId, reloadKey])
+
+  const latest = byVersion[0]
 
   const openCompare = (target: Release) => {
     const older = byVersion.find((r) => r.version < target.version)
@@ -62,8 +92,8 @@ export function ReleasesTab({
   // 上一版按版本号取，不用数组下标：回滚产生的版本号是连续的，
   // 但历史里可能有「未推送」的记录，按下标会取错
   const previous = useMemo(
-    () => (viewing ? releases.find((r) => r.version === viewing.version - 1) : undefined),
-    [releases, viewing],
+    () => (viewing ? byVersion.find((r) => r.version === viewing.version - 1) : undefined),
+    [byVersion, viewing],
   )
   const diff = useMemo(
     () => (viewing && previous ? diffLines(previous.content, viewing.content) : []),
@@ -123,7 +153,7 @@ export function ReleasesTab({
         title: '发布者',
         width: 100,
         className: 'text-ink-soft',
-        filter: { required: false, placeholder: '用户 ID' },
+        filter: { type: 'number', required: false, placeholder: '用户 ID' },
         render: (value) => `#${String(value ?? '')}`,
       },
       {
@@ -140,7 +170,9 @@ export function ReleasesTab({
         title: '时间',
         width: 250,
         className: 'whitespace-nowrap text-[12px] text-ink-soft',
-        filter: { type: 'datetime', field: 'pushed_ms', placeholder: '推送时间' },
+        // 按 create_ms 筛：它每版必有；pushed_ms 只有推成功才有，
+        // 拿它当筛选条件会让「未推送」的记录永远筛不出来
+        filter: { type: 'datetime', field: 'create_ms', placeholder: '发布时间' },
         render: (_value, release) => {
           const ms = release.pushedMs ?? release.createMs
           return (
@@ -193,15 +225,23 @@ export function ReleasesTab({
     [latest, byVersion],
   )
 
-  const filtered = useMemo(
-    () =>
-      filterSpecRows(releases, columns, columnFilters, (release, key) => {
-        if (key === 'time') return release.pushedMs ?? release.createMs
-        return (release as unknown as Record<string, unknown>)[key]
-      }),
-    [releases, columns, columnFilters],
+  const filterParams = useMemo(
+    () => specColumnFilterParams(columns, columnFilters),
+    [columns, columnFilters],
   )
-  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
+  const { rows, total, loading, error } = useServerPage<Release>(
+    '/uiam/gateway-release',
+    {
+      gateway_id: gatewayId,
+      _page: page,
+      _size: pageSize,
+      // 版本号就是「线上是哪版」的依据，只能由后端倒序（前端只拿一页，排不了）
+      _orderBy: 'version:desc',
+      ...filterParams,
+    },
+    reloadKey,
+  )
 
 
   return (
@@ -224,7 +264,7 @@ export function ReleasesTab({
           <div className="flex items-center gap-2 px-5 py-10 text-[13px] text-muted">
             <Spinner label="加载中" />
           </div>
-        ) : releases.length === 0 ? (
+        ) : total === 0 && Object.keys(columnFilters).length === 0 ? (
           <EmptyState
             title="还没有发布记录"
             description="点右上角「发布」把当前配置推上去，就会产生 v1。"
@@ -234,17 +274,25 @@ export function ReleasesTab({
             <SpecTable<Release>
               pageKey="uiam.gateway.releases"
               columns={columns}
-              dataSource={pageRows}
+              dataSource={rows}
               rowKey="id"
               fill={false}
               sortable={false}
               columnFilters={columnFilters}
-              onColumnFiltersChange={setColumnFilters}
-              toolbarLeft={<Badge tone="neutral">{releases.length} 个版本</Badge>}
+              onColumnFiltersChange={(next) => {
+                setColumnFilters(next)
+                setPage(1)
+              }}
+              toolbarLeft={
+                <>
+                  <Badge tone="neutral">{total} 个版本</Badge>
+                  {error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
+                </>
+              }
               pagination={{
                 current: page,
                 pageSize,
-                total: filtered.length,
+                total,
                 showSizeChanger: true,
                 onChange: (next, size) => {
                   if (size !== pageSize) {

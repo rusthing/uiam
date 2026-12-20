@@ -7,11 +7,13 @@
  * 表单已抽到 `components/ListenerForm`：拓扑图里也能改监听器，两处各写一份迟早漂移。
  *
  * 表格走母版 `SpecTable`（与全站同一份实现）：列筛选、列设置、密度、全屏、分页都由
- * 它负责，本页只声明列。数据是本地已全量的，筛选用 `filterRowsByColumnFilters` 按
- * 同一套口径在内存里过，不另写一套判定。
+ * 它负责，本页只声明列。数据走服务端分页（`gateway-listener/search/page`）：
+ * `_page`/`_size` 由分页器给，列筛选由母版 `specColumnFilterParams` 拼成后端条件，
+ * 前端不再 slice、也不再在内存里过滤——那样筛的只是当页，总数还会说谎。
  */
 import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
+import { useServerPage } from '../../lib/use-server-page'
 import { describeAddrs } from '../../lib/format'
 import { asListenerPayload } from '../../lib/payload'
 import type { Listener, Route } from '../../lib/types'
@@ -20,7 +22,7 @@ import { ListenerForm } from '../../components/ListenerForm'
 import { useToast } from '../../components/Toast'
 import { Badge, EmptyState, Switch } from '../../components/ui/primitives'
 import { IconEdit, IconPlus, IconTrash } from '../../components/icons'
-import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { Section } from '../../components/ui'
 
@@ -28,13 +30,13 @@ export function ListenersTab({
   gatewayId,
   listeners,
   routes,
-  loading,
   onChanged,
 }: {
   gatewayId: string
+  /** 拓扑图那份全量监听器：只用来给新建表单算默认排序号，不驱动表格、不参与筛选 */
   listeners: Listener[]
+  /** 拓扑图那份全量路由：只用来画「这个监听器下有几条路由」，不参与筛选与分页 */
   routes: Route[]
-  loading: boolean
   onChanged: () => void
 }) {
   const toast = useToast()
@@ -44,6 +46,8 @@ export function ListenersTab({
   const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  /** 自增即可让表格重新取数：写操作之后父组件的 onChanged 刷拓扑图，这里刷当页 */
+  const [reloadTick, setReloadTick] = useState(0)
 
   const routeCount = (listenerId: string) => routes.filter((r) => r.listenerId === listenerId).length
 
@@ -61,6 +65,7 @@ export function ListenersTab({
     try {
       await api.listener.update({ ...asListenerPayload(listener), enabled: !listener.enabled })
       onChanged()
+      setReloadTick((tick) => tick + 1)
     } catch (e) {
       toast.error((e as ApiError).message)
     }
@@ -73,6 +78,7 @@ export function ListenersTab({
       toast.success('监听器已删除')
       setRemoving(null)
       onChanged()
+      setReloadTick((tick) => tick + 1)
     } catch (e) {
       toast.error((e as ApiError).message)
     }
@@ -137,7 +143,8 @@ export function ListenersTab({
         width: 76,
         align: 'right',
         className: 'text-ink-soft',
-        filter: { type: 'number', required: true, placeholder: '条数' },
+        // 派生列：条数是拿全量路由算的，后端没有这一列，声明可筛只会筛出错的东西
+        filter: false,
         render: (_value, listener) => routeCount(listener.id),
       },
       {
@@ -196,16 +203,24 @@ export function ListenersTab({
     [routes],
   )
 
-  const filtered = useMemo(
-    () =>
-      filterSpecRows(listeners, columns, columnFilters, (listener, key) => {
-        if (key === 'addrs') return describeAddrs(listener.addrsJson).join(' ')
-        if (key === 'routeCount') return routeCount(listener.id)
-        return (listener as unknown as Record<string, unknown>)[key]
-      }),
-    [listeners, columns, columnFilters, routes],
+  /** 列筛选 → 后端条件（`addrs_json-ct` + `-ic`、`kind` 等值、`enabled` 布尔…） */
+  const filterParams = useMemo(
+    () => specColumnFilterParams(columns, columnFilters),
+    [columns, columnFilters],
   )
-  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
+  const { rows, total, loading, error } = useServerPage<Listener>(
+    '/uiam/gateway-listener',
+    {
+      gateway_id: gatewayId,
+      _page: page,
+      _size: pageSize,
+      // listeners 是数组，顺序即语义；分页必须带稳定排序，否则翻页会重复/漏行
+      _orderBy: 'sort_no:asc',
+      ...filterParams,
+    },
+    reloadTick,
+  )
 
   return (
     <>
@@ -222,7 +237,7 @@ export function ListenersTab({
           <SpecTable<Listener>
             pageKey="uiam.gateway.listeners"
             columns={columns}
-            dataSource={pageRows}
+            dataSource={rows}
             rowKey="id"
             loading={loading}
             fill={false}
@@ -234,16 +249,17 @@ export function ListenersTab({
             }}
             toolbarLeft={
               <>
-                <Badge tone="neutral">{listeners.length} 个监听器</Badge>
+                <Badge tone="neutral">{total} 个监听器</Badge>
                 {Object.keys(columnFilters).length > 0 ? (
-                  <span className="text-[11.5px] text-muted">筛出 {filtered.length} 个</span>
+                  <span className="text-[11.5px] text-muted">当前条件命中 {total} 个</span>
                 ) : null}
+                {error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
               </>
             }
             pagination={{
               current: page,
               pageSize,
-              total: filtered.length,
+              total,
               showSizeChanger: true,
               onChange: (next, size) => {
                 if (size !== pageSize) {
@@ -256,7 +272,7 @@ export function ListenersTab({
             }}
             locale={{
               emptyText:
-                listeners.length === 0 ? (
+                total === 0 && Object.keys(columnFilters).length === 0 ? (
                   <EmptyState
                     title="还没有监听器"
                     description="没有监听器时，网关不会监听任何端口。"

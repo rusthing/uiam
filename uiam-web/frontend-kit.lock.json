@@ -3,12 +3,12 @@
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
-    "src/components/SpecTable.tsx": "860de30ed2e9b42f54041ccdaecbab015847abf7b564309de5ae775d65cb44b3",
+    "src/components/SpecTable.tsx": "996eb5c130290dd915ca5f57bea922bbb8a9b53ce8c2455b2320074fb258a63d",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
     "src/components/crud/column-filter-panel.tsx": "7a13be031f5d9f1f6083d6ba79a779ad4a6e464775347bf7178dffe3258392c9",
     "src/components/crud/column-filter.test.ts": "bcef03e73dad015a347ed32b10df936b472bdfd6a9e13de8f07f456010657259",
-    "src/components/crud/column-filter.ts": "b2fd59d58fcafe9805a57af9f2bf3ec52bfc5b00a9cb6ca0aee27bc328c30a7e",
+    "src/components/crud/column-filter.ts": "4bbd0719374f3dcc25f336d4abac77dc69469f320af0e90a54bbe7ecd691d4cb",
     "src/components/crud/column-sort.test.ts": "25c0eedd2014b50ff13ce6786f9fbbad75e37e5945868b8e560af1b719996419",
     "src/components/crud/column-sort.ts": "250db6b71e365ec659d0d434f48eca1d965c537c29c7191374900bd5f7cd6a24",
     "src/components/crud/fields.test.ts": "ee85f97ffdb036824aa41f388cc944de9a3d0c991afef95a59020ce832560c42",
@@ -45,7 +45,8 @@
     "src/lib/dayjs.ts": "6d6023b7d27c13443d58554946f896ad01b59d08571401beb003faaccb4d2377",
     "src/lib/kit-scope.ts": "859969bdd7b011f86dc4960d02b663ee6d9e9da6812ae6833850319afab36549",
     "src/lib/utils.ts": "37a5fa4d12fc792b743ffad2b18ef4c315037efc1dd106bb2cf58f3a49f8ad02",
-    "src/styles/spec-table.css": "a91c540272f0ddef3304110de87d27a9e503e13e1a9e052560455b910e31315b"
+    "src/styles/spec-table.css": "a91c540272f0ddef3304110de87d27a9e503e13e1a9e052560455b910e31315b",
+    "src/components/picker/ManagedPicker.tsx": "71e3ed85034c610cedf7a2f8d8ed9531627d0f6cb695d3a7906e6fd06051bf2a"
   },
   "localOverrides": {}
 }
