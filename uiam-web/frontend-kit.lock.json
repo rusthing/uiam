@@ -21,7 +21,7 @@
     "src/components/crud/table-prefs.ts": "56c34ad6a1fab7f5e92ae5ec4450422798612ad78a1070122392c2cb1542fbfe",
     "src/components/spec-column-filter.test.tsx": "6111fc300ab4f2040ae97f1f9e8d40ae7587d02206d5d0b00eb5c40b8fe36a8c",
     "src/components/table-types.ts": "9e61b40d580556b0513448f3b6688cb1189ca03fb0e9baf4f1e185cbef998b89",
-    "src/components/ui/OptionButtons.tsx": "ed6b8bc4519ab33181089e4fd2eb49cbbd6bb428b91ecbe95c3b266bd56d4ecd",
+    "src/components/ui/OptionButtons.tsx": "1a4fd7a38793b9b71fef6fc3def6bc86f568336cd51fd84c26d89c873599a159",
     "src/components/ui/accordion.tsx": "0e84591b48ce9c1606379baaf6fe6840933ef72e277f638ec0b1c8b8f1aa9446",
     "src/components/ui/audit-password.tsx": "42d5f548ad3f8be7c8067701748167f9c9ea541b8739edf463166d2319593fa0",
     "src/components/ui/compat.tsx": "b3c3490fd1bf1a093c7b5c1dd622843d85f260be36b089f6e5c37e9898f1e8ea",
