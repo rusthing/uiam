@@ -4,9 +4,15 @@
 //!
 //! ## 事实来源只有两个
 //!
-//! 1. **各服务自己的契约文档** `GET /{svc}/openapi.json`——由 robotech 框架在
+//! 1. **各服务自己的机器契约** `GET /_meta/contract`——由 robotech 框架在
 //!    启动时把 `#[router]` 的路由表与 `#[utoipa::path]` 的类型推导合并而成，
 //!    所以它天生与代码同源，不存在"文档写一套、代码跑一套"。
+//!
+//!    这里读 `/_meta/contract` 而不是 `/{svc}/openapi.json`：两者是**同一份文档的
+//!    同一个 handler**（都走 `contract_handler`），但定位不同——`/_meta/*` 只活在
+//!    overlay 内网里、不出网关，属于服务间的机器读取；`/{svc}/openapi.json` 是
+//!    给外部工具的标准出口，落在 `authn` 策略下。若聚合走后者，目录能不能出数据
+//!    就取决于"这次请求有没有身份头"，等于把一个盘点动作绑到人身上——不可接受。
 //! 2. **权限登记表** `GET /adm/route-registry/rows`——`perm-sync` 从各仓
 //!    `data/route.jsonl` 写入的投影，是网关判权的依据。
 //!
@@ -692,8 +698,11 @@ fn self_doc() -> ServiceDoc {
 }
 
 /// 拉一个服务的机器契约
+///
+/// 走 `/_meta/contract`（overlay 内网、不出网关、不带也不判身份），与
+/// `/{svc}/openapi.json` 是同一份字节。`key` 只用于回填归属，不再拼路径。
 async fn fetch_service(key: &str, client: &FeignApiClient) -> ServiceDoc {
-    let path = format!("/{key}/{}", robotech::web::OPENAPI_SUFFIX);
+    let path = robotech::web::CONTRACT_PATH;
     match client
         .get_bytes::<()>(&path, None, None)
         .await
@@ -1413,7 +1422,7 @@ mod tests {
     async fn fake_server(contract: serde_json::Value, registry: serde_json::Value) -> String {
         let app = Router::new()
             .route(
-                "/adm/openapi.json",
+                "/_meta/contract",
                 get({
                     let contract = contract.clone();
                     move || {
@@ -1555,7 +1564,7 @@ mod tests {
         let _guard = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
         // 只提供契约，不提供登记表：模拟 adm 挂了
         let app = Router::new().route(
-            "/adm/openapi.json",
+            "/_meta/contract",
             get({
                 let contract = sample_doc();
                 move || {
