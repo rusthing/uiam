@@ -37,9 +37,11 @@ import {
   IconTerminal,
   IconTrash,
 } from '../../components/icons'
-import { Switch } from '../../components/Switch'
 import { useToast } from '../../components/Toast'
-import { Badge, cx, Empty, Field, Modal, Spinner } from '../../components/ui'
+import { cx, Field, Modal } from '../../components/ui'
+import { Badge, EmptyState, Spinner, Switch } from '../../components/ui/primitives'
+import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import type { ColumnFilterValues } from '../../components/crud/column-filter'
 
 type SubTab = 'routes' | 'credentials' | 'rules' | 'logs' | 'debug'
 
@@ -201,7 +203,7 @@ export function OpenApiTab({
         </header>
         {loading ? (
           <div className="flex items-center gap-2 px-5 py-10 text-[13px] text-ink-mute">
-            <Spinner size={14} /> 加载中…
+            <Spinner label="加载中" />
           </div>
         ) : tab === 'routes' ? (
           <RoutesPanel
@@ -325,6 +327,133 @@ function RoutesPanel({
     }
   }
 
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const columns: SpecColumn<OpenApiRoute>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        dataIndex: 'name',
+        title: '名称',
+        width: 200,
+        fixed: 'left',
+        filter: { required: true, placeholder: '名称包含…' },
+        render: (value, row) => (
+          <>
+            <div className="font-medium text-ink">{String(value)}</div>
+            {row.remark && <div className="text-[11px] text-muted">{row.remark}</div>}
+          </>
+        ),
+      },
+      {
+        key: 'listenerId',
+        dataIndex: 'listenerId',
+        title: '监听器',
+        width: 120,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: true, placeholder: '监听器' },
+        render: (value) => listenerLabel(String(value)),
+      },
+      {
+        key: 'src',
+        title: '调用方',
+        minWidth: 240,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: false, placeholder: '方法或路径' },
+        render: (_v, row) => (
+          <>
+            <span className="text-ink">{row.srcMethod}</span> {row.srcUri}
+          </>
+        ),
+      },
+      {
+        key: 'dest',
+        title: '上游',
+        minWidth: 240,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: false, placeholder: '上游地址' },
+        render: (_v, row) => (
+          <>
+            <span className="text-ink">{row.destMethod}</span> {row.destAddr}
+            {row.destUri}
+          </>
+        ),
+      },
+      {
+        key: 'isBody',
+        dataIndex: 'isBody',
+        title: '参数',
+        width: 90,
+        filter: {
+          options: [
+            { value: 'true', label: 'body' },
+            { value: 'false', label: 'query' },
+          ],
+        },
+        render: (value) => (value ? 'body' : 'query'),
+      },
+      {
+        key: 'enabled',
+        dataIndex: 'enabled',
+        title: '状态',
+        width: 110,
+        fixed: 'right',
+        toggle: true,
+        filter: true,
+        render: (_v, row) => (
+          <Switch
+            checked={row.enabled}
+            onChange={() => void toggle(row)}
+            ariaLabel={`启用 ${row.name}`}
+            onText="启用"
+            offText="停用"
+          />
+        ),
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 150,
+        fixed: 'right',
+        hideable: false,
+        align: 'right',
+        render: (_v, row) => (
+          <div className="flex justify-end gap-1">
+            <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => void move(row, -1)} title="上移">
+              <IconArrowUp size={12} />
+            </button>
+            <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => void move(row, 1)} title="下移">
+              <IconArrowDown size={12} />
+            </button>
+            <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => setEditing(row)} title="编辑">
+              <IconEdit size={13} />
+            </button>
+            <button
+              className="btn btn-ghost btn-sm !px-1.5 text-ink-mute hover:text-danger"
+              onClick={() => setDeleting(row)}
+              title="删除"
+            >
+              <IconTrash size={13} />
+            </button>
+          </div>
+        ),
+      },
+    ],
+    [listeners],
+  )
+
+  const filtered = useMemo(
+    () =>
+      filterSpecRows(rows, columns, columnFilters, (row, key) => {
+        if (key === 'src') return `${row.srcMethod} ${row.srcUri}`
+        if (key === 'dest') return `${row.destMethod} ${row.destAddr}${row.destUri}`
+        return (row as unknown as Record<string, unknown>)[key]
+      }),
+    [rows, columns, columnFilters],
+  )
+  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -335,76 +464,51 @@ function RoutesPanel({
           独立维护，不再混在普通路由里；渲染时合成 access-policy=api 的路由，排在普通路由之后。
         </span>
       </div>
-      {rows.length === 0 ? (
-        <Empty
-          title="还没有开放 API 路由"
-          description="一条路由同时描述调用方的 METHOD+精确路径与网关转发目标；保存并发布后生效。"
+      <div className="border-t border-line">
+        <SpecTable<OpenApiRoute>
+          pageKey="uiam.gateway.openapi-routes"
+          columns={columns}
+          dataSource={pageRows}
+          rowKey="id"
+          fill={false}
+          sortable={false}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={(next) => {
+            setColumnFilters(next)
+            setPage(1)
+          }}
+          toolbarLeft={
+            <>
+              <Badge tone="neutral">{rows.length} 条</Badge>
+              {Object.keys(columnFilters).length > 0 ? (
+                <span className="text-[11.5px] text-muted">筛出 {filtered.length} 条</span>
+              ) : null}
+            </>
+          }
+          pagination={{
+            current: page,
+            pageSize,
+            total: filtered.length,
+            showSizeChanger: true,
+            onChange: (next, size) => {
+              if (size !== pageSize) {
+                setPageSize(size)
+                setPage(1)
+              } else {
+                setPage(next)
+              }
+            },
+          }}
+          locale={{
+            emptyText:
+              rows.length === 0 ? (
+                <EmptyState title="还没有开放 API 路由" description="一条路由同时描述调用方的 METHOD+精确路径与网关转发目标；保存并发布后生效。" />
+              ) : (
+                <EmptyState title="没有匹配的记录" description="换个筛选条件，或清空表头漏斗。" />
+              ),
+          }}
         />
-      ) : (
-        <div className="table-wrap m-4 mt-0">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>名称</th>
-                <th className="w-[110px]">监听器</th>
-                <th>调用方</th>
-                <th>上游</th>
-                <th className="w-[80px]">参数</th>
-                <th className="w-[100px]">状态</th>
-                <th className="w-px whitespace-nowrap text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className="text-[12px] text-ink">
-                    <div className="font-medium">{row.name}</div>
-                    {row.remark && <div className="text-[11px] text-ink-mute">{row.remark}</div>}
-                  </td>
-                  <td className="mono text-[11.5px] text-ink-soft">{listenerLabel(row.listenerId)}</td>
-                  <td className="mono text-[11.5px] text-ink-soft">
-                    <span className="text-ink">{row.srcMethod}</span> {row.srcUri}
-                  </td>
-                  <td className="mono text-[11.5px] text-ink-soft">
-                    <span className="text-ink">{row.destMethod}</span> {row.destAddr}
-                    {row.destUri}
-                  </td>
-                  <td className="text-[11.5px]">{row.isBody ? 'body' : 'query'}</td>
-                  <td>
-                    <Switch
-                      on={row.enabled}
-                      onChange={() => void toggle(row)}
-                      label={`启用 ${row.name}`}
-                      onText="启用"
-                      offText="停用"
-                    />
-                  </td>
-                  <td>
-                    <div className="flex justify-end gap-1">
-                      <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => void move(row, -1)} title="上移">
-                        <IconArrowUp size={12} />
-                      </button>
-                      <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => void move(row, 1)} title="下移">
-                        <IconArrowDown size={12} />
-                      </button>
-                      <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => setEditing(row)} title="编辑">
-                        <IconEdit size={13} />
-                      </button>
-                      <button
-                        className="btn btn-ghost btn-sm !px-1.5 text-ink-mute hover:text-danger"
-                        onClick={() => setDeleting(row)}
-                        title="删除"
-                      >
-                        <IconTrash size={13} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      </div>
       {(creating || editing) && (
         <RouteForm
           open
@@ -613,6 +717,97 @@ function CredentialsPanel({
     }
   }
 
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const columns: SpecColumn<OpenApiCredential>[] = useMemo(
+    () => [
+      {
+        key: 'code',
+        dataIndex: 'code',
+        title: 'authCode',
+        width: 160,
+        fixed: 'left',
+        className: 'mono font-medium text-ink',
+        filter: { required: true, placeholder: 'authCode 包含…' },
+      },
+      {
+        key: 'signUserId',
+        dataIndex: 'signUserId',
+        title: '签名用户 ID',
+        width: 170,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: true, placeholder: '用户 ID' },
+      },
+      {
+        key: 'publicKey',
+        dataIndex: 'publicKey',
+        title: '公钥',
+        minWidth: 260,
+        ellipsis: true,
+        className: 'mono text-[11.5px] text-muted',
+        filter: { required: true, placeholder: '公钥包含…' },
+        render: (value) => {
+          const key = String(value)
+          return key.length > 32 ? `${key.slice(0, 32)}…` : key
+        },
+      },
+      {
+        key: 'sortOrder',
+        dataIndex: 'sortOrder',
+        title: '排序',
+        width: 80,
+        align: 'right',
+        filter: { type: 'number', required: true, placeholder: '排序号' },
+      },
+      {
+        key: 'enabled',
+        dataIndex: 'enabled',
+        title: '状态',
+        width: 110,
+        toggle: true,
+        filter: true,
+        render: (_v, row) => (
+          <Switch
+            checked={row.enabled}
+            onChange={() => void toggle(row)}
+            ariaLabel={`启用 ${row.code}`}
+            onText="启用"
+            offText="停用"
+          />
+        ),
+      },
+      {
+        key: 'remark',
+        dataIndex: 'remark',
+        title: '备注',
+        ellipsis: true,
+        className: 'text-[12px] text-ink-soft',
+        filter: { required: false, placeholder: '备注包含…' },
+        render: (value) => (value ? String(value) : <span className="text-muted">—</span>),
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 96,
+        fixed: 'right',
+        hideable: false,
+        align: 'right',
+        render: (_v, row) => <RowActions onEdit={() => setEditing(row)} onDelete={() => setDeleting(row)} />,
+      },
+    ],
+    [],
+  )
+
+  const filtered = useMemo(
+    () =>
+      filterSpecRows(rows, columns, columnFilters, (row, key) =>
+        (row as unknown as Record<string, unknown>)[key],
+      ),
+    [rows, columns, columnFilters],
+  )
+  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -623,36 +818,51 @@ function CredentialsPanel({
           私钥只写不回显；排序号最小的启用授权负责响应签名。
         </span>
       </div>
-      {rows.length === 0 ? <Empty title="还没有开放 API 授权" description="先为旧调用方建立 authCode 与 SM2 公钥，再配置 API 路由。" /> : (
-        <div className="table-wrap m-4 mt-0">
-          <table className="tbl">
-            <thead><tr><th className="w-[150px]">authCode</th><th className="w-[160px]">签名用户 ID</th><th>公钥</th><th className="w-[70px]">排序</th><th className="w-[110px]">状态</th><th>备注</th><th className="w-px whitespace-nowrap text-right">操作</th></tr></thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className="mono font-medium text-ink">{row.code}</td>
-                  <td className="mono text-[11.5px] text-ink-soft">{row.signUserId}</td>
-                  <td className="mono max-w-[260px] truncate text-[11.5px] text-ink-mute" title={row.publicKey}>
-                    {row.publicKey.length > 32 ? `${row.publicKey.slice(0, 32)}…` : row.publicKey}
-                  </td>
-                  <td>{row.sortOrder}</td>
-                  <td>
-                    <Switch
-                      on={row.enabled}
-                      onChange={() => void toggle(row)}
-                      label={`启用 ${row.code}`}
-                      onText="启用"
-                      offText="停用"
-                    />
-                  </td>
-                  <td className="text-[12px] text-ink-soft">{row.remark || '—'}</td>
-                  <td><RowActions onEdit={() => setEditing(row)} onDelete={() => setDeleting(row)} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div className="border-t border-line">
+        <SpecTable<OpenApiCredential>
+          pageKey="uiam.gateway.openapi-credentials"
+          columns={columns}
+          dataSource={pageRows}
+          rowKey="id"
+          fill={false}
+          sortable={false}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={(next) => {
+            setColumnFilters(next)
+            setPage(1)
+          }}
+          toolbarLeft={
+            <>
+              <Badge tone="neutral">{rows.length} 条</Badge>
+              {Object.keys(columnFilters).length > 0 ? (
+                <span className="text-[11.5px] text-muted">筛出 {filtered.length} 条</span>
+              ) : null}
+            </>
+          }
+          pagination={{
+            current: page,
+            pageSize,
+            total: filtered.length,
+            showSizeChanger: true,
+            onChange: (next, size) => {
+              if (size !== pageSize) {
+                setPageSize(size)
+                setPage(1)
+              } else {
+                setPage(next)
+              }
+            },
+          }}
+          locale={{
+            emptyText:
+              rows.length === 0 ? (
+                <EmptyState title="还没有开放 API 授权" description="先为旧调用方建立 authCode 与 SM2 公钥，再配置 API 路由。" />
+              ) : (
+                <EmptyState title="没有匹配的记录" description="换个筛选条件，或清空表头漏斗。" />
+              ),
+          }}
+        />
+      </div>
       {(creating || editing) && (
         <CredentialForm
           open
@@ -812,6 +1022,100 @@ function RulesPanel({
     } catch (e) { toast.error((e as ApiError).message) } finally { setBusy(false) }
   }
 
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const columns: SpecColumn<OpenApiRule>[] = useMemo(
+    () => [
+      {
+        key: 'resourceCode',
+        dataIndex: 'resourceCode',
+        title: '资源编码',
+        minWidth: 240,
+        fixed: 'left',
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: true, placeholder: '资源编码包含…' },
+      },
+      {
+        key: 'scope',
+        dataIndex: 'scope',
+        title: '范围',
+        width: 130,
+        filter: {
+          options: [
+            { value: 'credential', label: '授权级' },
+            { value: 'route_credential', label: '路由 + 授权' },
+          ],
+        },
+        render: (value) => <Badge tone="neutral">{scopeLabel(String(value))}</Badge>,
+      },
+      {
+        key: 'target',
+        title: '方法/路径',
+        minWidth: 220,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: false, placeholder: '方法或路径' },
+        render: (_v, row) => `${row.method || '—'} ${row.path ?? ''}`.trim(),
+      },
+      {
+        key: 'quantity',
+        dataIndex: 'quantity',
+        title: '额度',
+        width: 90,
+        align: 'right',
+        filter: { type: 'number', required: true, placeholder: '次数' },
+        render: (value) => `${String(value)} 次`,
+      },
+      {
+        key: 'timeCycle',
+        dataIndex: 'timeCycle',
+        title: '窗口',
+        width: 90,
+        align: 'right',
+        filter: { type: 'number', required: true, placeholder: '秒' },
+        render: (value) => `${String(value)} 秒`,
+      },
+      {
+        key: 'enabled',
+        dataIndex: 'enabled',
+        title: '状态',
+        width: 110,
+        fixed: 'right',
+        toggle: true,
+        filter: true,
+        render: (_v, row) => (
+          <Switch
+            checked={row.enabled}
+            onChange={() => void toggle(row)}
+            ariaLabel={`启用规则 ${row.resourceCode}`}
+            onText="启用"
+            offText="停用"
+          />
+        ),
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 96,
+        fixed: 'right',
+        hideable: false,
+        align: 'right',
+        render: (_v, row) => <RowActions onEdit={() => setEditing(row)} onDelete={() => setDeleting(row)} />,
+      },
+    ],
+    [],
+  )
+
+  const filtered = useMemo(
+    () =>
+      filterSpecRows(rows, columns, columnFilters, (row, key) => {
+        if (key === 'target') return `${row.method} ${row.path}`
+        return (row as unknown as Record<string, unknown>)[key]
+      }),
+    [rows, columns, columnFilters],
+  )
+  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -822,32 +1126,51 @@ function RulesPanel({
           固定窗口从首次请求开始计时；授权级与路由+授权级同时检查，Redis 故障按旧行为放行。
         </span>
       </div>
-      {rows.length === 0 ? <Empty title="还没有限流规则" description="不配置规则时不限制调用次数；规则发布后与旧网关共用同一 Redis 计数键。" /> : (
-        <div className="table-wrap m-4 mt-0">
-          <table className="tbl">
-            <thead><tr><th>资源编码</th><th className="w-[130px]">范围</th><th>方法/路径</th><th className="w-[90px]">额度</th><th className="w-[90px]">窗口</th><th className="w-[110px]">状态</th><th className="w-px whitespace-nowrap text-right">操作</th></tr></thead>
-            <tbody>{rows.map((row) => (
-              <tr key={row.id}>
-                <td className="mono text-[11.5px] text-ink-soft" title={row.resourceCode}>{row.resourceCode}</td>
-                <td><Badge>{scopeLabel(row.scope)}</Badge></td>
-                <td className="mono text-[11.5px] text-ink-soft">{row.method || '—'} {row.path || ''}</td>
-                <td>{row.quantity} 次</td>
-                <td>{row.timeCycle} 秒</td>
-                <td>
-                  <Switch
-                    on={row.enabled}
-                    onChange={() => void toggle(row)}
-                    label={`启用规则 ${row.resourceCode}`}
-                    onText="启用"
-                    offText="停用"
-                  />
-                </td>
-                <td><RowActions onEdit={() => setEditing(row)} onDelete={() => setDeleting(row)} /></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-      )}
+      <div className="border-t border-line">
+        <SpecTable<OpenApiRule>
+          pageKey="uiam.gateway.openapi-rules"
+          columns={columns}
+          dataSource={pageRows}
+          rowKey="id"
+          fill={false}
+          sortable={false}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={(next) => {
+            setColumnFilters(next)
+            setPage(1)
+          }}
+          toolbarLeft={
+            <>
+              <Badge tone="neutral">{rows.length} 条</Badge>
+              {Object.keys(columnFilters).length > 0 ? (
+                <span className="text-[11.5px] text-muted">筛出 {filtered.length} 条</span>
+              ) : null}
+            </>
+          }
+          pagination={{
+            current: page,
+            pageSize,
+            total: filtered.length,
+            showSizeChanger: true,
+            onChange: (next, size) => {
+              if (size !== pageSize) {
+                setPageSize(size)
+                setPage(1)
+              } else {
+                setPage(next)
+              }
+            },
+          }}
+          locale={{
+            emptyText:
+              rows.length === 0 ? (
+                <EmptyState title="还没有限流规则" description="不配置规则时不限制调用次数；规则发布后与旧网关共用同一 Redis 计数键。" />
+              ) : (
+                <EmptyState title="没有匹配的记录" description="换个筛选条件，或清空表头漏斗。" />
+              ),
+          }}
+        />
+      </div>
       {(creating || editing) && (
         <RuleForm open gatewayId={gatewayId} row={editing} credentials={credentials} sources={sources}
           onClose={() => { setCreating(false); setEditing(null) }} onSaved={onChanged} />
@@ -1086,7 +1409,10 @@ function LogsPanel({
       </div>
 
       {rows.length === 0 && !loading ? (
-        <Empty title="还没有调用日志" description="gatex 会把每次开放 API 调用的结果发到 NATS，由 uiam 落库；只有真实调用才会产生日志。" />
+        <EmptyState
+          title="还没有调用日志"
+          description="gatex 会把每次开放 API 调用的结果发到 NATS，由 uiam 落库；只有真实调用才会产生日志。"
+        />
       ) : (
         <div className="table-wrap">
           <table className="tbl">
@@ -1115,7 +1441,7 @@ function LogsPanel({
                         : '—'}
                     </div>
                   </td>
-                  <td><Badge tone={row.success ? 'ok' : 'danger'}>{row.success ? '成功' : '失败'}</Badge></td>
+                  <td><Badge tone={row.success ? 'success' : 'danger'}>{row.success ? '成功' : '失败'}</Badge></td>
                   <td className="mono text-[11.5px]">{row.method}</td>
                   <td className="mono max-w-[240px] truncate text-[11.5px] text-ink-soft" title={row.srcUri}>{row.srcUri}</td>
                   <td className="mono max-w-[220px] truncate text-[11px] text-ink-mute" title={row.destUri ?? ''}>{row.destUri || '—'}</td>
@@ -1316,13 +1642,13 @@ function DebugPanel({
             </div>
             {result && (
               <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
-                <Badge tone={result.responseStatus >= 200 && result.responseStatus < 300 ? 'ok' : 'danger'}>
+                <Badge tone={result.responseStatus >= 200 && result.responseStatus < 300 ? 'success' : 'danger'}>
                   HTTP {result.responseStatus}
                 </Badge>
                 <span className="rounded-md border border-line bg-surface-strong px-2 py-1 font-mono text-[10.5px] text-ink-soft">
                   {result.costMs} ms
                 </span>
-                {result.signatureOk === true && <Badge tone="ok">响应签名通过</Badge>}
+                {result.signatureOk === true && <Badge tone="success">响应签名通过</Badge>}
                 {result.signatureOk === false && <Badge tone="danger">响应签名不通过</Badge>}
               </div>
             )}

@@ -10,7 +10,10 @@ import { diffLines } from '../../lib/diff'
 import type { Release } from '../../lib/types'
 import { CodeView } from '../../components/CodeView'
 import { DiffView } from '../../components/DiffView'
-import { Badge, Drawer, Empty, Modal, Section, Spinner, cx } from '../../components/ui'
+import { Badge, EmptyState, Spinner } from '../../components/ui/primitives'
+import { Drawer, Modal, Section, cx } from '../../components/ui'
+import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { IconDiff, IconEye, IconRefresh, IconUndo } from '../../components/icons'
 
 type ViewMode = 'content' | 'diff'
@@ -30,6 +33,9 @@ export function ReleasesTab({
   const [viewing, setViewing] = useState<Release | null>(null)
   const [mode, setMode] = useState<ViewMode>('content')
   const [compare, setCompare] = useState<CompareSelection | null>(null)
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const latest = releases[0]
 
   /** 版本号从大到小；「上一版」按 version 找，不能按数组下标找 */
@@ -68,6 +74,136 @@ export function ReleasesTab({
     setMode('content')
   }, [viewing?.id])
 
+  const columns: SpecColumn<Release>[] = useMemo(
+    () => [
+      {
+        key: 'version',
+        dataIndex: 'version',
+        title: '版本',
+        width: 116,
+        fixed: 'left',
+        filter: { type: 'number', required: true, placeholder: '版本号' },
+        render: (value, release) => {
+          const isLatest = latest?.id === release.id
+          return (
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
+              <Badge tone={isLatest ? 'accent' : 'neutral'}>v{Number(value)}</Badge>
+              {isLatest && <span className="text-[11px] text-accent">线上</span>}
+            </span>
+          )
+        },
+      },
+      {
+        key: 'checksum',
+        dataIndex: 'checksum',
+        title: '摘要',
+        width: 116,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: true, placeholder: '校验和包含…' },
+        render: (value) => shortChecksum(String(value)),
+      },
+      {
+        key: 'pushed',
+        dataIndex: 'pushed',
+        title: '状态',
+        width: 96,
+        filter: {
+          options: [
+            { value: 'true', label: '已推送' },
+            { value: 'false', label: '未推送' },
+          ],
+        },
+        render: (value) => (
+          <Badge tone={value ? 'success' : 'warn'}>{value ? '已推送' : '未推送'}</Badge>
+        ),
+      },
+      {
+        key: 'createrId',
+        dataIndex: 'createrId',
+        title: '发布者',
+        width: 100,
+        className: 'text-ink-soft',
+        filter: { required: false, placeholder: '用户 ID' },
+        render: (value) => `#${String(value ?? '')}`,
+      },
+      {
+        key: 'remark',
+        dataIndex: 'remark',
+        title: '备注',
+        ellipsis: true,
+        className: 'text-[12px] text-ink-soft',
+        filter: { required: false, placeholder: '备注包含…' },
+        render: (value) => (value ? String(value) : <span className="text-muted">—</span>),
+      },
+      {
+        key: 'time',
+        title: '时间',
+        width: 250,
+        className: 'whitespace-nowrap text-[12px] text-ink-soft',
+        filter: { type: 'datetime', field: 'pushed_ms', placeholder: '推送时间' },
+        render: (_value, release) => {
+          const ms = release.pushedMs ?? release.createMs
+          return (
+            <>
+              {formatTime(ms)}
+              <span className="ml-1.5 text-muted">{relativeTime(ms)}</span>
+            </>
+          )
+        },
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 168,
+        fixed: 'right',
+        hideable: false,
+        align: 'right',
+        render: (_value, release) => {
+          const isLatest = latest?.id === release.id
+          return (
+            <div className="flex justify-end gap-1">
+              <button
+                className="btn btn-ghost btn-sm !px-1.5"
+                onClick={() => openCompare(release)}
+                disabled={byVersion.length < 2}
+                title={byVersion.length < 2 ? '至少需要两个版本才能对比' : '和其它版本对比'}
+              >
+                <IconDiff size={13} />
+              </button>
+              <button
+                className="btn btn-ghost btn-sm !px-1.5"
+                onClick={() => setViewing(release)}
+                title="查看内容"
+              >
+                <IconEye size={13} />
+              </button>
+              <button
+                className="btn btn-sm !px-2"
+                onClick={() => onRollback(release)}
+                disabled={isLatest}
+                title={isLatest ? '这已经是线上版本' : '把这个版本原样重推一次'}
+              >
+                <IconUndo size={13} /> 回滚
+              </button>
+            </div>
+          )
+        },
+      },
+    ],
+    [latest, byVersion],
+  )
+
+  const filtered = useMemo(
+    () =>
+      filterSpecRows(releases, columns, columnFilters, (release, key) => {
+        if (key === 'time') return release.pushedMs ?? release.createMs
+        return (release as unknown as Record<string, unknown>)[key]
+      }),
+    [releases, columns, columnFilters],
+  )
+  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
+
   return (
     <>
       <Section
@@ -85,96 +221,49 @@ export function ReleasesTab({
         }
       >
         {loading ? (
-          <div className="flex items-center gap-2 px-5 py-10 text-[13px] text-ink-mute">
-            <Spinner size={14} /> 加载中…
+          <div className="flex items-center gap-2 px-5 py-10 text-[13px] text-muted">
+            <Spinner label="加载中" />
           </div>
         ) : releases.length === 0 ? (
-          <Empty
+          <EmptyState
             title="还没有发布记录"
             description="点右上角「发布」把当前配置推上去，就会产生 v1。"
           />
         ) : (
-          <div className="table-wrap m-4">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th className="col-sticky-left w-[100px] whitespace-nowrap">版本</th>
-                  <th className="w-[110px]">摘要</th>
-                  <th className="w-[90px]">状态</th>
-                  <th>发布者</th>
-                  <th className="w-[220px]">备注</th>
-                  <th className="w-[250px] whitespace-nowrap">时间</th>
-                  <th className="col-sticky-right w-px whitespace-nowrap text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {releases.map((release) => {
-                  const isLatest = latest?.id === release.id
-                  return (
-                    <tr key={release.id}>
-                      <td className="col-sticky-left">
-                        <span className="flex items-center gap-1.5 whitespace-nowrap">
-                          <Badge tone={isLatest ? 'brand' : 'mute'}>v{release.version}</Badge>
-                          {isLatest && <span className="text-[11px] text-brand">线上</span>}
-                        </span>
-                      </td>
-                      <td className="mono text-[11.5px] text-ink-soft" title={release.checksum}>
-                        {shortChecksum(release.checksum)}
-                      </td>
-                      <td>
-                        {release.pushed ? (
-                          <Badge tone="ok">已推送</Badge>
-                        ) : (
-                          <Badge tone="warn">未推送</Badge>
-                        )}
-                      </td>
-                      <td className="text-ink-soft">#{release.createrId}</td>
-                      <td
-                        className="max-w-[220px] truncate text-[12px] text-ink-soft"
-                        title={release.remark ?? ''}
-                      >
-                        {release.remark || <span className="text-ink-mute">—</span>}
-                      </td>
-                      <td className="whitespace-nowrap text-[12px] text-ink-soft">
-                        {formatTime(release.pushedMs ?? release.createMs)}
-                        <span className="ml-1.5 text-ink-mute">
-                          {relativeTime(release.pushedMs ?? release.createMs)}
-                        </span>
-                      </td>
-                      <td className="col-sticky-right whitespace-nowrap">
-                        <div className="flex justify-end gap-1">
-                          <button
-                            className="btn btn-ghost btn-sm !px-1.5"
-                            onClick={() => openCompare(release)}
-                            disabled={byVersion.length < 2}
-                            title={
-                              byVersion.length < 2 ? '至少需要两个版本才能对比' : '和其它版本对比'
-                            }
-                          >
-                            <IconDiff size={13} />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-sm !px-1.5"
-                            onClick={() => setViewing(release)}
-                            title="查看内容"
-                          >
-                            <IconEye size={13} />
-                          </button>
-                          <button
-                            className="btn btn-sm !px-2"
-                            onClick={() => onRollback(release)}
-                            disabled={isLatest}
-                            title={isLatest ? '这已经是线上版本' : '把这个版本原样重推一次'}
-                          >
-                            <IconUndo size={13} /> 回滚
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+          <div className="border-t border-line">
+            <SpecTable<Release>
+              pageKey="uiam.gateway.releases"
+              columns={columns}
+              dataSource={pageRows}
+              rowKey="id"
+              fill={false}
+              sortable={false}
+              columnFilters={columnFilters}
+              onColumnFiltersChange={setColumnFilters}
+              toolbarLeft={<Badge tone="neutral">{releases.length} 个版本</Badge>}
+              pagination={{
+                current: page,
+                pageSize,
+                total: filtered.length,
+                showSizeChanger: true,
+                onChange: (next, size) => {
+                  if (size !== pageSize) {
+                    setPageSize(size)
+                    setPage(1)
+                  } else {
+                    setPage(next)
+                  }
+                },
+              }}
+              locale={{
+                emptyText: (
+                  <EmptyState
+                    title="没有匹配的版本"
+                    description="换个筛选条件，或清空表头漏斗。"
+                  />
+                ),
+              }}
+            />
           </div>
         )}
       </Section>
@@ -191,7 +280,7 @@ export function ReleasesTab({
               <span>·</span>
               <span>{formatTime(viewing.pushedMs ?? viewing.createMs)}</span>
               {viewing.pushed ? (
-                <Badge tone="ok">已推送</Badge>
+                <Badge tone="success">已推送</Badge>
               ) : (
                 <Badge tone="warn">未推送</Badge>
               )}
@@ -362,10 +451,10 @@ function CompareModal({
       {base && target ? (
         <>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[11.5px] text-ink-mute">
-            <Badge tone="mute">v{base.version}</Badge>
+            <Badge tone="neutral">v{base.version}</Badge>
             <span className="mono">{shortChecksum(base.checksum)}</span>
             <span>→</span>
-            <Badge tone="brand">v{target.version}</Badge>
+            <Badge tone="accent">v{target.version}</Badge>
             <span className="mono">{shortChecksum(target.checksum)}</span>
             {base.version === target.version && (
               <span className="text-warn">两侧是同一版本，差异会为空</span>

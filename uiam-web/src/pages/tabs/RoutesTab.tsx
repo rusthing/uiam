@@ -7,19 +7,23 @@
  *
  * 想更直观地改顺序请用拓扑图（同一个 tab 的「图形」视图），它把顺序画成纵向位置；
  * 这个表格保留下来，是因为十几条路由横着扫比看图快。
+ *
+ * 表格走母版 `SpecTable`：分组仍在页面（每个监听器一个 section），列筛选、列设置、
+ * 密度、分页交给母版；筛选用 `filterSpecRows` 在内存里过，与拼参数同一套口径。
  */
 import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
-import { useColumnWidth } from '../../lib/use-column-width'
 import { describeAddrs, describeMatcher, describeTo, shadowedBy } from '../../lib/format'
 import { asRoutePayload } from '../../lib/payload'
 import type { Listener, Route } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { RouteForm } from '../../components/RouteForm'
-import { Switch } from '../../components/Switch'
 import { useToast } from '../../components/Toast'
-import { Badge, Empty, Section, Spinner } from '../../components/ui'
+import { Badge, EmptyState, Switch } from '../../components/ui/primitives'
 import { IconCopy, IconEdit, IconImport, IconPlus, IconTrash } from '../../components/icons'
+import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import type { ColumnFilterValues } from '../../components/crud/column-filter'
+import { Section } from '../../components/ui'
 
 export function RoutesTab({
   listeners,
@@ -40,12 +44,12 @@ export function RoutesTab({
   onChanged: () => void
 }) {
   const toast = useToast()
-  /** 操作列收敛到内容宽后，状态列的右固定偏移按实测宽度跟随 */
-  const [actionHeadRef, actionWidth] = useColumnWidth()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Route | null>(null)
   const [presetListenerId, setPresetListenerId] = useState<string | undefined>(undefined)
   const [removing, setRemoving] = useState<Route | null>(null)
+  /** 每个监听器一张表，筛选状态按监听器分开存（分组之间互不影响）。 */
+  const [filtersByGroup, setFiltersByGroup] = useState<Record<string, ColumnFilterValues>>({})
 
   const grouped = useMemo(() => {
     return listeners.map((listener) => ({
@@ -89,17 +93,112 @@ export function RoutesTab({
     }
   }
 
+  const columns: SpecColumn<Route>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        dataIndex: 'name',
+        title: '名称',
+        width: 150,
+        fixed: 'left',
+        className: 'font-medium text-ink',
+        filter: { required: true, placeholder: '名称包含…' },
+      },
+      {
+        key: 'matcher',
+        title: '匹配条件',
+        minWidth: 260,
+        filter: { field: 'matcher_json', placeholder: '匹配式包含…' },
+        render: (_value, route) => {
+          const prev = routes
+            .filter((r) => r.listenerId === route.listenerId)
+            .sort((a, b) => a.sortNo - b.sortNo || a.id.localeCompare(b.id))
+            .find((r) => r.sortNo < route.sortNo)
+          const shadowed = Boolean(
+            prev && prev.enabled && route.enabled && shadowedBy(prev.matcherJson, route.matcherJson),
+          )
+          return (
+            <div className="flex flex-col gap-0.5">
+              <span className="mono text-[11.5px] text-ink-soft">{describeMatcher(route.matcherJson)}</span>
+              {shadowed && (
+                <span className="text-[11px] text-warn">
+                  上一条「{describeMatcher(prev?.matcherJson)}」会吃掉这条
+                </span>
+              )}
+              {route.auth === true && !route.apiJson && (
+                <span className="text-[11px] text-warn">需认证 · 需令牌</span>
+              )}
+              {route.auth === false && !route.apiJson && (
+                <span className="text-[11px] text-ink-soft">显式免认证</span>
+              )}
+              {route.apiJson && <span className="text-[11px] text-accent">旧开放 API · SM2 验签</span>}
+            </div>
+          )
+        },
+      },
+      {
+        key: 'to',
+        title: '转发目标',
+        minWidth: 220,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { field: 'to_json', placeholder: '目标包含…' },
+        render: (_value, route) => describeTo(route.toJson),
+      },
+      {
+        key: 'enabled',
+        dataIndex: 'enabled',
+        title: '状态',
+        width: 110,
+        fixed: 'right',
+        hideable: false,
+        toggle: true,
+        filter: true,
+        render: (_value, route) => (
+          <Switch
+            checked={route.enabled}
+            onChange={() => void toggle(route)}
+            ariaLabel="启用路由"
+            onText="启用"
+            offText="停用"
+          />
+        ),
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 128,
+        fixed: 'right',
+        hideable: false,
+        align: 'right',
+        render: (_value, route) => (
+          <div className="flex justify-end gap-1">
+            <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => onCopyRoute(route)} title="复制路由">
+              <IconCopy size={13} />
+            </button>
+            <button className="btn btn-ghost btn-sm !px-1.5" onClick={() => openEdit(route)} title="编辑">
+              <IconEdit size={13} />
+            </button>
+            <button
+              className="btn btn-ghost btn-sm !px-1.5 text-ink-mute hover:text-danger"
+              onClick={() => setRemoving(route)}
+              title="删除"
+            >
+              <IconTrash size={13} />
+            </button>
+          </div>
+        ),
+      },
+    ],
+    [routes],
+  )
+
   if (loading) {
-    return (
-      <div className="flex items-center gap-2 px-1 py-10 text-[13px] text-ink-mute">
-        <Spinner size={14} /> 加载中…
-      </div>
-    )
+    return <div className="px-1 py-10 text-center text-[13px] text-muted">加载中…</div>
   }
 
   if (listeners.length === 0) {
     return (
-      <Empty
+      <EmptyState
         title="先建监听器，再建路由"
         description="路由挂在监听器下，生成配置时按监听器归组。"
       />
@@ -109,138 +208,74 @@ export function RoutesTab({
   return (
     <>
       <div className="grid gap-4">
-        {grouped.map(({ listener, routes: rows }) => (
-          <Section
-            key={listener.id}
-            title={
-              <span className="flex items-center gap-2">
-                <Badge tone={listener.kind === 1 ? 'brand' : 'warn'}>
-                  {listener.kind === 1 ? 'HTTP' : 'TCP'}
-                </Badge>
-                <span className="mono text-[12px] text-ink-soft">
-                  {describeAddrs(listener.addrsJson).join(' · ') || '未配置地址'}
+        {grouped.map(({ listener, routes: rows }) => {
+          const filters = filtersByGroup[listener.id] ?? {}
+          const filtered = filterSpecRows(rows, columns, filters, (route, key) => {
+            if (key === 'matcher') return describeMatcher(route.matcherJson)
+            if (key === 'to') return describeTo(route.toJson)
+            return (route as unknown as Record<string, unknown>)[key]
+          })
+          return (
+            <Section
+              key={listener.id}
+              title={
+                <span className="flex items-center gap-2">
+                  <Badge tone={listener.kind === 1 ? 'accent' : 'warn'}>
+                    {listener.kind === 1 ? 'HTTP' : 'TCP'}
+                  </Badge>
+                  <span className="mono text-[12px] text-ink-soft">
+                    {describeAddrs(listener.addrsJson).join(' · ') || '未配置地址'}
+                  </span>
+                  {!listener.enabled && <Badge tone="neutral">监听器已停用</Badge>}
                 </span>
-                {!listener.enabled && <Badge tone="mute">监听器已停用</Badge>}
-              </span>
-            }
-            description={`${rows.length} 条路由，按顺序匹配，先命中先生效`}
-            actions={
-              <div className="flex items-center gap-1.5">
-                <button
-                  className="btn btn-sm"
-                  disabled={!clipboardName}
-                  onClick={() => onPasteRoute(listener.id)}
-                  title={
-                    clipboardName
-                      ? `把剪贴板里的「${clipboardName}」粘到这个监听器`
-                      : '剪贴板里还没有路由'
+              }
+              description={`${rows.length} 条路由，按顺序匹配，先命中先生效`}
+              actions={
+                <div className="flex items-center gap-1.5">
+                  <button
+                    className="btn btn-sm"
+                    disabled={!clipboardName}
+                    onClick={() => onPasteRoute(listener.id)}
+                    title={
+                      clipboardName ? `把剪贴板里的「${clipboardName}」粘到这个监听器` : '剪贴板里还没有路由'
+                    }
+                  >
+                    <IconImport size={13} /> 粘贴路由
+                  </button>
+                  <button className="btn btn-sm" onClick={() => openCreate(listener.id)}>
+                    <IconPlus size={13} /> 新建路由
+                  </button>
+                </div>
+              }
+            >
+              <div className="border-t border-line">
+                <SpecTable<Route>
+                  pageKey="uiam.gateway.routes"
+                  columns={columns}
+                  dataSource={filtered}
+                  rowKey="id"
+                  fill={false}
+                  sortable={false}
+                  columnFilters={filters}
+                  onColumnFiltersChange={(next) =>
+                    setFiltersByGroup((prev) => ({ ...prev, [listener.id]: next }))
                   }
-                >
-                  <IconImport size={13} /> 粘贴路由
-                </button>
-                <button className="btn btn-sm" onClick={() => openCreate(listener.id)}>
-                  <IconPlus size={13} /> 新建路由
-                </button>
+                  locale={{
+                    emptyText:
+                      rows.length === 0 ? (
+                        <EmptyState
+                          title="该监听器下还没有路由"
+                          description="没有路由时，所有请求会落到 404。"
+                        />
+                      ) : (
+                        <EmptyState title="没有匹配的路由" description="换个筛选条件，或清空表头漏斗。" />
+                      ),
+                  }}
+                />
               </div>
-            }
-          >
-            {rows.length === 0 ? (
-              <p className="px-5 py-6 text-center text-[12.5px] text-ink-mute">
-                该监听器下还没有路由，所有请求会落到 404。
-              </p>
-            ) : (
-              <div className="table-wrap m-4">
-                <table className="tbl">
-                  <thead>
-                    <tr>
-                      <th className="col-sticky-left w-[140px]">名称</th>
-                      <th>匹配条件</th>
-                      <th>转发目标</th>
-                      <th className="col-sticky-right-2 w-[110px]" style={{ right: actionWidth }}>
-                        状态
-                      </th>
-                      <th ref={actionHeadRef} className="col-sticky-right w-px whitespace-nowrap text-right">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((route, index) => {
-                      const prev = index > 0 ? rows[index - 1] : undefined
-                      const shadowed = Boolean(
-                        prev &&
-                          prev.enabled &&
-                          route.enabled &&
-                          shadowedBy(prev.matcherJson, route.matcherJson),
-                      )
-                      return (
-                        <tr key={route.id}>
-                          <td className="col-sticky-left font-medium text-ink">{route.name}</td>
-                          <td>
-                            <div className="flex flex-col gap-0.5">
-                              <span className="mono text-[11.5px] text-ink-soft">
-                                {describeMatcher(route.matcherJson)}
-                              </span>
-                              {shadowed && (
-                                <span className="text-[11px] text-warn">
-                                  上一条「{describeMatcher(prev?.matcherJson)}」会吃掉这条
-                                </span>
-                              )}
-                              {route.auth === true && !route.apiJson && (
-                                <span className="text-[11px] text-warn">需认证 · 需令牌</span>
-                              )}
-                              {route.auth === false && !route.apiJson && (
-                                <span className="text-[11px] text-ink-soft">显式免认证</span>
-                              )}
-                              {route.apiJson && (
-                                <span className="text-[11px] text-brand">旧开放 API · SM2 验签</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="mono text-[11.5px] text-ink-soft">
-                            {describeTo(route.toJson)}
-                          </td>
-                          <td className="col-sticky-right-2" style={{ right: actionWidth }}>
-                            <Switch
-                              on={route.enabled}
-                              onChange={() => void toggle(route)}
-                              label="启用路由"
-                              onText="启用"
-                              offText="停用"
-                            />
-                          </td>
-                          <td className="col-sticky-right whitespace-nowrap">
-                            <div className="flex justify-end gap-1">
-                              <button
-                                className="btn btn-ghost btn-sm !px-1.5"
-                                onClick={() => onCopyRoute(route)}
-                                title="复制路由"
-                              >
-                                <IconCopy size={13} />
-                              </button>
-                              <button
-                                className="btn btn-ghost btn-sm !px-1.5"
-                                onClick={() => openEdit(route)}
-                                title="编辑"
-                              >
-                                <IconEdit size={13} />
-                              </button>
-                              <button
-                                className="btn btn-ghost btn-sm !px-1.5 text-ink-mute hover:text-danger"
-                                onClick={() => setRemoving(route)}
-                                title="删除"
-                              >
-                                <IconTrash size={13} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
-        ))}
+            </Section>
+          )
+        })}
       </div>
 
       <RouteForm

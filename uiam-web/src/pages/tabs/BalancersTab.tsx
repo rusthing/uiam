@@ -6,19 +6,22 @@
  *
  * 启停在状态列的开关上，不在表单里。表单已抽到 `components/BalancerForm`，
  * 图里的节点也用同一个。
+ *
+ * 表格走母版 `SpecTable`，列筛选/列设置/密度/分页由它负责；本页只声明列。
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
-import { useColumnWidth } from '../../lib/use-column-width'
 import { describeBalancer, referencedBalancer } from '../../lib/format'
 import { asBalancerPayload } from '../../lib/payload'
 import type { Balancer, Route } from '../../lib/types'
 import { BalancerForm } from '../../components/BalancerForm'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { Switch } from '../../components/Switch'
 import { useToast } from '../../components/Toast'
-import { Empty, Section, Spinner } from '../../components/ui'
+import { Badge, EmptyState, Switch } from '../../components/ui/primitives'
 import { IconEdit, IconPlus, IconTrash } from '../../components/icons'
+import { SpecTable, filterSpecRows, type SpecColumn } from '../../components/SpecTable'
+import type { ColumnFilterValues } from '../../components/crud/column-filter'
+import { Section } from '../../components/ui'
 
 export function BalancersTab({
   gatewayId,
@@ -34,14 +37,14 @@ export function BalancersTab({
   onChanged: () => void
 }) {
   const toast = useToast()
-  /** 操作列收敛到内容宽后，状态列的右固定偏移按实测宽度跟随 */
-  const [actionHeadRef, actionWidth] = useColumnWidth()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Balancer | null>(null)
   const [removing, setRemoving] = useState<Balancer | null>(null)
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
-  const refCount = (name: string) =>
-    routes.filter((r) => referencedBalancer(r.toJson) === name).length
+  const refCount = (name: string) => routes.filter((r) => referencedBalancer(r.toJson) === name).length
 
   const toggle = async (balancer: Balancer) => {
     try {
@@ -64,6 +67,130 @@ export function BalancersTab({
     }
   }
 
+  const columns: SpecColumn<Balancer>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        dataIndex: 'name',
+        title: '名称',
+        width: 160,
+        fixed: 'left',
+        className: 'mono font-medium text-ink',
+        filter: { required: true, placeholder: '名称包含…' },
+      },
+      {
+        key: 'type',
+        title: '类型',
+        width: 120,
+        filter: { field: 'config_json', placeholder: '类型包含…' },
+        render: (_value, balancer) => <Badge tone="neutral">{describeBalancer(balancer.configJson).type}</Badge>,
+      },
+      {
+        key: 'backends',
+        title: '后端 / 服务',
+        minWidth: 260,
+        filter: { field: 'config_json', placeholder: '后端包含…' },
+        render: (_value, balancer) => {
+          const info = describeBalancer(balancer.configJson)
+          if (info.backends.length === 0) return <span className="text-[11.5px] text-muted">—</span>
+          return (
+            <div className="flex flex-wrap gap-1">
+              {info.backends.slice(0, 4).map((b, i) => (
+                <span
+                  key={i}
+                  className="mono rounded-md border border-line bg-sunken px-1.5 py-0.5 text-[11.5px] text-ink-soft"
+                >
+                  {b}
+                </span>
+              ))}
+              {info.backends.length > 4 && (
+                <span className="text-[11.5px] text-muted">+{info.backends.length - 4}</span>
+              )}
+            </div>
+          )
+        },
+      },
+      {
+        key: 'refCount',
+        title: '引用',
+        width: 90,
+        align: 'right',
+        filter: { type: 'number', required: true, placeholder: '条数' },
+        render: (_value, balancer) => {
+          const used = refCount(balancer.name)
+          return used > 0 ? (
+            <span className="text-ink-soft">{used}</span>
+          ) : (
+            <span className="text-[11.5px] text-warn" title="渲染时会给出告警">
+              未被引用
+            </span>
+          )
+        },
+      },
+      {
+        key: 'enabled',
+        dataIndex: 'enabled',
+        title: '状态',
+        width: 110,
+        fixed: 'right',
+        hideable: false,
+        toggle: true,
+        filter: true,
+        render: (_value, balancer) => (
+          <Switch
+            checked={balancer.enabled}
+            onChange={() => void toggle(balancer)}
+            ariaLabel={`启用 ${balancer.name}`}
+            onText="启用"
+            offText="停用"
+          />
+        ),
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 96,
+        fixed: 'right',
+        hideable: false,
+        align: 'right',
+        render: (_value, balancer) => (
+          <div className="flex justify-end gap-1">
+            <button
+              className="btn btn-ghost btn-sm !px-1.5"
+              onClick={() => {
+                setEditing(balancer)
+                setOpen(true)
+              }}
+              title="编辑"
+            >
+              <IconEdit size={13} />
+            </button>
+            <button
+              className="btn btn-ghost btn-sm !px-1.5 text-ink-mute hover:text-danger"
+              onClick={() => setRemoving(balancer)}
+              title="删除"
+            >
+              <IconTrash size={13} />
+            </button>
+          </div>
+        ),
+      },
+    ],
+    [routes],
+  )
+
+  const filtered = useMemo(
+    () =>
+      filterSpecRows(balancers, columns, columnFilters, (balancer, key) => {
+        if (key === 'refCount') return refCount(balancer.name)
+        if (key === 'type') return describeBalancer(balancer.configJson).type
+        if (key === 'backends') return describeBalancer(balancer.configJson).backends.join(' ')
+        return (balancer as unknown as Record<string, unknown>)[key]
+      }),
+    [balancers, columns, columnFilters, routes],
+  )
+  const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize)
+
   return (
     <>
       <Section
@@ -81,105 +208,55 @@ export function BalancersTab({
           </button>
         }
       >
-        {loading ? (
-          <div className="flex items-center gap-2 px-5 py-10 text-[13px] text-ink-mute">
-            <Spinner size={14} /> 加载中…
-          </div>
-        ) : balancers.length === 0 ? (
-          <Empty
-            title="还没有负载均衡器"
-            description="路由可以直接指向目标地址；需要多个后端或服务发现时再建负载均衡器。"
+        <div className="border-t border-line">
+          <SpecTable<Balancer>
+            pageKey="uiam.gateway.balancers"
+            columns={columns}
+            dataSource={pageRows}
+            rowKey="id"
+            loading={loading}
+            fill={false}
+            sortable={false}
+            columnFilters={columnFilters}
+            onColumnFiltersChange={(next) => {
+              setColumnFilters(next)
+              setPage(1)
+            }}
+            toolbarLeft={
+              <>
+                <Badge tone="neutral">{balancers.length} 个</Badge>
+                {Object.keys(columnFilters).length > 0 ? (
+                  <span className="text-[11.5px] text-muted">筛出 {filtered.length} 个</span>
+                ) : null}
+              </>
+            }
+            pagination={{
+              current: page,
+              pageSize,
+              total: filtered.length,
+              showSizeChanger: true,
+              onChange: (next, size) => {
+                if (size !== pageSize) {
+                  setPageSize(size)
+                  setPage(1)
+                } else {
+                  setPage(next)
+                }
+              },
+            }}
+            locale={{
+              emptyText:
+                balancers.length === 0 ? (
+                  <EmptyState
+                    title="还没有负载均衡器"
+                    description="路由可以直接指向目标地址；需要多个后端或服务发现时再建负载均衡器。"
+                  />
+                ) : (
+                  <EmptyState title="没有匹配的负载均衡器" description="换个筛选条件，或清空表头漏斗。" />
+                ),
+            }}
           />
-        ) : (
-          <div className="table-wrap m-4">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th className="col-sticky-left w-[150px]">名称</th>
-                  <th className="w-[110px]">类型</th>
-                  <th>后端 / 服务</th>
-                  <th className="w-[80px]">引用</th>
-                  <th className="col-sticky-right-2 w-[110px]" style={{ right: actionWidth }}>
-                    状态
-                  </th>
-                  <th ref={actionHeadRef} className="col-sticky-right w-px whitespace-nowrap text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {balancers.map((balancer) => {
-                  const info = describeBalancer(balancer.configJson)
-                  const used = refCount(balancer.name)
-                  return (
-                    <tr key={balancer.id}>
-                      <td className="col-sticky-left mono font-medium text-ink">{balancer.name}</td>
-                      <td>{info.type}</td>
-                      <td>
-                        <div className="flex flex-wrap gap-1">
-                          {info.backends.length === 0 ? (
-                            <span className="text-[11.5px] text-ink-mute">—</span>
-                          ) : (
-                            info.backends.slice(0, 4).map((b, i) => (
-                              <span
-                                key={i}
-                                className="mono rounded-md border border-line bg-surface-sunken px-1.5 py-0.5 text-[11.5px] text-ink-soft"
-                              >
-                                {b}
-                              </span>
-                            ))
-                          )}
-                          {info.backends.length > 4 && (
-                            <span className="text-[11.5px] text-ink-mute">
-                              +{info.backends.length - 4}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        {used > 0 ? (
-                          <span className="text-ink-soft">{used}</span>
-                        ) : (
-                          <span className="text-[11.5px] text-warn" title="渲染时会给出告警">
-                            未被引用
-                          </span>
-                        )}
-                      </td>
-                      <td className="col-sticky-right-2" style={{ right: actionWidth }}>
-                        <Switch
-                          on={balancer.enabled}
-                          onChange={() => void toggle(balancer)}
-                          label={`启用 ${balancer.name}`}
-                          onText="启用"
-                          offText="停用"
-                        />
-                      </td>
-                      <td className="col-sticky-right whitespace-nowrap">
-                        <div className="flex justify-end gap-1">
-                          <button
-                            className="btn btn-ghost btn-sm !px-1.5"
-                            onClick={() => {
-                              setEditing(balancer)
-                              setOpen(true)
-                            }}
-                            title="编辑"
-                          >
-                            <IconEdit size={13} />
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-sm !px-1.5 text-ink-mute hover:text-danger"
-                            onClick={() => setRemoving(balancer)}
-                            title="删除"
-                          >
-                            <IconTrash size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        </div>
       </Section>
 
       <BalancerForm

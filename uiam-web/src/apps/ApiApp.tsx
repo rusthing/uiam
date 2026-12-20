@@ -18,8 +18,17 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
-import type { ApiCatalogDetail, ApiCatalogOverview, ApiCatalogPage, ApiCatalogRoute } from '../lib/types'
+import type {
+  ApiCatalogDetail,
+  ApiCatalogOverview,
+  ApiCatalogPage,
+  ApiCatalogRoute,
+  ApiCatalogService,
+} from '../lib/types'
 import { Drawer } from '../components/ui'
+import { Badge, EmptyState } from '../components/ui/primitives'
+import { SpecTable, filterSpecRows, type SpecColumn } from '../components/SpecTable'
+import type { ColumnFilterValues } from '../components/crud/column-filter'
 import { IconCheck, IconCopy, IconRefresh } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { copyText } from '../lib/clipboard'
@@ -27,6 +36,15 @@ import { flattenSchema, jsonContentSchema, refName, renderType } from './apiSche
 import type { FieldRow, JsonObject } from './apiSchema'
 
 const PAGE_SIZE = 50
+
+/** STATE_META.tone 是 `.tone-*` 的 CSS 词汇；kit Badge 用语义名，这里做一次映射 */
+const KIT_TONE: Record<string, 'success' | 'danger' | 'warn' | 'neutral'> = {
+  ok: 'success',
+  uncovered: 'danger',
+  stale: 'warn',
+  drift: 'danger',
+  unknown: 'neutral',
+}
 
 const STATE_META: Record<string, { label: string; tone: string; hint: string }> = {
   ok: { label: '已登记', tone: 'ok', hint: '代码与权限登记一致，网关按策略判权' },
@@ -47,21 +65,6 @@ const SOURCE_LABEL: Record<string, string> = {
 }
 
 /** 方法配色复用现有 badge 色调（没有单独的 blue/green，别自造一套） */
-function methodTone(method: string): 'brand' | 'ok' | 'warn' | 'danger' | 'mute' {
-  switch (method) {
-    case 'GET':
-      return 'brand'
-    case 'POST':
-      return 'ok'
-    case 'PUT':
-    case 'PATCH':
-      return 'warn'
-    case 'DELETE':
-      return 'danger'
-    default:
-      return 'mute'
-  }
-}
 
 function age(ms: number): string {
   if (ms < 1000) return '刚刚'
@@ -315,10 +318,218 @@ export function ApiApp() {
     }
   }, [])
 
-  const totalPages = useMemo(() => {
-    if (!page || page.pageSize <= 0) return 1
-    return Math.max(1, Math.ceil(page.total / page.pageSize))
-  }, [page])
+  const [serviceFilters, setServiceFilters] = useState<ColumnFilterValues>({})
+
+  const serviceColumns: SpecColumn<ApiCatalogService>[] = useMemo(
+    () => [
+      {
+        key: 'key',
+        dataIndex: 'key',
+        title: '服务',
+        width: 120,
+        fixed: 'left',
+        className: 'mono',
+        filter: { required: true, placeholder: '服务名包含…' },
+      },
+      {
+        key: 'registrySvc',
+        dataIndex: 'registrySvc',
+        title: '登记归属',
+        width: 150,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: false, placeholder: '登记服务名' },
+        render: (value) => (value ? String(value) : <span className="text-muted">—</span>),
+      },
+      {
+        key: 'total',
+        dataIndex: 'total',
+        title: '接口',
+        width: 96,
+        align: 'right',
+        className: 'mono',
+        filter: { type: 'number', required: true, placeholder: '条数' },
+        render: (value, row) =>
+          row.reachable ? String(value) : <span className="text-danger">拉取失败</span>,
+      },
+      {
+        key: 'coverage',
+        title: 'schema 覆盖',
+        width: 130,
+        filter: { type: 'number', required: true, placeholder: '%' },
+        render: (_v, row) => {
+          const ratio = row.total > 0 ? row.typed / row.total : 0
+          return (
+            <div className="mono">
+              {(ratio * 100).toFixed(1)}%
+              <div className="catalog-bar">
+                <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+              </div>
+            </div>
+          )
+        },
+      },
+      {
+        key: 'uncovered',
+        dataIndex: 'uncovered',
+        title: '权限欠账',
+        width: 100,
+        align: 'right',
+        className: 'mono',
+        filter: { type: 'number', required: true, placeholder: '条数' },
+        render: (value) =>
+          Number(value) > 0 ? (
+            <Badge tone="danger">{String(value)}</Badge>
+          ) : (
+            <span className="text-muted">0</span>
+          ),
+      },
+      {
+        key: 'stale',
+        dataIndex: 'stale',
+        title: '失效声明',
+        width: 100,
+        align: 'right',
+        className: 'mono',
+        filter: { type: 'number', required: true, placeholder: '条数' },
+        render: (value) =>
+          Number(value) > 0 ? (
+            <Badge tone="warn">{String(value)}</Badge>
+          ) : (
+            <span className="text-muted">0</span>
+          ),
+      },
+      {
+        key: 'drift',
+        dataIndex: 'drift',
+        title: '注解漂移',
+        width: 100,
+        align: 'right',
+        className: 'mono',
+        filter: { type: 'number', required: true, placeholder: '条数' },
+        render: (value) =>
+          Number(value) > 0 ? (
+            <Badge tone="danger">{String(value)}</Badge>
+          ) : (
+            <span className="text-muted">0</span>
+          ),
+      },
+      {
+        key: 'contract',
+        title: '契约',
+        minWidth: 220,
+        className: 'mono text-[11.5px] text-ink-soft',
+        filter: { required: false, placeholder: '契约路径或错误' },
+        render: (_v, row) => (
+          <>
+            {`/${row.key}/openapi.json`}
+            {row.error && <div className="text-danger">{row.error}</div>}
+          </>
+        ),
+      },
+    ],
+    [],
+  )
+
+  const serviceFiltered = useMemo(
+    () =>
+      filterSpecRows(overview?.services ?? [], serviceColumns, serviceFilters, (item, key) => {
+        if (key === 'coverage') return item.total > 0 ? (item.typed / item.total) * 100 : 0
+        if (key === 'contract') return `/${item.key}/openapi.json ${item.error ?? ''}`
+        return (item as unknown as Record<string, unknown>)[key]
+      }),
+    [overview, serviceColumns, serviceFilters],
+  )
+  const serviceRows = serviceFiltered
+
+  /**
+   * 接口目录是**服务端分页**（2922 条声明，一次只取 50 条），筛选条件必须走服务端，
+   * 所以这里不给列筛选：在当页上做本地过滤会给出错的「共 N 条」。
+   * 筛选入口是上面的查询行（服务 / 来源 / 关键字 / 状态统计）。
+   */
+  const catalogColumns: SpecColumn<ApiCatalogRoute>[] = useMemo(
+    () => [
+      {
+        key: 'method',
+        dataIndex: 'method',
+        title: '方法',
+        width: 82,
+        filter: false,
+        render: (value) => {
+          const method = String(value)
+          const tone =
+            method === 'GET'
+              ? 'success'
+              : method === 'POST'
+                ? 'accent'
+                : method === 'DELETE'
+                  ? 'danger'
+                  : 'warn'
+          return <Badge tone={tone}>{method}</Badge>
+        },
+      },
+      {
+        key: 'state',
+        dataIndex: 'state',
+        title: '状态',
+        width: 96,
+        filter: false,
+        render: (value) => {
+          const meta = STATE_META[String(value)] ?? STATE_META.unknown
+          return <Badge tone={KIT_TONE[meta.tone] ?? 'neutral'}>{meta.label}</Badge>
+        },
+      },
+      {
+        key: 'template',
+        dataIndex: 'template',
+        title: '路径',
+        minWidth: 320,
+        className: 'mono',
+        filter: false,
+        render: (value, row) => (
+          <>
+            <span style={{ wordBreak: 'break-all' }}>{String(value)}</span>
+            {row.hitFields && row.hitFields.length > 0 && (
+              <div className="catalog-summary">命中字段 {row.hitFields.join(' · ')}</div>
+            )}
+            {row.summary && <div className="catalog-summary">{row.summary}</div>}
+          </>
+        ),
+      },
+      {
+        key: 'svc',
+        dataIndex: 'svc',
+        title: '服务 / 模块',
+        width: 120,
+        className: 'mono',
+        filter: false,
+        render: (value, row) => (
+          <>
+            {String(value)}
+            <div className="catalog-summary">{row.module}</div>
+          </>
+        ),
+      },
+      {
+        key: 'accessPolicy',
+        dataIndex: 'accessPolicy',
+        title: '策略',
+        width: 100,
+        className: 'mono',
+        filter: false,
+        render: (value) => (value ? String(value) : <span className="text-muted">—</span>),
+      },
+      {
+        key: 'source',
+        dataIndex: 'source',
+        title: '来源',
+        width: 100,
+        className: 'catalog-summary',
+        filter: false,
+        render: (value) => SOURCE_LABEL[String(value)] ?? String(value),
+      },
+    ],
+    [],
+  )
 
   return (
     <div className="pane">
@@ -352,63 +563,32 @@ export function ApiApp() {
       </div>
 
       {showServices && overview && (
-        <div className="table-wrap catalog-services">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th style={{ width: 110 }}>服务</th>
-                <th style={{ width: 150 }}>登记归属</th>
-                <th style={{ width: 96 }}>接口</th>
-                <th style={{ width: 120 }}>schema 覆盖</th>
-                <th style={{ width: 90 }}>权限欠账</th>
-                <th style={{ width: 90 }}>失效声明</th>
-                <th style={{ width: 90 }}>注解漂移</th>
-                <th>契约</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overview.services.map((item) => {
-                const ratio = item.total > 0 ? item.typed / item.total : 0
-                return (
-                  <tr
-                    key={item.key}
-                    onClick={() => {
-                      setSvc(item.key)
-                      setPageNo(1)
-                    }}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    <td className="mono">{item.key}</td>
-                    <td className="mono catalog-summary">{item.registrySvc ?? '—'}</td>
-                    <td className="mono">{item.reachable ? item.total : '拉取失败'}</td>
-                    <td className="mono">
-                      {(ratio * 100).toFixed(1)}%
-                      <div className="catalog-bar">
-                        <span style={{ width: `${Math.round(ratio * 100)}%` }} />
-                      </div>
-                    </td>
-                    <td className="mono">
-                      {item.uncovered > 0 ? (
-                        <span className="badge badge-danger">{item.uncovered}</span>
-                      ) : (
-                        '0'
-                      )}
-                    </td>
-                    <td className="mono">
-                      {item.stale > 0 ? <span className="badge badge-warn">{item.stale}</span> : '0'}
-                    </td>
-                    <td className="mono">
-                      {item.drift > 0 ? <span className="badge badge-danger">{item.drift}</span> : '0'}
-                    </td>
-                    <td className="mono catalog-summary">
-                      {`/${item.key}/openapi.json`}
-                      {item.error && <div className="tone-danger">{item.error}</div>}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+        <div className="border-t border-line">
+          <SpecTable<ApiCatalogService>
+            pageKey="uiam.api.services"
+            columns={serviceColumns}
+            dataSource={serviceRows}
+            rowKey="key"
+            fill={false}
+            sortable={false}
+            columnFilters={serviceFilters}
+            onColumnFiltersChange={setServiceFilters}
+            toolbarLeft={
+              <>
+                <Badge tone="neutral">{overview.services.length} 个服务</Badge>
+                {Object.keys(serviceFilters).length > 0 ? (
+                  <span className="text-[11.5px] text-muted">筛出 {serviceFiltered.length} 个</span>
+                ) : null}
+              </>
+            }
+            onRow={(record) => ({
+              onClick: () => {
+                setSvc(record.key)
+                setPageNo(1)
+              },
+              style: { cursor: 'pointer' },
+            })}
+          />
         </div>
       )}
 
@@ -567,78 +747,36 @@ export function ApiApp() {
 
       {error && <div className="catalog-warn tone-danger">{error}</div>}
 
-      <div className="table-wrap catalog-table">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th style={{ width: 78 }}>方法</th>
-              <th style={{ width: 92 }}>状态</th>
-              <th>路径</th>
-              <th style={{ width: 110 }}>服务 / 模块</th>
-              <th style={{ width: 96 }}>策略</th>
-              <th style={{ width: 96 }}>来源</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page?.rows.map((row) => {
-              const meta = STATE_META[row.state] ?? STATE_META.unknown
-              return (
-                <tr
-                  key={`${row.svc}:${row.operationId}`}
-                  onClick={() => void onPick(row)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  <td>
-                    <span className={`badge badge-${methodTone(row.method)}`}>{row.method}</span>
-                  </td>
-                  <td>
-                    <span className={`badge badge-${meta.tone}`} title={meta.hint}>
-                      {meta.label}
-                    </span>
-                  </td>
-                  <td className="mono" style={{ wordBreak: 'break-all' }}>
-                    {row.template}
-                    {row.hitFields && row.hitFields.length > 0 && (
-                      <div className="catalog-summary">命中字段 {row.hitFields.join(' · ')}</div>
-                    )}
-                    {row.summary && <div className="catalog-summary">{row.summary}</div>}
-                  </td>
-                  <td className="mono">
-                    {row.svc}
-                    <div className="catalog-summary">{row.module}</div>
-                  </td>
-                  <td className="mono">{row.accessPolicy ?? '—'}</td>
-                  <td className="catalog-summary">{SOURCE_LABEL[row.source] ?? row.source}</td>
-                </tr>
-              )
-            })}
-            {page && page.rows.length === 0 && !loading && (
-              <tr>
-                <td colSpan={6} className="catalog-empty">
-                  没有匹配的接口
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div className="border-t border-line">
+        <SpecTable<ApiCatalogRoute>
+          pageKey="uiam.api.catalog"
+          columns={catalogColumns}
+          dataSource={page?.rows ?? []}
+          rowKey={(row) => `${row.svc}:${row.operationId}`}
+          fill={false}
+          sortable={false}
+          loading={loading}
+          minWidth={1080}
+          onRow={(record) => ({
+            onClick: () => void onPick(record),
+            style: { cursor: 'pointer' },
+          })}
+          pagination={{
+            current: pageNo,
+            pageSize: PAGE_SIZE,
+            total: page?.total ?? 0,
+            onChange: (next) => setPageNo(next),
+          }}
+          locale={{
+            emptyText: (
+              <EmptyState
+                title="没有匹配的接口"
+                description="换个服务、来源或关键字再试。"
+              />
+            ),
+          }}
+        />
       </div>
-
-      <div className="catalog-pager">
-        <button className="btn btn-sm" disabled={pageNo <= 1} onClick={() => setPageNo(pageNo - 1)}>
-          上一页
-        </button>
-        <span>
-          {pageNo} / {totalPages}
-        </span>
-        <button
-          className="btn btn-sm"
-          disabled={pageNo >= totalPages}
-          onClick={() => setPageNo(pageNo + 1)}
-        >
-          下一页
-        </button>
-      </div>
-
       <Drawer
         open={detail !== null || detailError !== null || detailPending}
         onClose={() => {
