@@ -105,10 +105,11 @@ export type LayoutScope =
  * v9 加回数字时钟；v10 按反馈把数字时钟定为一格、天气定为两格（2×1）；
  * v11 补上「当前用户」卡片；v12 补上「我的消息」「我的报警」；
  * v13 将两张消息卡合并为一个「通知」组件，并移除旧 id；
- * v14 修正 v13 SQL 把通知卡放到 y=200 导致落在可视区域外的问题。
+ * v14 修正 v13 SQL 把通知卡放到 y=200 导致落在可视区域外的问题；
+ * v15 补上「待办」卡片：OA 待办要能从桌面直接看见，不只挂在顶栏弹层里。
  * 用版本号而不是「每次缺了就补」，是为了让用户手动移除的卡片不会被反复加回来。
  */
-const VERSION = 14
+const VERSION = 15
 /** 从旧版本升级时一次性补进桌面的新组件 */
 const INTRODUCED_IN_V4: WidgetId[] = ['weather', 'calendar']
 const INTRODUCED_IN_V9: WidgetId[] = ['clock-digital']
@@ -116,6 +117,8 @@ const INTRODUCED_IN_V11: WidgetId[] = ['user']
 // v13 起消息/报警两卡合并为「通知」；旧 id（my-messages/my-alarms）已不在组件字典里，
 // 历史存档残留由 upgradeToV13 过滤后补 notifications，不再作为待追加组件。
 const INTRODUCED_IN_V13: WidgetId[] = ['notifications']
+/** v15 补进桌面：桌面待办卡片 */
+const INTRODUCED_IN_V15: WidgetId[] = ['todo']
 /** v8 里调整尺寸的组件 */
 const RESIZED_IN_V8: WidgetId[] = ['weather', 'clock', 'calendar']
 /** v10 里调整尺寸的组件 */
@@ -135,6 +138,7 @@ const BUILTIN_DEFS: WidgetDef[] = [
   { id: 'apps', source: 'uiam', code: 'apps', name: '快捷应用', desc: '一键打开常用管理应用', category: '快捷', size: 'large', sizes: ['medium', 'large'], renderType: 'builtin', renderTarget: null, sortOrder: 50, enabled: true },
   { id: 'user', source: 'uiam', code: 'user', name: '当前用户', desc: '查看登录账号与会话状态', category: '快捷', size: 'medium', sizes: ['small', 'medium', 'large'], renderType: 'builtin', renderTarget: null, sortOrder: 51, enabled: true },
   { id: 'notifications', source: 'uiam', code: 'notifications', name: '通知', desc: '在一个面板里查看消息与报警，支持筛选、搜索和全部已读', category: '消息', size: 'large', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 52, enabled: true },
+  { id: 'todo', source: 'uiam', code: 'todo', name: '待办', desc: '桌面上直接办待签收与已签收的任务，并看我发起走到哪一步', category: '工作', size: 'medium', sizes: ['small', 'medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 53, enabled: true },
   { id: 'nodes', source: 'uiam', code: 'nodes', name: '实例状态', desc: '扫一眼各实例的运行状态', category: '概览', size: 'large', sizes: ['medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 60, enabled: true },
   { id: 'releases', source: 'uiam', code: 'releases', name: '最近发布', desc: '查看最近的发布与推送结果', category: '发布', size: 'medium', sizes: ['medium', 'large', 'xl'], renderType: 'builtin', renderTarget: null, sortOrder: 70, enabled: true },
   { id: 'unpushed', source: 'uiam', code: 'unpushed', name: '未推送', desc: '查看还差多少次配置推送', category: '发布', size: 'small', sizes: ['small', 'medium'], renderType: 'builtin', renderTarget: null, sortOrder: 71, enabled: true },
@@ -185,6 +189,7 @@ const DEFAULT_ORDER: Array<Pick<LayoutItem, 'id' | 'size'>> = [
   { id: 'clock-digital', size: 'small' },
   { id: 'calendar', size: 'small' },
   { id: 'user', size: 'medium' },
+  { id: 'todo', size: 'medium' },
   { id: 'notifications', size: 'large' },
   { id: 'count', size: 'small' },
   { id: 'enabled', size: 'small' },
@@ -484,7 +489,25 @@ function upgradeToV10(items: LayoutItem[]): LayoutItem[] {
   return next
 }
 
+/** 存档声明的版本号；纯数组（v1）与坏数据都按 1 处理 */
+function storedVersion(raw: unknown): number {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return Number((raw as { version?: unknown }).version) || 1
+  }
+  return 1
+}
+
+/**
+ * 存档归一入口：先按老版本迁移到 v14 形态，再按存档版本判断是否补 v15 的待办卡。
+ * 判断用「存档里的版本」而不是迁移结果的版本，这样用户主动删掉待办卡后不会被加回来。
+ */
 export function normalizeState(raw: unknown): LayoutState {
+  const state = migrateState(raw)
+  if (storedVersion(raw) >= 15) return state
+  return { version: VERSION, items: appendNewItems(state.items, INTRODUCED_IN_V15) }
+}
+
+function migrateState(raw: unknown): LayoutState {
   // v2/v3/v4：{ version, free?, items }
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const state = raw as { version?: unknown; free?: unknown; items?: unknown }

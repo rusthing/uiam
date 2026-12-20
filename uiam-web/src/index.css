@@ -6751,6 +6751,28 @@ html[data-fx='lite'] .mb-notify-pop, html[data-fx='lite'] .wm-skeleton { animati
 .widget[data-id='notifications'] { --wg-aura: rgba(10, 132, 255, 0.17); }
 .gp-visual[data-id='notifications'] { background: linear-gradient(150deg, rgba(10, 132, 255, 0.26), rgba(255, 94, 88, 0.12)); }
 
+/* 桌面待办卡：一条任务一行，标题 + 应用域 + 签收态 + 到期提示 */
+.tw-row {
+  display: flex; align-items: center; gap: 7px; width: 100%; min-height: 43px;
+  padding: 7px 8px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--wg-t1); font: inherit; text-align: left; cursor: pointer;
+}
+.tw-row:hover { background: color-mix(in srgb, var(--wg-line) 58%, transparent); }
+.tw-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.tw-row-title { font-size: 11.5px; opacity: 0.86; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-row:hover .tw-row-title { opacity: 1; }
+.tw-row-sub { font-size: 9.5px; opacity: 0.56; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-row-tag {
+  flex: none; padding: 1px 6px; border-radius: 999px; font-size: 9px; line-height: 1.6;
+  color: var(--wg-accent); background: color-mix(in srgb, var(--wg-accent) 13%, transparent);
+}
+.tw-row-tag.is-claimed { color: var(--wg-t1); background: color-mix(in srgb, var(--wg-line) 80%, transparent); opacity: 0.8; }
+.tw-row-due { flex: none; font-size: 9px; opacity: 0.6; }
+.tw-row-due.is-late { color: var(--danger); opacity: 1; }
+.nc-widget.size-medium .tw-row-due { display: none; }
+.widget[data-id='todo'] { --wg-aura: rgba(52, 199, 89, 0.16); }
+.gp-visual[data-id='todo'] { background: linear-gradient(150deg, rgba(52, 199, 89, 0.24), rgba(10, 132, 255, 0.14)); }
+
 /* 独立通知大窗 */
 .nc-window-layer { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; z-index: 9850; }
 .nc-window-scrim { position: absolute; inset: 0; background: rgba(10, 14, 22, 0.44); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); animation: nc-fade 0.18s ease both; }

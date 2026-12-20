@@ -69,6 +69,7 @@ const WIDGET_APP: Partial<Record<WidgetId, string>> = {
   count: 'gateway',
   enabled: 'gateway',
   user: 'profile',
+  todo: 'smw',
   nodes: 'gateway',
   releases: 'gateway',
   unpushed: 'gateway',

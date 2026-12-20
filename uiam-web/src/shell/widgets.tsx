@@ -36,6 +36,9 @@ import { useOverview, type ReleaseRow } from './overview'
 import { useShellActions } from './state'
 import { WIDGET_DEFS, type WidgetDef, type WidgetId, type WidgetSize } from './useWidgetLayout'
 import { useMyMessages, myMessages } from '../lib/myMessages'
+import { useMyTodos, myTodos } from '../lib/myTodos'
+import { useMyStarted, myStarted } from '../lib/myStarted'
+import { todoDue } from '../lib/todo-due'
 import { MessageKindIcon, NotificationRow } from './MessageFeed'
 import { openNotificationWindow } from './NotificationWindow'
 
@@ -1236,6 +1239,144 @@ function GenericDataWidget({ def, size }: { def: WidgetDef; size: WidgetSize }) 
   )
 }
 
+/* ---------- 待办 ---------- */
+
+function TodoIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 6.5 6 8.5 9.5 5" />
+      <path d="M4 17.5 6 19.5 9.5 16" />
+      <path d="M12.5 7h7.5M12.5 18h7.5" />
+    </svg>
+  )
+}
+
+/**
+ * 桌面待办：口径与顶栏待办中心完全一致——同一个 store、同一个 `/smw/inbox` 聚合，
+ * 卡片只负责「把现在要办的事摆到桌面上」。任务不在卡片里办理：点一条进工作流任务页，
+ * 办理、退回、催办、整单审批链都在那边，桌面不另造一套状态。
+ */
+function TodoWidget({ size }: { size: WidgetSize }) {
+  const { navigateWin } = useShellActions()
+  const todo = useMyTodos()
+  const started = useMyStarted()
+  const total = todo.pending + todo.claimed
+  const rows = todo.items
+  const limit = size === 'medium' ? 2 : size === 'large' ? 4 : 6
+
+  // 「我发起的」不轮询，桌面第一次渲染拉一次就够；store 内部按登录态自己去重
+  useEffect(() => {
+    if (!started.loaded && !started.refreshing) void myStarted.refreshStarted()
+  }, [started.loaded, started.refreshing])
+
+  if (size === 'small') {
+    return (
+      <button
+        className="nc-widget-small"
+        onClick={() => navigateWin('smw', '/tasks')}
+        title="打开工作流待办"
+        aria-label={`待办，${total} 项待处理`}
+      >
+        <span className="nc-widget-small-head">
+          <span>待办</span>
+          <TodoIcon size={16} />
+        </span>
+        {todo.loading && rows.length === 0 ? (
+          <span className="wm-small-skeleton" />
+        ) : !todo.available && rows.length === 0 ? (
+          <span className="nc-widget-small-empty" title={todo.error ?? undefined}>暂不可用</span>
+        ) : (
+          <>
+            <span className={cx('wm-small-count', total === 0 && 'is-clear')}>
+              {total > 99 ? '99+' : total}
+              <small>{total ? '项待处理' : '已清空'}</small>
+            </span>
+            <span className="wm-small-latest">{rows[0]?.taskName || '没有待你办理的任务'}</span>
+          </>
+        )}
+      </button>
+    )
+  }
+
+  return (
+    <div className={cx('wm-widget', 'nc-widget', `size-${size}`)}>
+      <div className="wm-widget-head">
+        <span className="wm-widget-title">
+          <span className="wm-widget-icon"><TodoIcon size={15} /></span>
+          待办
+          {total > 0 && <em>{total > 99 ? '99+' : total}</em>}
+        </span>
+        <button
+          className="nc-widget-open"
+          onClick={() => navigateWin('smw', '/tasks')}
+          title="打开工作流任务页"
+        >
+          去办理
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+        </button>
+      </div>
+      {todo.loading && rows.length === 0 ? (
+        <div className="nc-widget-loading"><span /><span /></div>
+      ) : !todo.available && rows.length === 0 ? (
+        <div className="wm-empty">
+          <b>待办服务暂不可用</b>
+          <span>{todo.error || '请稍后重试'}</span>
+          <button className="nc-widget-retry" onClick={() => void myTodos.refreshCounts()}>重新连接</button>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="wm-empty nc-widget-empty">
+          <TodoIcon size={23} />
+          <b>暂无待办</b>
+          <span>别人派给你的任务会出现在这里</span>
+        </div>
+      ) : (
+        <div className="nc-widget-list">
+          {rows.slice(0, limit).map((item) => {
+            const due = todoDue(item.dueMs)
+            return (
+              <button
+                key={item.id}
+                className="tw-row"
+                onClick={() =>
+                  navigateWin(
+                    'smw',
+                    `/tasks?app=${encodeURIComponent(item.appCode)}&task=${encodeURIComponent(item.id)}`,
+                  )
+                }
+                title={`${item.taskName} · ${item.appCode}`}
+              >
+                <span className="tw-row-main">
+                  <span className="tw-row-title">{item.taskName}</span>
+                  <span className="tw-row-sub">
+                    {item.appCode}
+                    {item.businessKey ? ` · ${item.businessKey}` : ''}
+                  </span>
+                </span>
+                <span className={cx('tw-row-tag', Boolean(item.claimedMs) && 'is-claimed')}>
+                  {item.claimedMs ? '已签收' : '待签收'}
+                </span>
+                {due && <span className={cx('tw-row-due', due.late && 'is-late')}>{due.text}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {size !== 'medium' && (
+        <div className="nc-widget-foot">
+          <span>{todo.pending} 项待签收 · {todo.claimed} 项已签收</span>
+          <button
+            onClick={() => navigateWin('smw', '/instances')}
+            disabled={!started.available}
+            title="我发起、还在别人手上的单子"
+          >
+            我发起的 {started.available ? `${started.total} 单` : '—'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
  * 组件内容入口。memo 只比较 id/size 两个原始值：外层卡片因为拖动预览、位置吸附
  * 重渲染时，内容（日历的农历换算、时钟的刻度、天气的逐小时）不用跟着重算。
@@ -1266,6 +1407,8 @@ export const WidgetBody = memo(function WidgetBody({
       return <UserWidget size={size} />
     case 'notifications':
       return <NotificationsWidget size={size} />
+    case 'todo':
+      return <TodoWidget size={size} />
     case 'nodes':
       return <NodesWidget size={size} />
     case 'releases':
