@@ -11,7 +11,7 @@
  */
 import { useMemo } from 'react'
 import { parseJson, prettyJson, toShape, matcherShape } from '../lib/format'
-import { JsonEditor, type JsonTemplate } from './JsonEditor'
+import { JsonEditor, type JsonTemplate } from '@/components/ui/JsonEditor'
 import { Field, TypeSelect } from './ui'
 
 type Dict = Record<string, unknown>

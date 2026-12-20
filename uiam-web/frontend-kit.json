@@ -45,8 +45,11 @@
     "src/components/crud/sort.ts",
     "src/components/crud/table-prefs.test.ts",
     "src/components/crud/table-prefs.ts",
+    "src/components/picker/ManagedPicker.tsx",
     "src/components/spec-column-filter.test.tsx",
     "src/components/table-types.ts",
+    "src/components/ui/JsonEditor.tsx",
+    "src/components/ui/JsonView.tsx",
     "src/components/ui/OptionButtons.tsx",
     "src/components/ui/accordion.tsx",
     "src/components/ui/audit-password.tsx",
@@ -69,10 +72,10 @@
     "src/lib/date-range.ts",
     "src/lib/dayjs.test.ts",
     "src/lib/dayjs.ts",
+    "src/lib/json.ts",
     "src/lib/kit-scope.ts",
     "src/lib/utils.ts",
-    "src/styles/spec-table.css",
-    "src/components/picker/ManagedPicker.tsx"
+    "src/styles/spec-table.css"
   ],
   "optionalFiles": {
     "src/components/layout/AppShell.tsx": "使用 adm 标准外壳的端必须同步；声明 customShell 的端跳过，专用外壳放 components/<app>-shell/"
@@ -151,8 +154,11 @@
     "src/components/crud/sort.ts",
     "src/components/crud/table-prefs.test.ts",
     "src/components/crud/table-prefs.ts",
+    "src/components/picker/ManagedPicker.tsx",
     "src/components/spec-column-filter.test.tsx",
     "src/components/table-types.ts",
+    "src/components/ui/JsonEditor.tsx",
+    "src/components/ui/JsonView.tsx",
     "src/components/ui/OptionButtons.tsx",
     "src/components/ui/accordion.tsx",
     "src/components/ui/audit-password.tsx",
@@ -175,10 +181,10 @@
     "src/lib/date-range.ts",
     "src/lib/dayjs.test.ts",
     "src/lib/dayjs.ts",
+    "src/lib/json.ts",
     "src/lib/kit-scope.ts",
     "src/lib/utils.ts",
-    "src/styles/spec-table.css",
-    "src/components/picker/ManagedPicker.tsx"
+    "src/styles/spec-table.css"
   ],
   "app": "uiam",
   "standalone": true,

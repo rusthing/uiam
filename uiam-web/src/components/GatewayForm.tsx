@@ -36,7 +36,7 @@ import {
   useReplacementUndo,
   type FormIssue,
 } from './ui'
-import { JsonEditor } from './JsonEditor'
+import { JsonEditor } from '@/components/ui/JsonEditor'
 import { IconRefresh } from './icons'
 
 const OPS_TEMPLATE = `{

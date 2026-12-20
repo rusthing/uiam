@@ -8,7 +8,7 @@ import { api, ApiError } from '../lib/api'
 import { isValidJson, parseJson } from '../lib/format'
 import { asBalancerPayload } from '../lib/payload'
 import type { Balancer, BalancerPayload } from '../lib/types'
-import { JsonEditor } from './JsonEditor'
+import { JsonEditor } from '@/components/ui/JsonEditor'
 import { useToast } from './Toast'
 import {
   Field,
