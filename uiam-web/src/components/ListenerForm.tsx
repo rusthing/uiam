@@ -9,7 +9,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
-import { describeAddrs } from '../lib/format'
+import { describeAddrs } from '@/lib/config-format'
 import { asListenerPayload } from '../lib/payload'
 import type { Listener, ListenerAddr, ListenerPayload } from '../lib/types'
 import { useToast } from './Toast'

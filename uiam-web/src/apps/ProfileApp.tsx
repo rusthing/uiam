@@ -26,7 +26,7 @@ import {
 } from 'react'
 import { useAuth } from '../lib/auth-context'
 import { sm3 } from '../lib/sm3'
-import { formatTime } from '../lib/format'
+import { formatMs } from '@/lib/format'
 import { rememberLoginAccount } from '../lib/login-accounts'
 import { profileApi, type AdmMe, type AdmProfilePerm, type AdmProfileUser } from '../lib/profile'
 import { useToast } from '../components/Toast'
@@ -195,7 +195,7 @@ function sessionExpiry(expireMs?: string | number | null): string {
   const n = Number(expireMs ?? 0)
   if (!Number.isFinite(n) || n <= 0) return '—'
   if (n > Date.now() + 365 * 86400000) return '长期有效'
-  return formatTime(n)
+  return formatMs(n)
 }
 
 function validateProfileField(field: 'mobile' | 'email', raw: string): string {
@@ -1268,7 +1268,7 @@ export function ProfileApp() {
                   </div>
                   <div>
                     <dt>最近登录</dt>
-                    <dd className="mono">{me ? formatTime(me.user.lastLoginMs) : '—'}</dd>
+                    <dd className="mono">{me ? formatMs(me.user.lastLoginMs) : '—'}</dd>
                   </div>
                   <div>
                     <dt>登录记录 ID</dt>

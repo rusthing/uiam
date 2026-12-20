@@ -8,20 +8,9 @@
  * 所以这里只做一件事：把这个对象的字段、和谁有关系、以及哪些写法线上其实不生效
  * 摆出来（`uri` 里 gatex 不认识的键、悬空的 LB 引用、渲染时补的默认值）。
  */
-import {
-  describeAddrs,
-  describeBalancer,
-  describeMatcher,
-  describeTo,
-  listenerTlsCount,
-  limitQps,
-  prettyJson,
-  referencedBalancer,
-  relativeTime,
-  routeFlags,
-  toShape,
-  unknownUriKeys,
-} from '../../lib/format'
+import { describeAddrs, describeBalancer, describeMatcher, describeTo, listenerTlsCount, limitQps, referencedBalancer, routeFlags, toShape, unknownUriKeys } from '@/lib/config-format'
+import { prettyJson } from '@/lib/json'
+import { fromNow } from '@/lib/format'
 import type { Balancer, Gateway, Listener, Route } from '../../lib/types'
 import { Badge, cx } from '../../components/ui'
 import type { Selection } from './GatewayGraph'
@@ -152,7 +141,7 @@ export function Inspector({
           <Row label="TLS">{tlsCount > 0 ? `${tlsCount} 个地址绑证书` : '未启用'}</Row>
           <Row label="备注">{listener.remark || '—'}</Row>
           <Row label="路由">{own.length} 条</Row>
-          <Row label="更新">{relativeTime(listener.updateMs)}</Row>
+          <Row label="更新">{fromNow(listener.updateMs)}</Row>
         </section>
 
         <section className="ins-sec">
@@ -272,7 +261,7 @@ export function Inspector({
           <Row label="限流">
             {qps !== null ? `${qps} qps` : '无'}
           </Row>
-          <Row label="更新">{relativeTime(route.updateMs)}</Row>
+          <Row label="更新">{fromNow(route.updateMs)}</Row>
         </section>
 
         <details className="ins-raw">

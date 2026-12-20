@@ -18,7 +18,7 @@
 import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
 import { useServerPage } from '../../lib/use-server-page'
-import { describeAddrs, describeMatcher, describeTo, shadowedBy } from '../../lib/format'
+import { describeAddrs, describeMatcher, describeTo, shadowedBy } from '@/lib/config-format'
 import { asRoutePayload } from '../../lib/payload'
 import type { Listener, Route } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'

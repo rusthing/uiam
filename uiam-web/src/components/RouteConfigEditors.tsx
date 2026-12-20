@@ -10,7 +10,8 @@
  * 3. **类型切换给模板**：换 matcher/to 类型时套用对应模板，保留 TypeSelect 的撤销习惯。
  */
 import { useMemo } from 'react'
-import { parseJson, prettyJson, toShape, matcherShape } from '../lib/format'
+import { toShape, matcherShape } from '@/lib/config-format'
+import { parseJson, prettyJson } from '@/lib/json'
 import { JsonEditor, type JsonTemplate } from '@/components/ui/JsonEditor'
 import { Field, TypeSelect } from './ui'
 

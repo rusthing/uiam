@@ -9,7 +9,7 @@
  * 但也因此要能收起来——图很高的时候，一条常驻横带就是白占一屏。
  */
 import { useState } from 'react'
-import { shortChecksum } from '../../lib/format'
+import { shortChecksum } from '@/lib/config-format'
 import type { Gateway } from '../../lib/types'
 import { IconChevronDown, IconEdit } from '../../components/icons'
 import { cx } from '../../components/ui'

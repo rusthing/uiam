@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { copyText } from '../lib/clipboard'
-import { shortChecksum } from '../lib/format'
+import { shortChecksum } from '@/lib/config-format'
 import type { Gateway, RenderPreview } from '../lib/types'
 import { CodeView } from './CodeView'
 import { IconCheck, IconCopy, IconDownload } from './icons'

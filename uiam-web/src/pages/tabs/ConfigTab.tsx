@@ -26,7 +26,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { api, ApiError } from '../../lib/api'
-import { describeAddrs, toShape } from '../../lib/format'
+import { describeAddrs, toShape } from '@/lib/config-format'
 import { asBalancerPayload, asListenerPayload, asRoutePayload } from '../../lib/payload'
 import {
   copyRoute as copyRouteToClipboard,

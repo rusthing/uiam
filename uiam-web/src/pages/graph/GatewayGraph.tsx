@@ -32,15 +32,8 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  describeAddrs,
-  describeBalancer,
-  describeMatcher,
-  listenerTlsCount,
-  parseJson,
-  routeFlags,
-  unknownUriKeys,
-} from '../../lib/format'
+import { describeAddrs, describeBalancer, describeMatcher, listenerTlsCount, routeFlags, unknownUriKeys } from '@/lib/config-format'
+import { parseJson } from '@/lib/json'
 import type { Balancer, Gateway, Listener, Route } from '../../lib/types'
 import {
   IconAlert,

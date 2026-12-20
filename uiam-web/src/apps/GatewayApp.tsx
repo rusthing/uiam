@@ -13,7 +13,8 @@
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { api, ApiError } from '../lib/api'
-import { describeAddrs, relativeTime } from '../lib/format'
+import { describeAddrs } from '@/lib/config-format'
+import { fromNow } from '@/lib/format'
 import type { PublishResult, Release, RenderPreview } from '../lib/types'
 import { useGatewayList } from '../state/GatewayList'
 import { useGatewayTree } from '../state/useGatewayTree'
@@ -328,7 +329,7 @@ export function GatewayApp() {
                     </>
                   )}
                   <span> · </span>
-                  更新于 {relativeTime(gateway.updateMs)}
+                  更新于 {fromNow(gateway.updateMs)}
                 </div>
               </div>
 

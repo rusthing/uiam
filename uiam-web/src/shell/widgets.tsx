@@ -19,7 +19,7 @@ import { cx } from '../components/ui'
 import { QUICK_APP_MAX, useAppsByUsage } from '../lib/app-usage'
 import { API_BASE, getOperatorId } from '../lib/api'
 import { useAuth } from '../lib/auth-context'
-import { formatTime, relativeTime } from '../lib/format'
+import { formatMs, fromNow } from '@/lib/format'
 import { solarToLunar } from '../lib/lunar'
 import type { Gateway, Release } from '../lib/types'
 import {
@@ -83,7 +83,7 @@ export function WidgetUpdatedAt() {
   if (!updatedAt) return null
   return (
     <div className="wg-updated">
-      {loading ? '正在更新…' : `更新于 ${relativeTime(updatedAt)}`}
+      {loading ? '正在更新…' : `更新于 ${fromNow(updatedAt)}`}
     </div>
   )
 }
@@ -472,7 +472,7 @@ function WeatherWidget({ size }: { size: WidgetSize }) {
       {(size === 'large' || size === 'xl') && (
         <div className="wg-updated">
           {data.stale ? '缓存 · ' : '更新于 '}
-          {relativeTime(data.fetchedAt)}
+          {fromNow(data.fetchedAt)}
         </div>
       )}
     </>
@@ -815,7 +815,7 @@ function UserWidget({ size }: { size: WidgetSize }) {
   const expireText =
     Number.isFinite(expire) && expire > Date.now() + 365 * 86400000
       ? '长期有效'
-      : formatTime(expire || null)
+      : formatMs(expire || null)
 
   return (
     <div className={cx('wg-user', `size-${size}`)}>
@@ -1014,7 +1014,7 @@ function NodesWidget({ size }: { size: WidgetSize }) {
                   <span className="nm">{g.name}</span>{' '}
                   <span className="sub mono">{g.consulKey}</span>
                 </span>
-                <span className="ms">{relativeTime(g.updateMs)}</span>
+                <span className="ms">{fromNow(g.updateMs)}</span>
               </div>
             ))}
             {gateways.length === 0 && (
@@ -1060,7 +1060,7 @@ function ReleasesWidget({ size }: { size: WidgetSize }) {
                 <span className="nm">
                   v{release.version} · {gateway.name}
                 </span>{' '}
-                <span className="sub">{relativeTime(release.createMs)}</span>
+                <span className="sub">{fromNow(release.createMs)}</span>
               </span>
               <span className={`tag ${release.pushed ? '' : 'warn'}`}>
                 {release.pushed ? '已推送' : '未推送'}

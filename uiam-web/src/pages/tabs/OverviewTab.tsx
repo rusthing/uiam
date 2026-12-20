@@ -5,7 +5,8 @@
  * 最后一次发布是什么时候哪一版、还有没有什么没发出去。所以是计数 + 元信息 +
  * 最近一版，全部一屏可见。
  */
-import { formatTime, relativeTime, shortChecksum } from '../../lib/format'
+import { shortChecksum } from '@/lib/config-format'
+import { formatMs, fromNow } from '@/lib/format'
 import type { Gateway } from '../../lib/types'
 import type { GatewayTree } from '../../state/useGatewayTree'
 import { Badge, Section, Stat } from '../../components/ui'
@@ -82,9 +83,9 @@ export function OverviewTab({
             <dd className="text-ink-soft">{gateway.remark || '—'}</dd>
             <dt className="text-ink-mute">创建 / 更新</dt>
             <dd className="text-ink-soft">
-              {formatTime(gateway.createMs)}
+              {formatMs(gateway.createMs)}
               <span className="mx-1.5 text-ink-mute">·</span>
-              {relativeTime(gateway.updateMs)}
+              {fromNow(gateway.updateMs)}
             </dd>
             <dt className="text-ink-mute">高级配置</dt>
             <dd className="flex flex-wrap gap-1.5">
@@ -117,7 +118,7 @@ export function OverviewTab({
                 <span className="mono text-[11px] text-ink-mute">{shortChecksum(latest.checksum)}</span>
               </div>
               <p className="text-[12.5px] text-ink-soft">
-                {formatTime(latest.pushedMs ?? latest.createMs)}
+                {formatMs(latest.pushedMs ?? latest.createMs)}
                 <span className="mx-1.5 text-ink-mute">·</span>
                 操作者 #{latest.createrId}
               </p>

@@ -12,7 +12,7 @@
  * 是**结构性配置**：改它会要求重启网关（渲染器会报 `structuralChange`）。
  * 把它单独摆一块，用户改之前就能看见「这是进程级参数」。
  */
-import { parseJson } from '../../lib/format'
+import { parseJson } from '@/lib/json'
 import type { Gateway } from '../../lib/types'
 
 export type GlobalKey = 'auth' | 'static' | 'upstream' | 'ops' | 'pingora' | 'extra'

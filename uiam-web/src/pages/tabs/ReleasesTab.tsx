@@ -13,7 +13,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { searchList } from '../../lib/api'
 import { useServerPage } from '../../lib/use-server-page'
-import { formatTime, relativeTime, shortChecksum } from '../../lib/format'
+import { shortChecksum } from '@/lib/config-format'
+import { formatMs, fromNow } from '@/lib/format'
 import { diffLines } from '../../lib/diff'
 import type { Release } from '../../lib/types'
 import { CodeView } from '../../components/CodeView'
@@ -177,8 +178,8 @@ export function ReleasesTab({
           const ms = release.pushedMs ?? release.createMs
           return (
             <>
-              {formatTime(ms)}
-              <span className="ml-1.5 text-muted">{relativeTime(ms)}</span>
+              {formatMs(ms)}
+              <span className="ml-1.5 text-muted">{fromNow(ms)}</span>
             </>
           )
         },
@@ -326,7 +327,7 @@ export function ReleasesTab({
             <span className="flex flex-wrap items-center gap-2">
               <span className="mono">{viewing.checksum}</span>
               <span>·</span>
-              <span>{formatTime(viewing.pushedMs ?? viewing.createMs)}</span>
+              <span>{formatMs(viewing.pushedMs ?? viewing.createMs)}</span>
               {viewing.pushed ? (
                 <Badge tone="success">已推送</Badge>
               ) : (
@@ -463,7 +464,7 @@ function CompareModal({
           >
             {releases.map((r) => (
               <option key={r.id} value={r.id}>
-                v{r.version} · {formatTime(r.pushedMs ?? r.createMs)}
+                v{r.version} · {formatMs(r.pushedMs ?? r.createMs)}
                 {r.remark ? ` · ${r.remark}` : ''}
               </option>
             ))}
@@ -488,7 +489,7 @@ function CompareModal({
           >
             {releases.map((r) => (
               <option key={r.id} value={r.id}>
-                v{r.version} · {formatTime(r.pushedMs ?? r.createMs)}
+                v{r.version} · {formatMs(r.pushedMs ?? r.createMs)}
                 {r.remark ? ` · ${r.remark}` : ''}
               </option>
             ))}

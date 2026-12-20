@@ -13,7 +13,8 @@
 import { useEffect, useState } from 'react'
 import type { GatewayImportSource, PublishResult, RenderPreview } from '../lib/types'
 import { api } from '../lib/api'
-import { formatTime, shortChecksum } from '../lib/format'
+import { shortChecksum } from '@/lib/config-format'
+import { formatMs } from '@/lib/format'
 import { CodeView } from './CodeView'
 import { ReceiptsPanel } from './Receipts'
 import { Badge, Drawer, Modal, Spinner } from './ui'
@@ -498,7 +499,7 @@ export function ResultDialog({
             </span>
           </dd>
           <dt className="text-ink-mute">发布时间</dt>
-          <dd className="text-ink">{formatTime(Date.now())}</dd>
+          <dd className="text-ink">{formatMs(Date.now())}</dd>
         </dl>
 
         {result.structuralChange && <StructuralBanner text={result.structuralChange} />}

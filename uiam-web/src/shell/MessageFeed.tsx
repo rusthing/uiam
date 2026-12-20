@@ -4,7 +4,7 @@
  * 类型只由图标和颜色表达，未读不重复贴文字标签。
  */
 import { cx } from '../components/ui'
-import { relativeTime } from '../lib/format'
+import { fromNow } from '@/lib/format'
 import type { MyMessage, MyMessageKind } from '../lib/myMessages'
 
 export function MessageKindIcon({ kind, size = 16 }: { kind: MyMessageKind; size?: number }) {
@@ -42,7 +42,7 @@ export function NotificationRow({
   keyboardSelected?: boolean
 }) {
   const receiveMs = Number(item.receiveMs)
-  const time = receiveMs ? relativeTime(receiveMs) : '刚刚'
+  const time = receiveMs ? fromNow(receiveMs) : '刚刚'
   const source = item.eventSourceCode || (item.kind === 'alarm' ? '报警中心' : '消息中心')
   return (
     <div className={cx('nc-row-shell', onRead && !item.read && 'has-quick')}>

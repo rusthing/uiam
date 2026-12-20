@@ -23,7 +23,7 @@ import {
   type SelectHTMLAttributes,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { parseJson, prettyJson } from '../lib/format'
+import { parseJson, prettyJson } from '@/lib/json'
 import { IconAlert, IconClose, IconInfo, IconUndo } from './icons'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)

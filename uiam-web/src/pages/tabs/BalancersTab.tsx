@@ -14,7 +14,7 @@
 import { useMemo, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
 import { useServerPage } from '../../lib/use-server-page'
-import { describeBalancer, referencedBalancer } from '../../lib/format'
+import { describeBalancer, referencedBalancer } from '@/lib/config-format'
 import { asBalancerPayload } from '../../lib/payload'
 import type { Balancer, Route } from '../../lib/types'
 import { BalancerForm } from '../../components/BalancerForm'

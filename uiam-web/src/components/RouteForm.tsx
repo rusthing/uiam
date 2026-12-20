@@ -11,7 +11,8 @@
  */
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../lib/api'
-import { describeAddrs, isValidJson } from '../lib/format'
+import { describeAddrs } from '@/lib/config-format'
+import { isValidJson } from '@/lib/json'
 import { asRoutePayload, isValidAppCode, normalizeAppCode } from '../lib/payload'
 import type { Listener, Route, RoutePayload } from '../lib/types'
 import { useToast } from './Toast'

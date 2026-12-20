@@ -8,7 +8,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { authHeaders, handleUnauthorized, readSession } from './auth-core'
-import { rawJsonIntegerField } from './format'
+import { rawJsonIntegerField } from './config-format'
 
 export const MSG_API_BASE = (
   import.meta.env.VITE_MSG_API_BASE ?? (import.meta.env.PROD ? '/msg-rs-svr' : '')

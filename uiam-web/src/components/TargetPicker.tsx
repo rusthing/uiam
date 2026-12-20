@@ -12,7 +12,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { describeBalancer, referencedBalancer } from '../lib/format'
+import { describeBalancer, referencedBalancer } from '@/lib/config-format'
 import type { Balancer, Route } from '../lib/types'
 import { IconEdit, IconPlus } from './icons'
 import { cx } from './ui'

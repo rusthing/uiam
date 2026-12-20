@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../lib/api'
-import { isValidJson, parseJson } from '../lib/format'
+import { isValidJson, parseJson } from '@/lib/json'
 import { asBalancerPayload } from '../lib/payload'
 import type { Balancer, BalancerPayload } from '../lib/types'
 import { JsonEditor } from '@/components/ui/JsonEditor'

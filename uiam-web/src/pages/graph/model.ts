@@ -14,7 +14,7 @@
  * 这种情况下不能拿名字当 key——两个写错的名字会撞成同一个节点。所以：
  * 真实存在的 LB 用 `lb:{id}`，其余（Host / Static / 悬空引用）用 `x:{routeId}`。
  */
-import { describeBalancer, shadowedBy, toShape } from '../../lib/format'
+import { describeBalancer, shadowedBy, toShape } from '@/lib/config-format'
 import type { Balancer, Listener, Route } from '../../lib/types'
 
 export type Tone = 'neutral' | 'lb' | 'host' | 'static' | 'bad'

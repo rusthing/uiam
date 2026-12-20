@@ -21,7 +21,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api, ApiError } from '../lib/api'
 import { AUTH_BASE } from '../lib/auth-core'
-import { isValidJson } from '../lib/format'
+import { isValidJson } from '@/lib/json'
 import type { Gateway, GatewayPayload } from '../lib/types'
 import { useToast } from './Toast'
 import {
