@@ -48,7 +48,7 @@ use robotech::micro_svc::FeignApiClient;
 use robotech::svc::SvcError;
 use robotech::web::{contract_doc, route_shape};
 use serde::Deserialize;
-use tracing::warn;
+use tracing::{info, warn};
 use uiam_api::dto::{UiamApiCatalogQuery, UiamApiDetailQuery};
 use uiam_api::vo::{
     UiamApiCatalogOverviewVo, UiamApiCatalogPageVo, UiamApiDetailVo, UiamApiRouteVo,
@@ -151,7 +151,7 @@ struct RegistryRow {
     route_shape: String,
     path_template: String,
     access_policy: String,
-    #[allow(dead_code)]
+    /// `ok` 或 `stale`；`stale` 是 perm-sync 停用后留下的墓碑
     state: String,
 }
 
@@ -622,6 +622,8 @@ async fn build() -> CatalogSnapshot {
     let mut services = vec![self_doc()];
     let mut registry_error = None;
     let mut registry: HashMap<String, RegistryRow> = HashMap::new();
+    // 登记表里的墓碑行数量，只用于留痕：它们不代表任何待办
+    let mut retired = 0usize;
 
     let clients = CLIENTS.load();
     // 并发拉：串行时 12 个服务各自的超时会叠加（最坏 20 秒以上），而它们互不依赖。
@@ -648,6 +650,13 @@ async fn build() -> CatalogSnapshot {
     match fetch_registry().await {
         Ok(rows) => {
             for row in rows {
+                // `state='stale'` 是 perm-sync 停用后留下的墓碑行：路由已从代码和数据里
+                // 退场，登记表保留它只为审计，不再参与对账。若把墓碑也算成「已声明」，
+                // 退场的路由会被判成 ok；若把它算进「登记有、代码无」，则永远清不掉。
+                if row.state == "stale" {
+                    retired += 1;
+                    continue;
+                }
                 let operation_id = format!("{}:{}", row.method, row.route_shape);
                 if let Some(previous) = registry.insert(operation_id.clone(), row.clone()) {
                     // 同一个形状被两个 svc_code 登记：网关按前缀只会路由到其中一个，
@@ -665,6 +674,10 @@ async fn build() -> CatalogSnapshot {
             warn!(%error, "拉取路由登记表失败，三态退化为 unknown");
             registry_error = Some(error);
         }
+    }
+
+    if retired > 0 {
+        info!(retired, "登记表里的停用墓碑行已跳过，不参与三态对账");
     }
 
     let mut rows = reconcile(services.as_mut_slice(), &registry, registry_error.is_some());
