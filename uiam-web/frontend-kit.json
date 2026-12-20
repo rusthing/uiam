@@ -48,7 +48,6 @@
     "src/components/picker/ManagedPicker.tsx",
     "src/components/spec-column-filter.test.tsx",
     "src/components/table-types.ts",
-    "src/components/ui/DicStatusTag.tsx",
     "src/components/ui/JsonEditor.tsx",
     "src/components/ui/JsonView.tsx",
     "src/components/ui/OptionButtons.tsx",
