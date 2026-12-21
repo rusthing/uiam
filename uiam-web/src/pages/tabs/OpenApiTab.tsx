@@ -27,14 +27,12 @@ import type {
   Route,
 } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { DateRangePicker } from '@/components/ui/date-range-picker'
 import {
   IconArrowDown,
   IconArrowUp,
   IconCopy,
   IconEdit,
   IconPlus,
-  IconRefresh,
   IconTerminal,
   IconTrash,
 } from '../../components/icons'
@@ -1345,24 +1343,29 @@ function LogsPanel({
   const [data, setData] = useState<OpenApiCallLogPage | undefined>(undefined)
   const [loading, setLoading] = useState(false)
   const [page, setPage] = useState(1)
-  const [authCode, setAuthCode] = useState('')
-  const [method, setMethod] = useState('')
-  const [success, setSuccess] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [applied, setApplied] = useState(0)
+  /** 条件全部落在表头列筛选里（规范 4a），不再单开一行搜索条。 */
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
 
   const load = useCallback(async () => {
     setLoading(true)
+    const enumOf = (key: string): string[] => {
+      const value = columnFilters[key]
+      return value && value.kind === 'enum' ? value.values : []
+    }
+    const rangeOf = (key: string) => {
+      const value = columnFilters[key]
+      return value && value.kind === 'date' ? value.range : undefined
+    }
+    const range = rangeOf('createMs')
     try {
       setData(
         await api.openApiLog.page({
           gatewayCode,
-          authCode: authCode.trim() || undefined,
-          method: method || undefined,
-          success: success === '' ? undefined : success === 'true',
-          fromMs: from ? Date.parse(from) : undefined,
-          toMs: to ? Date.parse(to) : undefined,
+          authCode: enumOf('authCode')[0] || undefined,
+          method: enumOf('method')[0] || undefined,
+          success: enumOf('success')[0] ? enumOf('success')[0] === 'true' : undefined,
+          fromMs: range?.start ? Date.parse(range.start) : undefined,
+          toMs: range?.end ? Date.parse(range.end) : undefined,
           page,
           pageSize: PAGE_SIZE,
         }),
@@ -1372,124 +1375,156 @@ function LogsPanel({
     } finally {
       setLoading(false)
     }
-  }, [gatewayCode, authCode, method, success, from, to, page, toast])
+  }, [gatewayCode, columnFilters, page, toast])
 
   useEffect(() => {
     void load()
-    // applied 只用来触发「查询」后的重新拉取
-  }, [load, applied])
+  }, [load])
 
   const rows: OpenApiCallLog[] = data?.rows ?? []
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
+  const total = data?.total ?? 0
+
+  const columns: SpecColumn<OpenApiCallLog>[] = useMemo(
+    () => [
+      {
+        key: 'createMs',
+        dataIndex: 'createMs',
+        title: '时间',
+        sortable: false,
+        filter: { field: 'create_ms', precision: 'datetime', placeholder: '调用时间' },
+        render: (_v, row) => <span className="mono whitespace-nowrap text-[11px] text-ink-soft">{formatMs(row.createMs)}</span>,
+      },
+      {
+        key: 'authCode',
+        dataIndex: 'authCode',
+        title: '组织',
+        minWidth: 220,
+        filter: {
+          field: 'auth_code',
+          options: [...credentials]
+            .sort((a, b) => credentialLabel(a, orgMap).localeCompare(credentialLabel(b, orgMap), 'zh-CN'))
+            .map((c) => ({ value: c.code, label: credentialLabel(c, orgMap) })),
+        },
+        render: (_v, row) => (
+          <div className="truncate text-[11.5px] text-ink-soft" title={row.authCode ?? ''}>
+            {row.authCode
+              ? credentialLabel(credentialByCode.get(row.authCode) ?? { code: row.authCode }, orgMap)
+              : '—'}
+          </div>
+        ),
+      },
+      {
+        key: 'success',
+        dataIndex: 'success',
+        title: '结果',
+        filter: {
+          field: 'success',
+          options: [
+            { value: 'true', label: '成功' },
+            { value: 'false', label: '失败' },
+          ],
+        },
+        render: (_v, row) => <Badge tone={row.success ? 'success' : 'danger'}>{row.success ? '成功' : '失败'}</Badge>,
+      },
+      {
+        key: 'method',
+        dataIndex: 'method',
+        title: '方法',
+        filter: { field: 'method', options: METHODS.map((m) => ({ value: m, label: m })) },
+        render: (_v, row) => <span className="mono text-[11.5px]">{row.method}</span>,
+      },
+      {
+        key: 'srcUri',
+        dataIndex: 'srcUri',
+        title: '请求路径',
+        minWidth: 240,
+        ellipsis: true,
+        render: (_v, row) => <span className="mono text-[11.5px] text-ink-soft" title={row.srcUri}>{row.srcUri}</span>,
+      },
+      {
+        key: 'destUri',
+        dataIndex: 'destUri',
+        title: '上游路径',
+        minWidth: 220,
+        ellipsis: true,
+        render: (_v, row) => <span className="mono text-[11px] text-ink-mute" title={row.destUri ?? ''}>{row.destUri || '—'}</span>,
+      },
+      {
+        key: 'result',
+        dataIndex: 'result',
+        title: '返回码',
+        filter: { field: 'result', placeholder: '业务码包含…', required: false },
+        render: (_v, row) => <span className="mono text-[11.5px]">{row.result}</span>,
+      },
+      {
+        key: 'httpStatus',
+        dataIndex: 'httpStatus',
+        title: 'HTTP',
+        render: (_v, row) => <span className="mono text-[11.5px]">{row.httpStatus ?? '—'}</span>,
+      },
+      {
+        key: 'costMs',
+        dataIndex: 'costMs',
+        title: '耗时',
+        align: 'right',
+        render: (_v, row) => <span className="tabular-nums text-[11.5px]">{row.costMs}ms</span>,
+      },
+      {
+        key: 'msg',
+        dataIndex: 'msg',
+        title: '说明',
+        minWidth: 220,
+        ellipsis: true,
+        render: (_v, row) => <span className="text-[11.5px] text-ink-soft" title={row.msg ?? ''}>{row.msg || '—'}</span>,
+      },
+    ],
+    [credentials, orgMap, credentialByCode],
+  )
 
   return (
-    <div className="p-4">
-      <div className="mb-3 flex flex-wrap items-end gap-2">
-        <Field label="组织" className="w-[240px]">
-          <select className="input" value={authCode} onChange={(e) => setAuthCode(e.target.value)}>
-            <option value="">全部组织</option>
-            {[...credentials]
-              .sort((a, b) => credentialLabel(a, orgMap).localeCompare(credentialLabel(b, orgMap), 'zh-CN'))
-              .map((c) => (
-                <option key={c.id} value={c.code}>{credentialLabel(c, orgMap)}{c.enabled ? '' : '（停用）'}</option>
-              ))}
-          </select>
-        </Field>
-        <Field label="方法" className="w-[110px]">
-          <select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
-            <option value="">全部</option>
-            {METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </Field>
-        <Field label="结果" className="w-[110px]">
-          <select className="input" value={success} onChange={(e) => setSuccess(e.target.value)}>
-            <option value="">全部</option>
-            <option value="true">成功</option>
-            <option value="false">失败</option>
-          </select>
-        </Field>
-        <Field label="调用时间">
-          <DateRangePicker
-            precision="datetime"
-            value={{ start: from || undefined, end: to || undefined }}
-            onChange={(next) => {
-              setFrom(next.start ?? '')
-              setTo(next.end ?? '')
-              setPage(1)
-            }}
-          />
-        </Field>
-        <button
-          className="btn btn-primary btn-sm"
-          onClick={() => {
-            setPage(1)
-            setApplied((v) => v + 1)
-          }}
-        >
-          查询
-        </button>
-        <button className="btn btn-ghost btn-sm" onClick={() => void load()} title="刷新">
-          <IconRefresh size={13} className={loading ? 'animate-spin' : ''} />
-        </button>
-        <span className="ml-auto text-[11.5px] text-ink-mute">
-          网关标识 <span className="mono">{gatewayCode}</span>
-          {data && <> · 共 {data.total} 条</>}
-        </span>
-      </div>
-
-      {rows.length === 0 && !loading ? (
-        <EmptyState
-          title="还没有调用日志"
-          description="gatex 会把每次开放 API 调用的结果发到 NATS，由 uiam 落库；只有真实调用才会产生日志。"
-        />
-      ) : (
-        <div className="table-wrap">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th className="w-[158px]">时间</th>
-                <th className="w-[220px]">组织</th>
-                <th className="w-[70px]">结果</th>
-                <th className="w-[70px]">方法</th>
-                <th>请求路径</th>
-                <th>上游路径</th>
-                <th className="w-[60px]">返回码</th>
-                <th className="w-[60px]">HTTP</th>
-                <th className="w-[70px]">耗时</th>
-                <th>说明</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className="mono whitespace-nowrap text-[11px] text-ink-soft">{formatMs(row.createMs)}</td>
-                  <td className="max-w-[220px]">
-                    <div className="truncate text-[11.5px] text-ink-soft" title={row.authCode ?? ''}>
-                      {row.authCode
-                        ? credentialLabel(credentialByCode.get(row.authCode) ?? { code: row.authCode }, orgMap)
-                        : '—'}
-                    </div>
-                  </td>
-                  <td><Badge tone={row.success ? 'success' : 'danger'}>{row.success ? '成功' : '失败'}</Badge></td>
-                  <td className="mono text-[11.5px]">{row.method}</td>
-                  <td className="mono max-w-[240px] truncate text-[11.5px] text-ink-soft" title={row.srcUri}>{row.srcUri}</td>
-                  <td className="mono max-w-[220px] truncate text-[11px] text-ink-mute" title={row.destUri ?? ''}>{row.destUri || '—'}</td>
-                  <td className="mono text-[11.5px]">{row.result}</td>
-                  <td className="mono text-[11.5px]">{row.httpStatus ?? '—'}</td>
-                  <td className="text-[11.5px]">{row.costMs}ms</td>
-                  <td className="max-w-[220px] truncate text-[11.5px] text-ink-soft" title={row.msg ?? ''}>{row.msg || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="mt-3 flex items-center justify-end gap-2 text-[12px]">
-        <span className="text-ink-mute">第 {data?.page ?? page} / {totalPages} 页</span>
-        <button className="btn btn-sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一页</button>
-        <button className="btn btn-sm" disabled={page >= totalPages || loading} onClick={() => setPage((p) => p + 1)}>下一页</button>
-      </div>
+    <div className="border-t border-line">
+      <SpecTable<OpenApiCallLog>
+        pageKey="uiam.gateway.openapi-logs"
+        columns={columns}
+        dataSource={rows}
+        rowKey="id"
+        fill={false}
+        sortable={false}
+        columnFilters={columnFilters}
+        onColumnFiltersChange={(next) => {
+          setColumnFilters(next)
+          setPage(1)
+        }}
+        loading={loading}
+        onReload={() => void load()}
+        toolbarLeft={
+          <>
+            <Badge tone="neutral">{total} 条</Badge>
+            <span className="text-[11.5px] text-ink-mute">
+              网关标识 <span className="mono">{gatewayCode}</span>
+            </span>
+            {loading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
+          </>
+        }
+        pagination={{
+          current: page,
+          pageSize: PAGE_SIZE,
+          total,
+          showSizeChanger: false,
+          onChange: (next) => setPage(next),
+        }}
+        locale={{
+          emptyText:
+            total === 0 && Object.keys(columnFilters).length === 0 ? (
+              <EmptyState
+                title="还没有调用日志"
+                description="gatex 会把每次开放 API 调用的结果发到 NATS，由 uiam 落库；只有真实调用才会产生日志。"
+              />
+            ) : (
+              <EmptyState title="没有匹配的记录" description="换个筛选条件，或清空表头漏斗。" />
+            ),
+        }}
+      />
     </div>
   )
 }
