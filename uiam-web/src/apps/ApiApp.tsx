@@ -721,55 +721,57 @@ export function ApiApp() {
         </div>
       )}
 
-      <div className="catalog-filter">
-        <select
-          className="input"
-          value={svc}
-          onChange={(e) => {
-            setSvc(e.target.value)
-            setPageNo(1)
-          }}
-        >
-          <option value="">全部服务</option>
-          {overview?.services.map((item) => (
-            <option key={item.key} value={item.key}>
-              {item.registrySvc && item.registrySvc !== item.key
-                ? `${item.key}（${item.total}）· 登记为 ${item.registrySvc}`
-                : `${item.key}（${item.total}）`}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          value={source}
-          onChange={(e) => {
-            setSource(e.target.value)
-            setPageNo(1)
-          }}
-        >
-          <option value="">全部来源</option>
-          <option value="typed">有 schema</option>
-          <option value="route">仅路由</option>
-          <option value="registry">仅登记</option>
-        </select>
-        <input
-          className="input"
-          placeholder="搜路径 / 操作标识 / 摘要 / 标签 / 模块 / 字段名"
-          value={keywordInput}
-          onChange={(e) => setKeywordInput(e.target.value)}
-        />
-        <span className="catalog-count">
-          {page ? `${page.total} 条` : '—'}
-          {loading ? ' · 加载中' : ''}
-        </span>
-      </div>
-
       {error && <div className="catalog-warn tone-danger">{error}</div>}
 
       <div className="border-t border-line">
         <SpecTable<ApiCatalogRoute>
           pageKey="uiam.api.catalog"
           columns={catalogColumns}
+          toolbarLeft={
+            <>
+              <select
+                className="input"
+                value={svc}
+                onChange={(e) => {
+                  setSvc(e.target.value)
+                  setPageNo(1)
+                }}
+              >
+                <option value="">全部服务</option>
+                {overview?.services.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.registrySvc && item.registrySvc !== item.key
+                      ? `${item.key}（${item.total}）· 登记为 ${item.registrySvc}`
+                      : `${item.key}（${item.total}）`}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input"
+                value={source}
+                onChange={(e) => {
+                  setSource(e.target.value)
+                  setPageNo(1)
+                }}
+              >
+                <option value="">全部来源</option>
+                <option value="typed">有 schema</option>
+                <option value="route">仅路由</option>
+                <option value="registry">仅登记</option>
+              </select>
+              <input
+                className="input"
+                placeholder="搜路径 / 操作标识 / 摘要 / 标签 / 模块 / 字段名"
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+              />
+              <span className="text-[11.5px] text-muted">
+                {page ? `${page.total} 条` : '—'}
+                {loading ? ' · 加载中' : ''}
+              </span>
+            </>
+          }
+
           dataSource={page?.rows ?? []}
           rowKey={(row) => `${row.svc}:${row.operationId}`}
           fill={false}
