@@ -42,6 +42,7 @@ import { useToast } from '../../components/Toast'
 import { cx, Field, Modal } from '../../components/ui'
 import { Badge, EmptyState, Spinner, Switch } from '../../components/ui/primitives'
 import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
+import { ResizeHandle, usePaneSize } from '@/components/ui/split-pane'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 
 type SubTab = 'routes' | 'credentials' | 'rules' | 'logs' | 'debug'
@@ -1561,14 +1562,16 @@ function DebugPanel({
     }
   }
 
+  const debugPane = usePaneSize({ storageKey: "uiam-openapi-debug.split", initial: 420, min: 320, max: 720 })
   const selectedCredential = credentials.find((c) => c.id === credentialId)
   const selectedRoute = apiRoutes.find((r) => `${r.srcMethod}:${r.srcUri}` === `${method}:${path}`)
 
   return (
     <div className="openapi-debug">
-      <div className="grid min-h-[620px] lg:grid-cols-[minmax(360px,440px)_minmax(0,1fr)]">
+      {/* 左「构造请求」+ 右「响应与签名」是左右并列结构，中间给可拖动隔离栏（规范 7）。 */}
+      <div className="flex min-h-[620px] flex-col lg:flex-row" style={{ ["--pane-w" as string]: `${debugPane.size}px` }}>
         {/* 左：请求构造。分区而不是把所有输入挤成一行。 */}
-        <section className="border-b border-line p-5 lg:border-b-0 lg:border-r">
+        <section className="border-b border-line p-5 lg:w-[var(--pane-w)] lg:shrink-0 lg:border-b-0 lg:border-r">
           <div className="mb-5 flex items-start justify-between gap-3">
             <div>
               <h3 className="text-[14px] font-semibold text-ink">构造请求</h3>
@@ -1660,6 +1663,15 @@ function DebugPanel({
             <p className="text-center text-[10.5px] text-ink-mute">私钥只在服务端使用，不会出现在请求回显或响应中。</p>
           </div>
         </section>
+
+        <div className="hidden lg:flex">
+          <ResizeHandle
+            direction="horizontal"
+            onResize={(delta) => debugPane.setSize((current) => current + delta)}
+            onReset={debugPane.reset}
+            label="调整请求构造栏宽度"
+          />
+        </div>
 
         {/* 右：响应。未发送时显示请求摘要，避免一大片空白。 */}
         <section className="flex min-w-0 flex-col bg-surface-sunken/25 p-5">

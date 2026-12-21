@@ -3,7 +3,7 @@
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
-    "src/components/SpecTable.tsx": "39c2a9ad4f57b3d29e6257667a6d3294a5890081fd10cd5856ee914400c4b37f",
+    "src/components/SpecTable.tsx": "adaccf746520adcfc4ec7b4a8cc8f96ea5a3b437f2744f318f62dc5e9f64bbed",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
     "src/components/crud/column-filter-panel.tsx": "8bd79d36c86bf7304c7afc7ec589634321a199243dba1429d74e69ccad97558c",
