@@ -1,11 +1,14 @@
 /**
  * 确认弹窗：删除、回滚这类不可撤销动作都走它。
  *
- * `requireCheck` 用来做「必须明确表态」的闸门——发布/回滚会重启网关时，
- * 光点「确定」太轻了，勾一个复选框才能按下去。
+ * 实现只有一份，在 `@/components/ui/overlay`（frontend-kit 同源）；这里只把老页面的
+ * `open/onCancel/onConfirm` 用法翻译成母版的 `options/onClose`，行为、样式、无障碍
+ * 全部跟随母版。新代码请直接用 `useConfirm()`。
+ *
+ * `requireCheck` 用来做「必须明确表态」的闸门——发布/回滚会重启网关时，光点「确定」
+ * 太轻了，勾一个复选框才能按下去；文案由调用方给，勾选状态随弹窗生命周期复位。
  */
-import { useEffect, useState } from 'react'
-import { Modal } from './ui'
+import { ConfirmDialog as KitConfirmDialog } from './ui/overlay'
 
 export function ConfirmDialog({
   open,
@@ -31,48 +34,22 @@ export function ConfirmDialog({
   onCancel: () => void
   onConfirm: () => void
 }) {
-  const [checked, setChecked] = useState(false)
-
-  useEffect(() => {
-    if (open) setChecked(false)
-  }, [open])
-
-  const disabled = busy || (Boolean(requireCheck) && !checked)
-
+  if (!open) return null
   return (
-    <Modal
-      open={open}
-      onClose={onCancel}
-      title={title}
-      description={description}
-      tone={danger ? 'danger' : 'default'}
-      width={520}
-      footer={
-        <>
-          <button className="btn" onClick={onCancel} disabled={busy}>
-            {cancelText}
-          </button>
-          <button
-            className={danger ? 'btn btn-danger' : 'btn btn-primary'}
-            onClick={onConfirm}
-            disabled={disabled}
-          >
-            {busy ? '处理中…' : confirmText}
-          </button>
-        </>
-      }
-    >
-      {requireCheck && (
-        <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[color-mix(in_srgb,var(--warn)_38%,transparent)] bg-warn-soft px-3 py-2.5">
-          <input
-            type="checkbox"
-            className="mt-0.5 accent-[var(--warn)]"
-            checked={checked}
-            onChange={(e) => setChecked(e.target.checked)}
-          />
-          <span className="text-[12.5px] leading-relaxed text-ink">{requireCheck}</span>
-        </label>
-      )}
-    </Modal>
+    <KitConfirmDialog
+      options={{
+        title,
+        description,
+        confirmText,
+        cancelText,
+        tone: danger ? 'danger' : 'primary',
+        requireCheck,
+        loading: busy,
+      }}
+      onClose={(confirmed) => {
+        if (confirmed) onConfirm()
+        else onCancel()
+      }}
+    />
   )
 }

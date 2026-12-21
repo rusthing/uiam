@@ -31,6 +31,7 @@ import { rememberLoginAccount } from '../lib/login-accounts'
 import { profileApi, type AdmMe, type AdmProfilePerm, type AdmProfileUser } from '../lib/profile'
 import { useToast } from '../components/Toast'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { TreeExpandControls } from '@/components/ui/tree-expand-controls'
 import { cx } from '../components/ui'
 import {
   IconAlert,
@@ -778,10 +779,6 @@ export function ProfileApp() {
     })
   }
 
-  const toggleAll = () => {
-    if (allOpen) setOpenSubjects(new Set())
-    else setOpenSubjects(new Set(permGroups.map(([subject]) => subject)))
-  }
 
   // ---- 展示派生值 ----
   const loginPswdDefault = Boolean(session?.loginPswdDefault)
@@ -1455,14 +1452,15 @@ export function ProfileApp() {
                         )}
                       </div>
                       {!permFilter && visibleGroups.length > 0 && (
-                        <button
-                          type="button"
-                          className="btn"
-                          aria-expanded={allOpen}
-                          onClick={toggleAll}
-                        >
-                          {allOpen ? '全部收起' : '全部展开'}
-                        </button>
+                        /* 规范 §7 第 8 条：展开 / 收起只留图标 + hint，不写字。 */
+                        <TreeExpandControls
+                          label="权限分组"
+                          dense
+                          allExpanded={allOpen}
+                          allCollapsed={!allOpen && visibleGroups.every(([subject]) => !effectiveOpen.has(subject))}
+                          onExpandAll={() => setOpenSubjects(new Set(permGroups.map(([subject]) => subject)))}
+                          onCollapseAll={() => setOpenSubjects(new Set())}
+                        />
                       )}
                     </div>
                   )}
