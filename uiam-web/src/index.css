@@ -545,7 +545,7 @@ code,
      不要加 fill-mode：动画结束后若继续保留 `to` 的 transform:none，
      会盖掉写在 style 上的拖拽位移，就只能靠切 animation-name 让位，
      而那种切换会让每次点标题栏都重播一次入场动画（闪一下） */
-  animation: winIn 0.26s var(--ease);
+  animation: winIn 0.3s var(--ease);
 }
 .window.focus {
   box-shadow:
@@ -575,12 +575,19 @@ code,
   height: calc(100% - 128px) !important;
   border-radius: 12px;
 }
-/* 入场只做一次、只动 compositor 的两个属性：
-   0.24s 的弹性缩放 + 轻微上浮，比纯淡入更像「一扇窗被放下」 */
+/* 入场和退场互逆：退场是窗口朝右上角放大飞出、交给标签栏；
+   入场就是它从右上角飞回来、落到桌面。飞回时略微过冲再归位，
+   读起来才有「被放到桌上」的重量感，而不是单纯淡入。
+   只动 compositor 的 opacity / transform；不加 fill-mode，结束后的
+   transform:none 才不会盖掉写在 style 上的拖拽位移（见 .window.open 注释）。 */
 @keyframes winIn {
   from {
     opacity: 0;
-    transform: scale(0.955) translateY(8px);
+    transform: translate3d(120px, -170px, 0) scale(1.5);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(-4px, 6px, 0) scale(0.985);
   }
   to {
     opacity: 1;
@@ -612,11 +619,11 @@ code,
   }
 }
 /* 「在新页面打开」：不是关窗，是被新标签页吸上去。
-   原点放在右上角（浏览器标签栏那一侧），窗口朝自己右上角缩成一点并淡出，
-   读起来是「这扇窗被交给上面那条标签栏」，而不是「在原地碎掉」。
-   时长和 state.tsx 的 EJECT_MS 对齐。 */
+   窗口朝右上角放大飞出并淡出——放大是「穿出屏幕、交给标签栏」的透视感，
+   缩小会读成「窗口被揉掉」，和「搬到新页面」的语义相反。
+   原点放在窗口中心，位移和放大才一起指向右上角；时长和 state.tsx 的 EJECT_MS 对齐。 */
 .window.anim-ejecting {
-  transform-origin: 100% 0%;
+  transform-origin: 50% 50%;
   animation: winEject 0.24s cubic-bezier(0.4, 0, 0.85, 1) both;
   pointer-events: none;
 }
@@ -625,14 +632,14 @@ code,
     opacity: 1;
     transform: none;
   }
-  /* 先轻轻一收，像被「抓住」再抽走，比一路线性缩小更像有外力 */
+  /* 先微微助跑，再一路朝右上角放大抽走，比瞬间放大更像有外力 */
   38% {
-    opacity: 0.96;
-    transform: translate3d(-2px, -4px, 0) scale(0.975);
+    opacity: 1;
+    transform: translate3d(10px, -14px, 0) scale(1.04);
   }
   to {
     opacity: 0;
-    transform: translate3d(26px, -44px, 0) scale(0.16);
+    transform: translate3d(120px, -170px, 0) scale(1.5);
   }
 }
 
