@@ -1,10 +1,10 @@
 {
-  "version": "1.1.13",
+  "version": "1.1.14",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
     "scripts/spec-lint.mjs": "d6169370681f7adabaf4beae58ea8107976d0bce750d59f59cb434ea2e38bac4",
-    "src/components/SpecTable.tsx": "65c7c59e2b5f766917534528788f883bfca8fbf5f37bb16b619d05cd0a52f352",
+    "src/components/SpecTable.tsx": "07086147b1c370f432397c6d7a1f2319a9acbee5e26373f94d6445662ed9cde2",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
     "src/components/crud/column-filter-panel.tsx": "8bd79d36c86bf7304c7afc7ec589634321a199243dba1429d74e69ccad97558c",

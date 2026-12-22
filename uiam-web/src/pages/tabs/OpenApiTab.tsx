@@ -494,12 +494,7 @@ function RoutesPanel({
             setColumnFilters(next)
             setPage(1)
           }}
-          toolbarLeft={
-            <>
-              <Badge tone="neutral">{total} 条</Badge>
-              {pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
-            </>
-          }
+          toolbarLeft={pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
           pagination={{
             current: page,
             pageSize,
@@ -855,12 +850,7 @@ function CredentialsPanel({
             setColumnFilters(next)
             setPage(1)
           }}
-          toolbarLeft={
-            <>
-              <Badge tone="neutral">{total} 条</Badge>
-              {pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
-            </>
-          }
+          toolbarLeft={pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
           pagination={{
             current: page,
             pageSize,
@@ -1171,12 +1161,7 @@ function RulesPanel({
             setColumnFilters(next)
             setPage(1)
           }}
-          toolbarLeft={
-            <>
-              <Badge tone="neutral">{total} 条</Badge>
-              {pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
-            </>
-          }
+          toolbarLeft={pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
           pagination={{
             current: page,
             pageSize,
@@ -1502,7 +1487,6 @@ function LogsPanel({
         onReload={() => void load()}
         toolbarLeft={
           <>
-            <Badge tone="neutral">{total} 条</Badge>
             <span className="text-[11.5px] text-ink-mute">
               网关标识 <span className="mono">{gatewayCode}</span>
             </span>

@@ -285,12 +285,7 @@ export function ReleasesTab({
                 setColumnFilters(next)
                 setPage(1)
               }}
-              toolbarLeft={
-                <>
-                  <Badge tone="neutral">{total} 个版本</Badge>
-                  {error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
-                </>
-              }
+              toolbarLeft={error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
               pagination={{
                 current: page,
                 pageSize,

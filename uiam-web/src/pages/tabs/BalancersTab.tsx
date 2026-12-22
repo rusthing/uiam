@@ -234,15 +234,7 @@ export function BalancersTab({
               setColumnFilters(next)
               setPage(1)
             }}
-            toolbarLeft={
-              <>
-                <Badge tone="neutral">{total} 个</Badge>
-                {Object.keys(columnFilters).length > 0 ? (
-                  <span className="text-[11.5px] text-muted">当前条件命中 {total} 个</span>
-                ) : null}
-                {error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
-              </>
-            }
+            toolbarLeft={error ? <span className="text-[11.5px] text-danger">{error}</span> : null}
             pagination={{
               current: page,
               pageSize,
