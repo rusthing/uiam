@@ -57,29 +57,40 @@ describe('standaloneUrl', () => {
 })
 
 describe('openInNewPage', () => {
+  const win = () => (globalThis as unknown as { window: Record<string, unknown> }).window
+
   afterEach(() => {
-    delete (globalThis as unknown as { window: Record<string, unknown> }).window.open
+    delete win().open
+    delete win().focus
   })
 
-  it('在手势里先占住空白页，reveal 后才导航到目标地址', () => {
+  it('在手势里占住空白页并拉回焦点，reveal 后才导航到目标地址', () => {
     const replace = vi.fn()
+    const focus = vi.fn()
     const child = {
       closed: false,
       opener: null as unknown,
       document: { title: '', body: { textContent: '' } },
       location: { replace },
+      blur: vi.fn(),
+      focus,
     }
     const open = vi.fn(() => child)
-    ;(globalThis as unknown as { window: Record<string, unknown> }).window.open = open
+    win().open = open
+    win().focus = vi.fn()
 
     const page = openInNewPage(app('/msg-web'), '/rules/7')
     expect(page.result).toBe('opened')
     expect(open).toHaveBeenCalledWith('', '_blank')
+    expect(child.blur).toHaveBeenCalled()
+    expect(win().focus).toHaveBeenCalled()
     expect(child.document.title).toBe('正在打开…')
     expect(replace).not.toHaveBeenCalled()
+    expect(focus).not.toHaveBeenCalled()
 
     page.reveal()
     expect(replace).toHaveBeenCalledWith('http://uiam.lhlj-prod/msg-web/rules/7')
+    expect(focus).toHaveBeenCalled()
     expect(child.opener).toBeNull()
 
     // 动画被打断 / 连点时可能重复调用，导航只发生一次
