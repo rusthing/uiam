@@ -226,6 +226,7 @@ export function BalancersTab({
             dataSource={rows}
             rowKey="id"
             loading={pageLoading}
+            onReload={() => setReloadTick((tick) => tick + 1)}
             fill={false}
             sortable={false}
             columnFilters={columnFilters}

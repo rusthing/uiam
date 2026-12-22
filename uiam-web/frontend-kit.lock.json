@@ -1,9 +1,9 @@
 {
-  "version": "1.1.11",
+  "version": "1.1.12",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
-    "src/components/SpecTable.tsx": "d433f3cf35c02979d9af0ecc2824872f94000b66e04b61b0b21b706d2e751128",
+    "src/components/SpecTable.tsx": "65c7c59e2b5f766917534528788f883bfca8fbf5f37bb16b619d05cd0a52f352",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
     "src/components/crud/column-filter-panel.tsx": "8bd79d36c86bf7304c7afc7ec589634321a199243dba1429d74e69ccad97558c",
@@ -18,7 +18,7 @@
     "src/components/crud/sort.test.ts": "05ea411852eb108c76e0f4ad689873e5eeb56b5ecf550c30f69e679049278a11",
     "src/components/crud/sort.ts": "b832ce166fe4995eb2e6a986c6bffa7f988c68e4d82de9173e15d4c888a0bfa6",
     "src/components/crud/table-prefs.test.ts": "65d5d9d2dd499e41297bd2be726ad878478782d67307b626141f42f1409ef8fc",
-    "src/components/crud/table-prefs.ts": "56c34ad6a1fab7f5e92ae5ec4450422798612ad78a1070122392c2cb1542fbfe",
+    "src/components/crud/table-prefs.ts": "2a10765a3a666b98e11b90fd43c491ed61e70c1629d56f4c6970ee668812777f",
     "src/components/picker/ManagedPicker.tsx": "8cad2267c0bd8fc265e1776411095e1806a9117e1da2d159d5cf662b88cb81bd",
     "src/components/spec-column-filter.test.tsx": "f6c51b51017c744407084f0dadaa584f4268dbb95e8a83755a7531854cabd374",
     "src/components/spec-table-sort.test.tsx": "60a55ad4deb2c2792188ee472dd7cd36636fb3e694b0ab96de229b6e544819aa",
@@ -29,7 +29,7 @@
     "src/components/ui/accordion.tsx": "0e84591b48ce9c1606379baaf6fe6840933ef72e277f638ec0b1c8b8f1aa9446",
     "src/components/ui/audit-password.tsx": "42d5f548ad3f8be7c8067701748167f9c9ea541b8739edf463166d2319593fa0",
     "src/components/ui/compat.tree.test.ts": "805ab16360fe84759678471144c3355a403e35127eef15743217fdc37bc17478",
-    "src/components/ui/compat.tsx": "c5bec7d2d8f53060380fee3fd572ad2353261be5b873e561ac8103153dddaebd",
+    "src/components/ui/compat.tsx": "860df920b262f6c447b8f86ad718269a3d786735ad18efb41e9bf3dcd671a85b",
     "src/components/ui/date-range-picker.tsx": "41e6c3879d9925b867c139ebdc8675a14871e911b67a89e651c4ed623fb96875",
     "src/components/ui/date-time-input.tsx": "7827a473da15f1b9b2a7ce511ab41aefc34a8882addf96898e3473bebb57838e",
     "src/components/ui/description-list.tsx": "1f8b7aa03ff503978b076326843dd989299c359dfa55f2824705640b07b4f60a",
@@ -58,7 +58,7 @@
     "src/lib/login-return.test.ts": "fc22e3ea05280d7beab2e5a774a9ac0b6f319932e308d84a831ac3a466c992bf",
     "src/lib/login-return.ts": "942bfeea5e16105404b14c00814bf7e3b3edbd1964f09d653c0dd2a49092fab2",
     "src/lib/utils.ts": "37a5fa4d12fc792b743ffad2b18ef4c315037efc1dd106bb2cf58f3a49f8ad02",
-    "src/styles/spec-table.css": "48b88fe1d4197e552050cdeef2dfc4a61058b7b39ecbadbfb3222bd0060b1548"
+    "src/styles/spec-table.css": "6a0c2962269341f24323f7bbbcaeb735c94ec7c4724ed67cd83c7783709fee23"
   },
   "localOverrides": {}
 }

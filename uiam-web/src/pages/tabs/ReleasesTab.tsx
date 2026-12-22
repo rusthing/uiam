@@ -19,7 +19,7 @@ import { diffLines } from '../../lib/diff'
 import type { Release } from '../../lib/types'
 import { CodeView } from '../../components/CodeView'
 import { DiffView } from '../../components/DiffView'
-import { Badge, EmptyState, Spinner } from '../../components/ui/primitives'
+import { Badge, EmptyState } from '../../components/ui/primitives'
 import { Drawer, Modal, Section, cx } from '../../components/ui'
 import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
@@ -46,6 +46,8 @@ export function ReleasesTab({
   const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  /** 工具条「刷新」只重取当前表，不重置页码与筛选。 */
+  const [refreshTick, setRefreshTick] = useState(0)
 
   /**
    * 版本号清单：给「线上是哪版」「上一版」「对比下拉」用。
@@ -241,7 +243,7 @@ export function ReleasesTab({
       _orderBy: 'version:desc',
       ...filterParams,
     },
-    reloadKey,
+    reloadKey + refreshTick,
   )
 
 
@@ -261,11 +263,8 @@ export function ReleasesTab({
           </button>
         }
       >
-        {loading ? (
-          <div className="flex items-center gap-2 px-5 py-10 text-[13px] text-muted">
-            <Spinner label="加载中" />
-          </div>
-        ) : total === 0 && Object.keys(columnFilters).length === 0 ? (
+        {/* 规范 §4.4：加载 / 空 / 失败都不换表——表头与工具条常驻，状态行落在表体内。 */}
+        {total === 0 && Object.keys(columnFilters).length === 0 && !loading && !error ? (
           <EmptyState
             title="还没有发布记录"
             description="点右上角「发布」把当前配置推上去，就会产生 v1。"
@@ -277,6 +276,8 @@ export function ReleasesTab({
               columns={columns}
               dataSource={rows}
               rowKey="id"
+              loading={loading}
+              onReload={() => setRefreshTick((tick) => tick + 1)}
               fill={false}
               sortable={false}
               columnFilters={columnFilters}

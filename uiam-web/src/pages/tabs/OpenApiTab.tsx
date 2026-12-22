@@ -486,6 +486,7 @@ function RoutesPanel({
           columns={columns}
           dataSource={pageRows}
           rowKey="id"
+          onReload={() => setTick((value) => value + 1)}
           fill={false}
           sortable={false}
           columnFilters={columnFilters}
@@ -846,6 +847,7 @@ function CredentialsPanel({
           columns={columns}
           dataSource={pageRows}
           rowKey="id"
+          onReload={() => setTick((value) => value + 1)}
           fill={false}
           sortable={false}
           columnFilters={columnFilters}
@@ -1161,6 +1163,7 @@ function RulesPanel({
           columns={columns}
           dataSource={pageRows}
           rowKey="id"
+          onReload={() => setTick((value) => value + 1)}
           fill={false}
           sortable={false}
           columnFilters={columnFilters}

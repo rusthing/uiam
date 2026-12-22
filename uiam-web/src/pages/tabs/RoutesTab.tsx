@@ -220,6 +220,7 @@ export function RoutesTab({
             filters={filtersByGroup[listener.id] ?? {}}
             onFiltersChange={(next) => setFiltersByGroup((prev) => ({ ...prev, [listener.id]: next }))}
             reloadTick={reloadTick}
+            onReload={() => setReloadTick((tick) => tick + 1)}
             clipboardName={clipboardName}
             onPasteRoute={onPasteRoute}
             onCreate={openCreate}
@@ -265,6 +266,7 @@ function RouteGroupTable({
   filters,
   onFiltersChange,
   reloadTick,
+  onReload,
   clipboardName,
   onPasteRoute,
   onCreate,
@@ -274,6 +276,7 @@ function RouteGroupTable({
   filters: ColumnFilterValues
   onFiltersChange: (next: ColumnFilterValues) => void
   reloadTick: number
+  onReload: () => void
   clipboardName?: string | null
   onPasteRoute: (listenerId: string) => void
   onCreate: (listenerId: string) => void
@@ -333,6 +336,7 @@ function RouteGroupTable({
           dataSource={rows}
           rowKey="id"
           loading={loading}
+          onReload={onReload}
           fill={false}
           sortable={false}
           columnFilters={filters}

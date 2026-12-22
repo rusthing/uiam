@@ -240,6 +240,7 @@ export function ListenersTab({
             dataSource={rows}
             rowKey="id"
             loading={loading}
+            onReload={() => setReloadTick((tick) => tick + 1)}
             fill={false}
             sortable={false}
             columnFilters={columnFilters}
