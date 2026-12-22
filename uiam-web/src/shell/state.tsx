@@ -98,9 +98,10 @@ interface ShellApi {
   closeWin: (id: string) => void
   /**
    * 「在新页面打开」之后收尾：演完「被吸走」的退场再卸载（见 ejecting 相位）。
-   * `onDone` 在动画结束时调用一次，用来把新标签页导航到目标地址。
+   * `onDone` 在动画结束时调用一次，真正打开新标签页；返回 `false` 表示被浏览器
+   * 拦截，此时撤销退场、把窗口留在桌面。
    */
-  ejectWin: (id: string, onDone?: () => void) => void
+  ejectWin: (id: string, onDone?: () => boolean | void) => void
   minimizeWin: (id: string) => void
   /**
    * 还原并置顶（Dock 菜单的「显示 / 显示所有窗口」）。
@@ -409,16 +410,20 @@ export function ShellProvider({ children }: { children: ReactNode }) {
    */
   const animTimers = useRef<Record<string, number>>({})
   /**
-   * 「被吸走」的窗口各自挂着一个待执行的导航。标签页在点击手势里已经占住了，
-   * 所以即使动画被打断（点回窗口、又点了一次 Dock）也必须把页面放出来，
-   * 不能留下一个空白标签。
+   * 「被吸走」的窗口各自挂着一个待执行的开页动作。动画被打断（点回窗口、又点了
+   * 一次 Dock）时也要兑现这次意图，不能因为窗口没卸载就悄悄丢掉。
    */
-  const ejectReveals = useRef<Record<string, () => void>>({})
-  const finishEject = useCallback((id: string) => {
+  const ejectReveals = useRef<Record<string, () => boolean | void>>({})
+  /** 返回 `false` 表示新页面被拦截，调用方据此撤销退场 */
+  const finishEject = useCallback((id: string): boolean => {
     const reveal = ejectReveals.current[id]
-    if (!reveal) return
+    if (!reveal) return true
     delete ejectReveals.current[id]
-    reveal()
+    try {
+      return reveal() !== false
+    } catch {
+      return false
+    }
   }, [])
   const cancelAnim = useCallback(
     (id: string) => {
@@ -641,18 +646,18 @@ export function ShellProvider({ children }: { children: ReactNode }) {
    * 「在新页面打开」的收尾：窗口不是被关掉，而是被新标签页吸走。
    *
    * 和 `closeWin` 只差动画相位和时长，卸载路径完全一样——Dock 上仍会留成
-   * 「最近关掉」的临时项，用户想回来点一下就有。调用方负责先在点击手势里
-   * 占住标签页、再调这里：弹窗被拦截时不该把窗口也演没了。
+   * 「最近关掉」的临时项，用户想回来点一下就有。
    *
-   * `onDone` 挂在动画末尾而不是调用处，顺序因此是「旧窗演完退场 → 新页面导航」，
-   * 但 `window.open` 仍留在点击的同步栈里，不会被浏览器拦。
+   * `onDone` 挂在动画末尾，这里才真正 `window.open`：旧窗得以在前台把退场演完，
+   * 新页面随后出现。若浏览器把弹窗拦了（返回 false），撤销退场并把窗口置回前台，
+   * 用户不会「旧窗没了、新页也没开」。
    */
   const ejectWin = useCallback(
-    (id: string, onDone?: () => void) => {
+    (id: string, onDone?: () => boolean | void) => {
       const cur = winsRef.current.find((w) => w.id === id)
       if (!cur) return
-      // 已经在演「被吸走」：不用重排动画，直接把这次的导航也放出来
-      // （reveal 自己幂等，重复调用不会重复导航）
+      // 已经在演「被吸走」：不用重排动画，直接兑现这次的开页意图
+      // （reveal 自己幂等，重复调用不会开出第二个标签页）
       if (cur.anim === 'ejecting') {
         onDone?.()
         return
@@ -663,14 +668,16 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setFocusId((cur) => (cur === id ? null : cur))
       animTimers.current[id] = window.setTimeout(() => {
         delete animTimers.current[id]
-        try {
-          finishEject(id)
-        } finally {
+        if (finishEject(id)) {
           unmountWin(id)
+        } else {
+          // 弹窗被拦截：动画回退，窗口留在桌面并重新置顶
+          setWins((prev) => prev.map((w) => (w.id === id ? { ...w, anim: undefined } : w)))
+          focusWin(id)
         }
       }, EJECT_MS)
     },
-    [cancelAnim, finishEject, unmountWin],
+    [cancelAnim, finishEject, focusWin, unmountWin],
   )
 
   /**

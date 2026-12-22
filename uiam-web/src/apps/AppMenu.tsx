@@ -150,13 +150,20 @@ function AppMenuPanel({
           onClick={act(() => {
             // 从图标打开时带上窗口里最后停的路由，别把用户从详情页丢回首页
             const page = openInNewPage(app, shell.paths[anchor.id])
-            if (page.result === 'blocked') {
-              toast.error('浏览器拦截了新页面，请允许本站打开弹窗后再试')
+            if (page.result === 'unsupported') {
+              toast.error('该应用没有可独立打开的地址')
               return
             }
-            // 窗口开着就先演退场再导航；没开窗就直接放出来
-            if (running) shell.ejectWin(anchor.id, page.reveal)
-            else page.reveal()
+            const reveal = () => {
+              if (page.reveal() === 'blocked') {
+                toast.error('浏览器拦截了新页面，请允许本站打开弹窗后再试')
+                return false
+              }
+              return true
+            }
+            // 窗口开着就先演退场再开页；没开窗就直接放出来
+            if (running) shell.ejectWin(anchor.id, reveal)
+            else reveal()
           })}
         >
           在新页面打开

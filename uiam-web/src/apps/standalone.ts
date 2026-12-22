@@ -55,92 +55,52 @@ export type NewPageResult = 'opened' | 'unsupported' | 'blocked'
 /**
  * 一次「在新页面打开」的句柄。
  *
- * `reveal` 把目标地址真正装进新标签页。必须在窗口的退场动画结束后调用：
- * 先看到旧窗体演完退场，再看到新页面出现，顺序才是「从桌面搬出去」。
+ * `reveal` 在旧窗退场动画结束后才真正打开新标签页：先看到旧窗演完退场，
+ * 再看到新页面出现，顺序才是「从桌面搬出去」。
  */
 export interface NewPageHandle {
-  result: NewPageResult
-  /** 只有 `result === 'opened'` 时有效；重复调用不会重复导航 */
-  reveal: () => void
+  /** 只有 `unsupported`（没有独立地址）能提前判定；能否打开由 `reveal` 返回 */
+  result: 'ready' | 'unsupported'
+  /** 只有 `result === 'ready'` 时有效；重复调用不会开出第二个标签页 */
+  reveal: () => NewPageResult
 }
 
-const noop = () => {}
+const noop: NewPageHandle['reveal'] = () => 'unsupported'
 
 /**
- * 在点击手势里同步占住一个标签页，但**先不导航**到目标地址。
+ * 只声明意图，不碰标签页；真正的 `window.open` 交给动画结束后的 `reveal()`。
  *
- * 浏览器只允许 `window.open` 在用户手势的同步调用栈里发生；等 240ms 的关窗动画
- * 演完再调一定会被拦。所以这里先开一个空白页（用户手势内），壳层演完退场后
- * 再调用 `reveal()` 把目标地址 `replace` 进去。视觉顺序是先关旧窗、再出新页，
- * 技术上又没有把 `window.open` 挪出手势。
+ * 不能像之前那样在点击手势里先开空白页再 `blur()` / `window.focus()` 抢回焦点：
+ * 实测 Chrome 打开新标签页的原页面会立刻 `document.hasFocus() === false`、
+ * `visibilityState === 'hidden'`，而 `blur()` / `focus()` 完全抢不回来——旧窗的
+ * CSS 动画和定时器全在后台被节流，用户看到的就是「新页面先出来、切回来旧窗还在、
+ * 然后才消失，而且没动画」。
  *
- * 关键一步：`window.open` 会把新标签页切到前台，而后台标签页的 CSS 动画和
- * 定时器会被浏览器节流——用户就会「先看到新页面、切回来旧窗还在、动画没了」。
- * 所以在同一个手势栈里马上把焦点拉回原页面，让退场动画在前台演完；等动画结束
- * 再由 `reveal()` 把新标签页切到前台。焦点请求可能被某些浏览器忽略，这是 UA
- * 行为，JS 无法强制，但至少在 Chromium 上同手势内的 `window.focus()` 是生效的。
+ * 另一个前提也是错的：`window.open` 并不要求「同步调用栈」。浏览器给的是
+ * transient user activation（Chrome 实测 240ms 后仍有效），240ms 动画结束后再
+ * 调用不会被拦。所以直接在动画末尾开目标页，就能同时拿到正确顺序和前台动画。
  *
  * 不用 `window.open(href, '_blank', 'noopener')`：按规范带 `noopener` 时
  * `window.open` 一律返回 null，成功和「被拦截」就分不出来了——而这个区分很关键，
- * 拦截时不能把原来的窗口关掉，否则用户两头落空。改成在 `reveal` 里再切断
- * opener，这些地址都是同源子应用，那一瞬的空窗期没有安全风险。
+ * 拦截时调用方要把窗口还原，不能让用户两头落空。改成打开后再切断 opener，
+ * 这些地址都是同源子应用，那一瞬的空窗期没有安全风险。
  */
 export function openInNewPage(app: AppMeta, path?: string): NewPageHandle {
   const href = standaloneUrl(app, path)
   if (!href) return { result: 'unsupported', reveal: noop }
-  const w = window.open('', '_blank')
-  if (!w) return { result: 'blocked', reveal: noop }
-  // 浏览器默认会把新标签页切到前台；立刻拉回当前页，退场动画才不会在后台被节流
-  try {
-    w.blur()
-  } catch {
-    // 某些浏览器不支持 blur 新标签页，忽略即可
-  }
-  try {
-    window.focus()
-  } catch {
-    // focus 只是请求，浏览器可以忽略；不能让它影响后续流程
-  }
-  // Chromium 上紧跟一帧再请求一次更稳；页面若在后台 rAF 不会跑，也无害
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => {
-      try {
-        window.focus()
-      } catch {
-        // 同上
-      }
-    })
-  }
-  // 空白页只待 200ms 左右，标一下来源，免得用户以为点出了个空标签
-  try {
-    w.document.title = '正在打开…'
-    if (w.document.body) w.document.body.textContent = app.name
-  } catch {
-    // 某些浏览器不给写 about:blank 的 document；不影响后面的导航
-  }
-  let revealed = false
+  let opened: NewPageResult | null = null
   return {
-    result: 'opened',
+    result: 'ready',
     reveal: () => {
-      if (revealed) return
-      revealed = true
+      if (opened) return opened
+      const w = window.open(href, '_blank')
+      if (!w) return (opened = 'blocked')
       try {
-        if (w.closed) return
-        w.location.replace(href)
-        // 动画结束后才把新页面切到前台；放在导航之后，用户看到的是「旧窗没了 → 新页出现」
-        try {
-          w.focus()
-        } catch {
-          // 用户可能已经切走，忽略即可
-        }
-        try {
-          w.opener = null
-        } catch {
-          // 跨源时不可写；这里的目标地址全是同源，忽略即可
-        }
+        w.opener = null
       } catch {
-        // 用户已经关掉了那个标签页，或者页面被导航走了，就什么都不做
+        // 跨源时不可写；这里的目标地址全是同源，忽略即可
       }
+      return (opened = 'opened')
     },
   }
 }

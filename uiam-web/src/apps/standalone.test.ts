@@ -61,59 +61,45 @@ describe('openInNewPage', () => {
 
   afterEach(() => {
     delete win().open
-    delete win().focus
   })
 
-  it('在手势里占住空白页并拉回焦点，reveal 后才导航到目标地址', () => {
-    const replace = vi.fn()
-    const focus = vi.fn()
-    const child = {
-      closed: false,
-      opener: null as unknown,
-      document: { title: '', body: { textContent: '' } },
-      location: { replace },
-      blur: vi.fn(),
-      focus,
-    }
+  it('声明意图时不碰标签页，reveal 后才真正打开目标地址', () => {
+    const child = { opener: 'opener' as unknown }
     const open = vi.fn(() => child)
     win().open = open
-    win().focus = vi.fn()
 
     const page = openInNewPage(app('/msg-web'), '/rules/7')
-    expect(page.result).toBe('opened')
-    expect(open).toHaveBeenCalledWith('', '_blank')
-    expect(child.blur).toHaveBeenCalled()
-    expect(win().focus).toHaveBeenCalled()
-    expect(child.document.title).toBe('正在打开…')
-    expect(replace).not.toHaveBeenCalled()
-    expect(focus).not.toHaveBeenCalled()
+    expect(page.result).toBe('ready')
+    expect(open).not.toHaveBeenCalled()
 
-    page.reveal()
-    expect(replace).toHaveBeenCalledWith('http://uiam.lhlj-prod/msg-web/rules/7')
-    expect(focus).toHaveBeenCalled()
+    expect(page.reveal()).toBe('opened')
+    expect(open).toHaveBeenCalledWith('http://uiam.lhlj-prod/msg-web/rules/7', '_blank')
     expect(child.opener).toBeNull()
 
-    // 动画被打断 / 连点时可能重复调用，导航只发生一次
-    page.reveal()
-    expect(replace).toHaveBeenCalledTimes(1)
+    // 动画被打断 / 连点时可能重复调用，不能开出第二个标签页
+    expect(page.reveal()).toBe('opened')
+    expect(open).toHaveBeenCalledTimes(1)
   })
 
-  it('弹窗被拦截时返回 blocked，不需要导航', () => {
+  it('弹窗被拦截时 reveal 返回 blocked，供调用方撤销退场', () => {
     const open = vi.fn(() => null)
-    ;(globalThis as unknown as { window: Record<string, unknown> }).window.open = open
+    win().open = open
 
     const page = openInNewPage(app('/msg-web'))
-    expect(page.result).toBe('blocked')
-    expect(() => page.reveal()).not.toThrow()
+    expect(page.result).toBe('ready')
+    expect(open).not.toHaveBeenCalled()
+    expect(page.reveal()).toBe('blocked')
+    expect(page.reveal()).toBe('blocked')
+    expect(open).toHaveBeenCalledTimes(1)
   })
 
   it('没有独立地址时返回 unsupported，不抢占标签页', () => {
     const open = vi.fn()
-    ;(globalThis as unknown as { window: Record<string, unknown> }).window.open = open
+    win().open = open
 
     const page = openInNewPage(app())
     expect(page.result).toBe('unsupported')
     expect(open).not.toHaveBeenCalled()
-    expect(() => page.reveal()).not.toThrow()
+    expect(page.reveal()).toBe('unsupported')
   })
 })

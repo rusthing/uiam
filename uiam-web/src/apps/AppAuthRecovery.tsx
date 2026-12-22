@@ -200,13 +200,11 @@ export function AppAuthRecovery({
 
   const openStandalone = () => {
     const page = openInNewPage(app)
-    if (page.result === 'blocked') {
-      setError('浏览器阻止了新标签页，请允许弹出窗口后重试')
-    } else if (page.result === 'unsupported') {
+    // 这里是错误恢复页，没有桌面窗口要退场，直接把目标页放出来
+    if (page.result === 'unsupported') {
       setError('该应用没有可独立打开的地址')
-    } else {
-      // 这里是错误恢复页，没有桌面窗口要退场，直接把目标页放出来
-      page.reveal()
+    } else if (page.reveal() === 'blocked') {
+      setError('浏览器阻止了新标签页，请允许弹出窗口后重试')
     }
   }
 
