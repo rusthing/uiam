@@ -53,22 +53,61 @@ export function standaloneUrl(app: AppMeta, path?: string): string | null {
 export type NewPageResult = 'opened' | 'unsupported' | 'blocked'
 
 /**
- * 在新标签页打开应用。
+ * 一次「在新页面打开」的句柄。
+ *
+ * `reveal` 把目标地址真正装进新标签页。必须在窗口的退场动画结束后调用：
+ * 先看到旧窗体演完退场，再看到新页面出现，顺序才是「从桌面搬出去」。
+ */
+export interface NewPageHandle {
+  result: NewPageResult
+  /** 只有 `result === 'opened'` 时有效；重复调用不会重复导航 */
+  reveal: () => void
+}
+
+const noop = () => {}
+
+/**
+ * 在点击手势里同步占住一个标签页，但**先不导航**到目标地址。
+ *
+ * 浏览器只允许 `window.open` 在用户手势的同步调用栈里发生；等 240ms 的关窗动画
+ * 演完再调一定会被拦。所以这里先开一个空白页（用户手势内），壳层演完退场后
+ * 再调用 `reveal()` 把目标地址 `replace` 进去。视觉顺序是先关旧窗、再出新页，
+ * 技术上又没有把 `window.open` 挪出手势。
  *
  * 不用 `window.open(href, '_blank', 'noopener')`：按规范带 `noopener` 时
  * `window.open` 一律返回 null，成功和「被拦截」就分不出来了——而这个区分很关键，
- * 拦截时不能把原来的窗口关掉，否则用户两头落空。改成打开后立刻切断 opener，
- * 这些地址都是同源子应用，那一瞬的空窗期没有安全风险。
+ * 拦截时不能把原来的窗口关掉，否则用户两头落空。改成在 `reveal` 里立刻切断
+ * opener，这些地址都是同源子应用，那一瞬的空窗期没有安全风险。
  */
-export function openInNewPage(app: AppMeta, path?: string): NewPageResult {
+export function openInNewPage(app: AppMeta, path?: string): NewPageHandle {
   const href = standaloneUrl(app, path)
-  if (!href) return 'unsupported'
-  const w = window.open(href, '_blank')
-  if (!w) return 'blocked'
+  if (!href) return { result: 'unsupported', reveal: noop }
+  const w = window.open('', '_blank')
+  if (!w) return { result: 'blocked', reveal: noop }
+  // 空白页只待 200ms 左右，标一下来源，免得用户以为点出了个空标签
   try {
-    w.opener = null
+    w.document.title = '正在打开…'
+    if (w.document.body) w.document.body.textContent = app.name
   } catch {
-    // 跨源时不可写；这里的目标地址全是同源，忽略即可
+    // 某些浏览器不给写 about:blank 的 document；不影响后面的导航
   }
-  return 'opened'
+  let revealed = false
+  return {
+    result: 'opened',
+    reveal: () => {
+      if (revealed) return
+      revealed = true
+      try {
+        if (w.closed) return
+        try {
+          w.opener = null
+        } catch {
+          // 跨源时不可写；这里的目标地址全是同源，忽略即可
+        }
+        w.location.replace(href)
+      } catch {
+        // 用户已经关掉了那个标签页，或者页面被导航走了，就什么都不做
+      }
+    },
+  }
 }

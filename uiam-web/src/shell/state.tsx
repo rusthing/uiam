@@ -96,8 +96,11 @@ interface ShellApi {
    */
   navigateWin: (id: string, route: string) => void
   closeWin: (id: string) => void
-  /** 「在新页面打开」之后收尾：演完「被吸走」的退场再卸载（见 ejecting 相位） */
-  ejectWin: (id: string) => void
+  /**
+   * 「在新页面打开」之后收尾：演完「被吸走」的退场再卸载（见 ejecting 相位）。
+   * `onDone` 在动画结束时调用一次，用来把新标签页导航到目标地址。
+   */
+  ejectWin: (id: string, onDone?: () => void) => void
   minimizeWin: (id: string) => void
   /**
    * 还原并置顶（Dock 菜单的「显示 / 显示所有窗口」）。
@@ -405,12 +408,30 @@ export function ShellProvider({ children }: { children: ReactNode }) {
    * 重开同一个应用必须先取消，否则刚被拉起来又会被那条旧定时器关掉。
    */
   const animTimers = useRef<Record<string, number>>({})
-  const cancelAnim = useCallback((id: string) => {
-    const t = animTimers.current[id]
-    if (!t) return
-    window.clearTimeout(t)
-    delete animTimers.current[id]
+  /**
+   * 「被吸走」的窗口各自挂着一个待执行的导航。标签页在点击手势里已经占住了，
+   * 所以即使动画被打断（点回窗口、又点了一次 Dock）也必须把页面放出来，
+   * 不能留下一个空白标签。
+   */
+  const ejectReveals = useRef<Record<string, () => void>>({})
+  const finishEject = useCallback((id: string) => {
+    const reveal = ejectReveals.current[id]
+    if (!reveal) return
+    delete ejectReveals.current[id]
+    reveal()
   }, [])
+  const cancelAnim = useCallback(
+    (id: string) => {
+      const t = animTimers.current[id]
+      if (t) {
+        window.clearTimeout(t)
+        delete animTimers.current[id]
+      }
+      // 动画被别的操作打断时，占住的那个标签页仍要导航到目标地址
+      finishEject(id)
+    },
+    [finishEject],
+  )
 
   /** 拖拽是每帧都来的，攒 400ms 再写一次 localStorage，别每帧同步序列化一遍 */
   const saveGeo = useCallback((id: string, geo: Geo) => {
@@ -429,6 +450,16 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     () => () => {
       window.clearTimeout(geoTimer.current)
       Object.values(animTimers.current).forEach((t) => window.clearTimeout(t))
+      // 壳层卸载时也要把还没放出来的标签页导航掉，别留空白页
+      const pending = Object.values(ejectReveals.current)
+      ejectReveals.current = {}
+      pending.forEach((reveal) => {
+        try {
+          reveal()
+        } catch {
+          // 关掉了标签页，忽略即可
+        }
+      })
       cancelOcclusion()
     },
     [],
@@ -610,22 +641,36 @@ export function ShellProvider({ children }: { children: ReactNode }) {
    * 「在新页面打开」的收尾：窗口不是被关掉，而是被新标签页吸走。
    *
    * 和 `closeWin` 只差动画相位和时长，卸载路径完全一样——Dock 上仍会留成
-   * 「最近关掉」的临时项，用户想回来点一下就有。调用方负责先 `window.open`
-   * 成功、再调这里：弹窗被拦截时不该把窗口也演没了。
+   * 「最近关掉」的临时项，用户想回来点一下就有。调用方负责先在点击手势里
+   * 占住标签页、再调这里：弹窗被拦截时不该把窗口也演没了。
+   *
+   * `onDone` 挂在动画末尾而不是调用处，顺序因此是「旧窗演完退场 → 新页面导航」，
+   * 但 `window.open` 仍留在点击的同步栈里，不会被浏览器拦。
    */
   const ejectWin = useCallback(
-    (id: string) => {
+    (id: string, onDone?: () => void) => {
       const cur = winsRef.current.find((w) => w.id === id)
-      if (!cur || cur.anim) return
+      if (!cur) return
+      // 已经在演「被吸走」：不用重排动画，直接把这次的导航也放出来
+      // （reveal 自己幂等，重复调用不会重复导航）
+      if (cur.anim === 'ejecting') {
+        onDone?.()
+        return
+      }
       cancelAnim(id)
+      if (onDone) ejectReveals.current[id] = onDone
       setWins((prev) => prev.map((w) => (w.id === id ? { ...w, anim: 'ejecting' } : w)))
       setFocusId((cur) => (cur === id ? null : cur))
       animTimers.current[id] = window.setTimeout(() => {
         delete animTimers.current[id]
-        unmountWin(id)
+        try {
+          finishEject(id)
+        } finally {
+          unmountWin(id)
+        }
       }, EJECT_MS)
     },
-    [cancelAnim, unmountWin],
+    [cancelAnim, finishEject, unmountWin],
   )
 
   /**

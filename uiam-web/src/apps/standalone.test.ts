@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest'
-import { standaloneUrl } from './standalone'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { openInNewPage, standaloneUrl } from './standalone'
 import type { AppMeta } from './meta'
 
 /** standaloneUrl 只用到 `window.location.origin`，其余交给 `new URL` 解析 */
@@ -53,5 +53,56 @@ describe('standaloneUrl', () => {
 
   it('没有 url 的内置面板没有独立页面', () => {
     expect(standaloneUrl(app())).toBeNull()
+  })
+})
+
+describe('openInNewPage', () => {
+  afterEach(() => {
+    delete (globalThis as unknown as { window: Record<string, unknown> }).window.open
+  })
+
+  it('在手势里先占住空白页，reveal 后才导航到目标地址', () => {
+    const replace = vi.fn()
+    const child = {
+      closed: false,
+      opener: null as unknown,
+      document: { title: '', body: { textContent: '' } },
+      location: { replace },
+    }
+    const open = vi.fn(() => child)
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window.open = open
+
+    const page = openInNewPage(app('/msg-web'), '/rules/7')
+    expect(page.result).toBe('opened')
+    expect(open).toHaveBeenCalledWith('', '_blank')
+    expect(child.document.title).toBe('正在打开…')
+    expect(replace).not.toHaveBeenCalled()
+
+    page.reveal()
+    expect(replace).toHaveBeenCalledWith('http://uiam.lhlj-prod/msg-web/rules/7')
+    expect(child.opener).toBeNull()
+
+    // 动画被打断 / 连点时可能重复调用，导航只发生一次
+    page.reveal()
+    expect(replace).toHaveBeenCalledTimes(1)
+  })
+
+  it('弹窗被拦截时返回 blocked，不需要导航', () => {
+    const open = vi.fn(() => null)
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window.open = open
+
+    const page = openInNewPage(app('/msg-web'))
+    expect(page.result).toBe('blocked')
+    expect(() => page.reveal()).not.toThrow()
+  })
+
+  it('没有独立地址时返回 unsupported，不抢占标签页', () => {
+    const open = vi.fn()
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window.open = open
+
+    const page = openInNewPage(app())
+    expect(page.result).toBe('unsupported')
+    expect(open).not.toHaveBeenCalled()
+    expect(() => page.reveal()).not.toThrow()
   })
 })

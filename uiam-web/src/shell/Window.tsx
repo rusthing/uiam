@@ -425,15 +425,16 @@ export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
               onClick={() => {
                 if (!app) return
                 /*
-                 * 顺序不能反：`window.open` 必须留在这次点击的手势里，先演动画
-                 * 再开就会被浏览器当成非用户操作拦掉。所以先开新页面，再看结果
-                 * ——被拦截就什么都不关，成功才让这扇窗演「被吸走」退场。
+                 * `window.open` 必须留在这次点击的手势里，所以先同步占住一个
+                 * 空白标签页；真正的目标地址交给 `reveal`，等窗口演完「被吸走」
+                 * 的退场再导航。被拦截就什么都不关，用户不会两头落空。
                  */
-                if (openInNewPage(app, path) === 'blocked') {
+                const page = openInNewPage(app, path)
+                if (page.result === 'blocked') {
                   toast.error('浏览器拦截了新页面，请允许本站打开弹窗后再试')
                   return
                 }
-                ejectWin(win.id)
+                ejectWin(win.id, page.reveal)
               }}
               // 标题栏双击是「最大化」；在按钮上连点两下不该顺手把窗口拉全屏
               onDoubleClick={(e) => e.stopPropagation()}

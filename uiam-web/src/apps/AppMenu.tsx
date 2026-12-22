@@ -149,9 +149,14 @@ function AppMenuPanel({
           role="menuitem"
           onClick={act(() => {
             // 从图标打开时带上窗口里最后停的路由，别把用户从详情页丢回首页
-            if (openInNewPage(app, shell.paths[anchor.id]) === 'blocked') {
+            const page = openInNewPage(app, shell.paths[anchor.id])
+            if (page.result === 'blocked') {
               toast.error('浏览器拦截了新页面，请允许本站打开弹窗后再试')
+              return
             }
+            // 窗口开着就先演退场再导航；没开窗就直接放出来
+            if (running) shell.ejectWin(anchor.id, page.reveal)
+            else page.reveal()
           })}
         >
           在新页面打开
