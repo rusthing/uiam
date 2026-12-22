@@ -65,7 +65,7 @@ export function DiffView({
         <span className="ml-auto text-ink-mute">改动前后各保留 {CONTEXT} 行上下文</span>
       </div>
       <div className="overflow-auto" style={{ maxHeight }}>
-        <table className="w-full border-collapse font-mono text-[12px] leading-[1.6]">
+        <table className="w-full border-separate border-spacing-0 font-mono text-[12px] leading-[1.6]">
           <tbody>
             {rows.map((row, index) => {
               if (row.kind === 'fold') {

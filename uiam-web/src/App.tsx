@@ -8,6 +8,7 @@
  */
 import { useEffect } from 'react'
 import { ToastProvider } from './components/Toast'
+import { ConfirmProvider } from './components/ui/overlay'
 import { AuthProvider, useAuth } from './lib/auth-context'
 import { loadDirectory } from './apps/directory'
 import { SessionLockWatcher } from './lib/session-watch'
@@ -64,10 +65,13 @@ function AuthGate() {
 export function App() {
   return (
     <ToastProvider>
-      <AuthProvider>
-        <SessionLockWatcher />
-        <AuthGate />
-      </AuthProvider>
+      {/* kit 的确认弹窗只有一份实现：挂在这里，任何一层都能直接 useConfirm() */}
+      <ConfirmProvider>
+        <AuthProvider>
+          <SessionLockWatcher />
+          <AuthGate />
+        </AuthProvider>
+      </ConfirmProvider>
     </ToastProvider>
   )
 }

@@ -1,8 +1,9 @@
 {
-  "version": "1.1.12",
+  "version": "1.1.13",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
+    "scripts/spec-lint.mjs": "d6169370681f7adabaf4beae58ea8107976d0bce750d59f59cb434ea2e38bac4",
     "src/components/SpecTable.tsx": "65c7c59e2b5f766917534528788f883bfca8fbf5f37bb16b619d05cd0a52f352",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "86f4d4cb2d07ade8e7226d702db6cbcdd8684cbeba01518c516dd504230502f9",
@@ -13,8 +14,8 @@
     "src/components/crud/column-sort.ts": "250db6b71e365ec659d0d434f48eca1d965c537c29c7191374900bd5f7cd6a24",
     "src/components/crud/fields.test.ts": "ee85f97ffdb036824aa41f388cc944de9a3d0c991afef95a59020ce832560c42",
     "src/components/crud/fields.ts": "14f7433b6d696a9c2d3af81cb3c213081e2f3c88d649063519efd5f7eb98d0d1",
-    "src/components/crud/filters.test.ts": "e9709152b3f9f53db424c9102a57bb67ec546c9d1f37b561ba1e79223b65ddbf",
-    "src/components/crud/filters.ts": "d5b45ff8e9c555aae1b1f879c78276f2902d0cd52e5b30bb79c8a1ae91cd6aa2",
+    "src/components/crud/filters.test.ts": "3832b10017a0aec66e983d55a5a3c955b69f54a3ba8fb0d1b5f1bd7d36aa5fcf",
+    "src/components/crud/filters.ts": "4aefc19bc47c94dc8fd37a71fac2e8cf1394f8eb5c244667ce4bd0722f82a1a7",
     "src/components/crud/sort.test.ts": "05ea411852eb108c76e0f4ad689873e5eeb56b5ecf550c30f69e679049278a11",
     "src/components/crud/sort.ts": "b832ce166fe4995eb2e6a986c6bffa7f988c68e4d82de9173e15d4c888a0bfa6",
     "src/components/crud/table-prefs.test.ts": "65d5d9d2dd499e41297bd2be726ad878478782d67307b626141f42f1409ef8fc",

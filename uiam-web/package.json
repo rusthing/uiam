@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test:unit": "vitest run",
+    "spec:lint": "node scripts/spec-lint.mjs",
     "test": "vitest run"
   },
   "dependencies": {

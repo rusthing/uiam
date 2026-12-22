@@ -19,6 +19,7 @@ import {
 } from 'react'
 import { cx } from '../components/ui'
 import { useToast } from '../components/Toast'
+import { useConfirm } from '../components/ui/overlay'
 import { BEFORE_STOP_EDITING_EVENT, useShell, useShellActions } from './state'
 import {
   gridOf,
@@ -305,14 +306,23 @@ export function Desktop() {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [scopeLoading, setScopeLoading] = useState(false)
   const toast = useToast()
+  // 确认框统一走 kit 的 useConfirm（原生 confirm 在 macOS 上会打断全屏感，也没有焦点管理）
+  const confirm = useConfirm()
+  /** 确认后重放 setEditing(false) 时放行一次，避免再次被拦下 */
+  const allowStopRef = useRef(false)
   const managed = scope.kind !== 'user'
   const readOnly = managed && !canModifyManagedLayout
   const editingWidgets = shell.editing && (!managed || canModifyManagedLayout)
 
-  const discardChanges = useCallback(() => {
+  const discardChanges = useCallback(async () => {
     if (!dirty) return true
-    return window.confirm('当前布局有未保存的改动，继续将丢失这些改动。确定继续吗？')
-  }, [dirty])
+    return confirm({
+      title: '放弃未保存的布局改动？',
+      description: '当前布局有未保存的改动，继续将丢失这些改动。',
+      confirmText: '放弃改动',
+      tone: 'danger',
+    })
+  }, [confirm, dirty])
 
   // 角色/默认布局有未保存草稿时，切作用域要先确认；读取失败保留原作用域。
   const switchScope = useCallback(
@@ -323,7 +333,7 @@ export function Desktop() {
       ) {
         return
       }
-      if (!discardChanges()) return
+      if (!(await discardChanges())) return
       setScopeLoading(true)
       try {
         await selectScope(next)
@@ -339,13 +349,23 @@ export function Desktop() {
   // 所有退出入口（菜单栏、设置页、Esc、完成）统一经 Shell 的 setEditing(false)。
   useEffect(() => {
     const onBeforeStop = (event: Event) => {
-      if (dirty && !window.confirm('当前布局有未保存的改动，退出编辑不会保存它们。确定退出吗？')) {
-        event.preventDefault()
-      }
+      // 退出动作是同步可取消的，确认框是异步的：先拦下，确认后再重放一次退出。
+      if (!dirty || allowStopRef.current) return
+      event.preventDefault()
+      void confirm({
+        title: '退出编辑但保留改动？',
+        description: '当前布局有未保存的改动，退出编辑不会保存它们。',
+        confirmText: '退出编辑',
+      }).then((ok) => {
+        if (!ok) return
+        allowStopRef.current = true
+        beginEditing(false)
+        allowStopRef.current = false
+      })
     }
     window.addEventListener(BEFORE_STOP_EDITING_EVENT, onBeforeStop)
     return () => window.removeEventListener(BEFORE_STOP_EDITING_EVENT, onBeforeStop)
-  }, [dirty])
+  }, [beginEditing, confirm, dirty])
 
   const finishEditing = useCallback(() => {
     if (shell.setEditing(false)) setGalleryOpen(false)
