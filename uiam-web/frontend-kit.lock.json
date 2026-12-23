@@ -1,5 +1,5 @@
 {
-  "version": "1.1.26",
+  "version": "1.1.27",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
@@ -12,6 +12,7 @@
     "src/components/crud/column-filter.ts": "33e28188979083e037f08925eeb4a7556610f01be502a880010e78e8a64b4f9d",
     "src/components/crud/column-sort.test.ts": "25c0eedd2014b50ff13ce6786f9fbbad75e37e5945868b8e560af1b719996419",
     "src/components/crud/column-sort.ts": "250db6b71e365ec659d0d434f48eca1d965c537c29c7191374900bd5f7cd6a24",
+    "src/components/crud/crud-stats.tsx": "53958985bff3cb79b4163718eafabe581132a8be8a5af71232b9d22f71fafd1c",
     "src/components/crud/fields.test.ts": "ee85f97ffdb036824aa41f388cc944de9a3d0c991afef95a59020ce832560c42",
     "src/components/crud/fields.ts": "14f7433b6d696a9c2d3af81cb3c213081e2f3c88d649063519efd5f7eb98d0d1",
     "src/components/crud/filters.test.ts": "3832b10017a0aec66e983d55a5a3c955b69f54a3ba8fb0d1b5f1bd7d36aa5fcf",
