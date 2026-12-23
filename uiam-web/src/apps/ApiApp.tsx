@@ -26,7 +26,7 @@ import type {
   ApiCatalogService,
 } from '../lib/types'
 import { Drawer } from '../components/ui'
-import { Badge, EmptyState } from '../components/ui/primitives'
+import { Badge, EmptyState, StatCard, StatCardRow } from '../components/ui/primitives'
 import { SpecTable, filterSpecRows, type SpecColumn } from '../components/SpecTable'
 import type { ColumnFilterValues } from '../components/crud/column-filter'
 import { IconCheck, IconCopy, IconRefresh } from '../components/icons'
@@ -599,93 +599,92 @@ export function ApiApp() {
       )}
 
       {overview && (
-        <div className="catalog-stats">
-          <button
-            type="button"
-            className={`catalog-stat${state === '' ? ' is-on' : ''}`}
-            onClick={() => {
+        <StatCardRow storageKey="uiam-api-catalog" title="对账概览" cols="sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="接口总数"
+            value={overview.total}
+            footer="全部接口"
+            active={state === ''}
+            onPress={() => {
               setState('')
               setPageNo(1)
             }}
-          >
-            <b>{overview.total}</b>
-            <span>接口总数</span>
-          </button>
-          <button
-            type="button"
-            className={`catalog-stat tone-ok${state === 'ok' ? ' is-on' : ''}`}
-            onClick={() => {
+          />
+          <StatCard
+            label="已登记"
+            value={overview.ok}
+            accent="success"
+            footer={STATE_META.ok.hint}
+            active={state === 'ok'}
+            onPress={() => {
               setState(state === 'ok' ? '' : 'ok')
               setPageNo(1)
             }}
-          >
-            <b>{overview.ok}</b>
-            <span>已登记</span>
-          </button>
-          <button
-            type="button"
-            className={`catalog-stat tone-danger${state === 'uncovered' ? ' is-on' : ''}`}
-            onClick={() => {
+          />
+          <StatCard
+            label="权限欠账"
+            value={overview.uncovered}
+            accent="danger"
+            footer={STATE_META.uncovered.hint}
+            active={state === 'uncovered'}
+            onPress={() => {
               setState(state === 'uncovered' ? '' : 'uncovered')
               setPageNo(1)
             }}
-          >
-            <b>{overview.uncovered}</b>
-            <span>权限欠账</span>
-          </button>
-          <button
-            type="button"
-            className={`catalog-stat tone-warn${state === 'stale' ? ' is-on' : ''}`}
-            onClick={() => {
+          />
+          <StatCard
+            label="失效声明"
+            value={overview.stale}
+            accent="warn"
+            footer={STATE_META.stale.hint}
+            active={state === 'stale'}
+            onPress={() => {
               setState(state === 'stale' ? '' : 'stale')
               setPageNo(1)
             }}
-          >
-            <b>{overview.stale}</b>
-            <span>失效声明</span>
-          </button>
-          <button
-            type="button"
-            className={`catalog-stat tone-danger${state === 'drift' ? ' is-on' : ''}`}
-            onClick={() => {
+          />
+          <StatCard
+            label="注解漂移"
+            value={overview.drift}
+            accent="danger"
+            footer={STATE_META.drift.hint}
+            active={state === 'drift'}
+            onPress={() => {
               setState(state === 'drift' ? '' : 'drift')
               setPageNo(1)
             }}
-          >
-            <b>{overview.drift}</b>
-            <span>注解漂移</span>
-          </button>
+          />
           {overview.retired > 0 && (
-            <button
-              type="button"
-              className={`catalog-stat tone-mute${state === 'retired' ? ' is-on' : ''}`}
-              onClick={() => {
+            <StatCard
+              label="已退役"
+              value={overview.retired}
+              footer={STATE_META.retired.hint}
+              active={state === 'retired'}
+              onPress={() => {
                 setState(state === 'retired' ? '' : 'retired')
                 setPageNo(1)
               }}
-            >
-              <b>{overview.retired}</b>
-              <span>已退役</span>
-            </button>
+            />
           )}
           {overview.unknown > 0 && (
-            <button
-              type="button"
-              className={`catalog-stat tone-mute${state === 'unknown' ? ' is-on' : ''}`}
-              onClick={() => {
+            <StatCard
+              label="未对账"
+              value={overview.unknown}
+              footer={STATE_META.unknown.hint}
+              active={state === 'unknown'}
+              onPress={() => {
                 setState(state === 'unknown' ? '' : 'unknown')
                 setPageNo(1)
               }}
-            >
-              <b>{overview.unknown}</b>
-              <span>未对账</span>
-            </button>
+            />
           )}
-          <div className="catalog-stat is-static">
-            <b>{(overview.coverage * 100).toFixed(1)}%</b>
-            <span>schema 覆盖</span>
-          </div>
-        </div>
+          <StatCard
+            label="schema 覆盖"
+            value={(overview.coverage * 100).toFixed(1)}
+            suffix="%"
+            footer="代码字段已登记 schema 的比例"
+          />
+        </StatCardRow>
       )}
 
       {/* 六种状态只用颜色和 tooltip 讲不清，速查页必须一眼能读懂 */}
@@ -765,10 +764,6 @@ export function ApiApp() {
                 value={keywordInput}
                 onChange={(e) => setKeywordInput(e.target.value)}
               />
-              <span className="text-[11.5px] text-muted">
-                {page ? `${page.total} 条` : '—'}
-                {loading ? ' · 加载中' : ''}
-              </span>
             </>
           }
 
