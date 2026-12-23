@@ -1,5 +1,5 @@
 {
-  "version": "1.1.19",
+  "version": "1.1.21",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
