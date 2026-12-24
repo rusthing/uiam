@@ -1930,6 +1930,9 @@ body.editing .dock {
   /* 触屏长按弹的是我们自己那份菜单：先按住别让系统弹「拷贝 / 查询」和原生菜单 */
   -webkit-touch-callout: none;
   touch-action: manipulation;
+  /* Dock 上每一个图标（启动台 / 应用 / 回到桌面）都是可点的：
+     整页 `cursor: default` 会一路继承下来，不在这里显式声明就还是箭头 */
+  cursor: pointer;
 }
 .dock-item .tile {
   width: 50px;
@@ -1981,14 +1984,13 @@ body.editing .dock {
     var(--tile-shadow),
     0 0 0 1.5px var(--tile-ring-strong);
 }
-/* 固定栏的图标可以拖着重排：给一个「抓得住」的手势提示 */
-.dock-item.pinned {
-  cursor: grab;
-}
+/* 固定栏的图标可以拖着重排，但「能点」是它的主职责：
+   悬停统一是点击手型，只有真正按住（准备拖）和拖动中才换成抓握手势 */
 .dock-item.pinned:active {
   cursor: grabbing;
 }
 .dock-item.dragging {
+  cursor: grabbing;
   opacity: 0.38;
   transform: scale(0.9);
   transition:
