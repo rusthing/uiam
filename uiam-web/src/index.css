@@ -930,11 +930,17 @@ code,
  * adm/dtw 的侧栏用 `fixed inset-y-0 left-0`，若不隔离就会相对整个桌面视口定位，
  * 菜单跑到窗口外面（表现为「跑到 uiam 左侧」）；弹层遮罩同理会盖住整个桌面。
  * height:100% 让包含块与窗口内容区等高，侧栏 inset-y-0 正好撑满窗口而不是跟着
- * 内容一起滚动。overflow 不设，仍由 .win-body 负责滚动，保持其他联邦应用原样。 */
+ * 内容一起滚动。
+ *
+ * overflow: clip 也必须留着：同一个包含块会让 fixed 的离屏测量节点（例如
+ * SpecTable 的结构列探针 `fixed top-0 left-[-99999px]`）参与 `.win-body` 的
+ * 可滚动溢出计算，探针有多高窗口就能滚出多高的空白。clip 只裁掉溢出、不建立
+ * 新的滚动容器，应用内部的滚动容器照常工作；联邦应用按约定在窗口内自己滚动。 */
 .federation-app {
   position: relative;
   height: 100%;
   transform: translateZ(0);
+  overflow: clip;
 }
 .federation-actions {
   display: flex;
