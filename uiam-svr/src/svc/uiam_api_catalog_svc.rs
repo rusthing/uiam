@@ -240,7 +240,10 @@ fn page_of(
     let svc = normalize(&query.svc);
     let module = normalize(&query.module);
     let method = normalize(&query.method).map(|value| value.to_ascii_uppercase());
-    let keyword = normalize(&query.keyword).map(|value| value.to_lowercase());
+    // 多关键字口径统一走 robotech::keyword（空白分隔、引号短语、全部命中）
+    let keywords = normalize(&query.keyword)
+        .map(|value| robotech::keyword::parse_keywords(&value))
+        .unwrap_or_default();
     let state = normalize(&query.state);
     let source = normalize(&query.source);
 
@@ -254,7 +257,7 @@ fn page_of(
         method: method.as_deref(),
         state: state.as_deref(),
         source: source.as_deref(),
-        keyword: keyword.as_deref(),
+        keywords: &keywords,
         conds,
         apply_state: true,
     };
@@ -279,11 +282,17 @@ fn page_of(
         .take(page_size as usize)
         .map(|row| {
             let mut vo = to_route_vo(row);
-            if let Some(needle) = keyword.as_deref() {
+            if !keywords.is_empty() {
+                // 命中字段展示：字段名包含任一所搜关键字即可（多关键字 AND 命中由行级判断负责）
+                let lower_keywords: Vec<String> =
+                    keywords.iter().map(|kw| kw.to_lowercase()).collect();
                 vo.hit_fields = row
                     .fields
                     .iter()
-                    .filter(|field| field.contains(needle))
+                    .filter(|field| {
+                        let lower = field.to_lowercase();
+                        lower_keywords.iter().any(|kw| lower.contains(kw))
+                    })
                     .take(3)
                     .cloned()
                     .collect();
@@ -319,7 +328,9 @@ fn stats_of(
     let svc = normalize(&query.svc);
     let module = normalize(&query.module);
     let method = normalize(&query.method).map(|value| value.to_ascii_uppercase());
-    let keyword = normalize(&query.keyword).map(|value| value.to_lowercase());
+    let keywords = normalize(&query.keyword)
+        .map(|value| robotech::keyword::parse_keywords(&value))
+        .unwrap_or_default();
     let source = normalize(&query.source);
     let filter = RowFilter {
         svc: svc.as_deref(),
@@ -327,7 +338,7 @@ fn stats_of(
         method: method.as_deref(),
         state: None,
         source: source.as_deref(),
-        keyword: keyword.as_deref(),
+        keywords: &keywords,
         conds,
         apply_state: false,
     };
@@ -438,7 +449,8 @@ struct RowFilter<'a> {
     method: Option<&'a str>,
     state: Option<&'a str>,
     source: Option<&'a str>,
-    keyword: Option<&'a str>,
+    /// 已按统一口径解析的关键字列表（多关键字 AND）
+    keywords: &'a [String],
     conds: &'a [FieldCond],
     /// 为 false 时忽略 state 的 DTO 与列条件（统计接口要看到全部状态桶）
     apply_state: bool,
@@ -461,9 +473,7 @@ impl RowFilter<'_> {
         if self.source.is_some_and(|value| row.source != value) {
             return false;
         }
-        if let Some(needle) = self.keyword
-            && !matches_keyword(row, needle)
-        {
+        if !self.keywords.is_empty() && !matches_keyword(row, self.keywords) {
             return false;
         }
         for cond in self.conds {
@@ -653,20 +663,39 @@ fn sort_rows(rows: &mut [&RouteRow], order_by: Option<&str>) {
 
 /// 关键字命中：路径、操作标识、摘要、标签、模块名、字段名
 ///
-/// `needle` 必须已小写（调用方统一转换，避免逐条重复分配）。
-fn matches_keyword(row: &RouteRow, needle: &str) -> bool {
-    row.template.to_lowercase().contains(needle)
-        || row.operation_id.to_lowercase().contains(needle)
-        || row
-            .summary
-            .as_deref()
-            .is_some_and(|summary| summary.to_lowercase().contains(needle))
-        || row
-            .tags
-            .iter()
-            .any(|tag| tag.to_lowercase().contains(needle))
-        || row.module.to_lowercase().contains(needle)
-        || row.fields.iter().any(|field| field.contains(needle))
+/// 多关键字 AND：每个关键字都要在任一所搜字段中命中（`keywords` 由
+/// `robotech::keyword::parse_keywords` 解析，大小写不敏感）。
+fn matches_keyword(row: &RouteRow, keywords: &[String]) -> bool {
+    if keywords.is_empty() {
+        return true;
+    }
+    let mut haystack = String::with_capacity(
+        row.template.len()
+            + row.operation_id.len()
+            + row.summary.as_deref().map_or(0, str::len)
+            + row.module.len()
+            + row.fields.iter().map(String::len).sum::<usize>()
+            + row.tags.iter().map(String::len).sum::<usize>()
+            + 8,
+    );
+    haystack.push_str(&row.template);
+    haystack.push('\n');
+    haystack.push_str(&row.operation_id);
+    haystack.push('\n');
+    if let Some(summary) = row.summary.as_deref() {
+        haystack.push_str(summary);
+        haystack.push('\n');
+    }
+    haystack.push_str(&row.module);
+    for tag in &row.tags {
+        haystack.push('\n');
+        haystack.push_str(tag);
+    }
+    for field in &row.fields {
+        haystack.push('\n');
+        haystack.push_str(field);
+    }
+    robotech::keyword::matches_keyword_tokens(&haystack.to_lowercase(), keywords)
 }
 
 /// # 单个操作的完整契约
@@ -2387,9 +2416,14 @@ mod tests {
         });
         let rows = rows_of(&doc, "alarm");
         // 字段名大小写混写也能命中：字段名入库时统一小写
-        assert!(matches_keyword(&rows[0], "alertlevel"));
-        assert!(matches_keyword(&rows[0], "rule"));
-        assert!(!matches_keyword(&rows[0], "不存在的东西"));
+        let kw = |text: &str| robotech::keyword::parse_keywords(text);
+        assert!(matches_keyword(&rows[0], &kw("alertlevel")));
+        assert!(matches_keyword(&rows[0], &kw("rule")));
+        assert!(!matches_keyword(&rows[0], &kw("不存在的东西")));
+        // 多关键字 AND：任一关键字不命中即不算命中
+        assert!(matches_keyword(&rows[0], &kw("ALARM rule")));
+        assert!(matches_keyword(&rows[0], &kw("rule alertlevel")));
+        assert!(!matches_keyword(&rows[0], &kw("rule 不存在的东西")));
     }
 
     /// 缺 `x-robotech` 的契约必须被拒，而不是解析成「0 条路由」
