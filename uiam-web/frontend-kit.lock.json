@@ -1,10 +1,10 @@
 {
-  "version": "1.1.37",
+  "version": "1.1.38",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
     "scripts/spec-lint.mjs": "d6169370681f7adabaf4beae58ea8107976d0bce750d59f59cb434ea2e38bac4",
-    "src/components/SpecTable.tsx": "b2c7d680679a06547cf75757190ccf70f45ea43440cf8d42be2925d6d8beccf5",
+    "src/components/SpecTable.tsx": "4fea7fd7ffc3d6fc474b99726dff34d641ed84a3593e0131b08d7915fb52aca9",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "63d9f0560d1d8af301fe401746b9e24e1a49ea62b89d3f8e3e490d538be03789",
     "src/components/crud/column-filter-panel.tsx": "6f9dbe58ca5a55228166db22b56e5a5cd93ece86ca059dde3e2352a62bfb829e",
@@ -36,7 +36,7 @@
     "src/components/ui/description-list.tsx": "d5e80b6e3cb6649b235b6ca5230e66ca30c8962ac0b82f27051608e3eac1b5d3",
     "src/components/ui/form.test.tsx": "76277a7d95894ae59438f46dc86723e1251de6308577256b82eb2ab4c5f41da9",
     "src/components/ui/form.tsx": "ed577804a04fc6859e10b1631adc9016e0e6ec36285bf5847c9929fd2c0f1cbd",
-    "src/components/ui/overlay.tsx": "f72e725ec8c1dbdc447fe8629d9741e60f3ad2d21010de3c11638226173ad20d",
+    "src/components/ui/overlay.tsx": "62d12fc89131036c680240a1b1144bd7d01d04769e6179e1d59f196ce00cfb25",
     "src/components/ui/primitives.tsx": "7769f49e67e446daeecf38bce8a0910f79a48e4d6912b563b5c282d704cf9b25",
     "src/components/ui/row-actions-menu.tsx": "87b1392cbd766595e5614758ad1b0eda627a323384d666b8869bcc5c458cd641",
     "src/components/ui/tabs.tsx": "288585f0deafb00c9e88573399c00df374f25d8d17924e6ef2c41ea40fa91132",
@@ -59,7 +59,10 @@
     "src/lib/login-return.test.ts": "fc22e3ea05280d7beab2e5a774a9ac0b6f319932e308d84a831ac3a466c992bf",
     "src/lib/login-return.ts": "942bfeea5e16105404b14c00814bf7e3b3edbd1964f09d653c0dd2a49092fab2",
     "src/lib/utils.ts": "37a5fa4d12fc792b743ffad2b18ef4c315037efc1dd106bb2cf58f3a49f8ad02",
-    "src/styles/spec-table.css": "a9ac0063e67481d9329c5fe20d5c4c13d0d79b94943ab239ee6878e544bb4fd1"
+    "src/styles/spec-table.css": "a9ac0063e67481d9329c5fe20d5c4c13d0d79b94943ab239ee6878e544bb4fd1",
+    "src/components/crud/export-menu.tsx": "7a68867574ab46bc9f2e15b5fab926feaa04e19e322ca8e1d5b445230b3f96e9",
+    "src/lib/list-meta.ts": "2486db6ddeb6762f39b1b29242c43d5c601f26cfaf7e357904e83d27611351c0",
+    "src/lib/list-export.ts": "8bb337947d54485efb0ffc685c9e98c441f0c7c7aaadc52a18d948ab9512d761"
   },
   "localOverrides": {}
 }

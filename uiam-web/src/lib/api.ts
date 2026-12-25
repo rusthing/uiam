@@ -60,6 +60,7 @@ import type {
   SiteConfig,
   SiteConfigRemote,
 } from './types'
+import { rememberListResponse } from './list-meta'
 import { readSession, authHeaders } from './auth-core'
 import { verifyAndLock } from './session-lock'
 import { personalCredentialWritePath } from './appAccessWriteContract'
@@ -288,6 +289,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (payload && payload.result !== 1) {
     throw new ApiError(payload.msg || '操作失败', res.status, payload.detail)
   }
+  if (method === 'GET' && payload) rememberListResponse(payload.extra, withBase(path))
   return payload?.extra as T
 }
 
