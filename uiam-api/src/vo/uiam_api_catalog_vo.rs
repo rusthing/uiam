@@ -67,10 +67,39 @@ pub struct UiamApiServiceVo {
     pub stale: u64,
     /// 代码里有、登记表里没有
     pub uncovered: u64,
+    /// 已登记（代码与登记一致）
+    pub ok: u64,
+    /// 登记表本次没拉到、无法判定
+    pub unknown: u64,
     /// 注解漂移：`#[utoipa::path]` 声明了、`#[router]` 没注册这个路径
     pub drift: u64,
     /// 已退役（墓碑）：登记表里 `state=stale`，perm-sync 停用后留下的历史行。
     /// 只在显式按 `state=retired` 查询时出现，不计入 `total` / 覆盖率，也不算待办。
+    pub retired: u64,
+}
+
+/// # 目录统计（叠加当前筛选，供统计卡使用）
+///
+/// 与 [`UiamApiCatalogOverviewVo`] 同一套计数口径：`total` 不含 `drift` 与 `retired`，
+/// `typed` 只数现存接口；统计卡分母另用概况里的全范围无条件总数。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UiamApiCatalogStatsVo {
+    /// 现存接口总数（不含注解漂移与已退役）
+    pub total: u64,
+    /// 有完整 schema 的现存接口数
+    pub typed: u64,
+    /// 已登记
+    pub ok: u64,
+    /// 未登记
+    pub uncovered: u64,
+    /// 已失效
+    pub stale: u64,
+    /// 登记表没拉到、无法判定
+    pub unknown: u64,
+    /// 注解漂移
+    pub drift: u64,
+    /// 已退役墓碑
     pub retired: u64,
 }
 

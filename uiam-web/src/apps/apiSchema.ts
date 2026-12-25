@@ -81,6 +81,22 @@ export function resolve(schema: JsonObject | null, schemas: JsonObject, depth = 
   return { ...merged, __ref: name }
 }
 
+/** OpenAPI 3.1 把可空写成 `type: ["string", "null"]`，老写法是 `nullable: true`；两种都认 */
+function typeNames(schema: JsonObject): string[] {
+  const raw = schema.type
+  if (typeof raw === 'string') return [raw]
+  if (Array.isArray(raw)) return raw.filter((item): item is string => typeof item === 'string')
+  return []
+}
+
+function isNullable(schema: JsonObject): boolean {
+  return schema.nullable === true || typeNames(schema).includes('null')
+}
+
+function nonNullTypes(schema: JsonObject): string[] {
+  return typeNames(schema).filter((item) => item !== 'null')
+}
+
 function isObjectLike(schema: JsonObject): boolean {
   return !!asObject(schema.properties) || Array.isArray(schema.allOf)
 }
@@ -90,24 +106,37 @@ export function renderType(schema: JsonObject | null, schemas: JsonObject, depth
   if (!schema) return '—'
   const name = refName(schema.$ref)
   const resolved = resolve(schema, schemas, depth) ?? schema
-  const type = typeof resolved.type === 'string' ? resolved.type : undefined
+  const types = nonNullTypes(resolved)
 
-  if (type === 'array' || resolved.items) {
+  if (types.includes('array') || resolved.items) {
     const items = asObject(resolved.items)
-    return `array<${items ? renderType(items, schemas, depth + 1) : '—'}>`
+    const body = `array<${items ? renderType(items, schemas, depth + 1) : '—'}>`
+    return isNullable(resolved) ? `${body}?` : body
   }
   if (Array.isArray(resolved.enum)) {
-    return `enum(${resolved.enum.length})`
+    const body = `enum(${resolved.enum.length})`
+    return isNullable(resolved) ? `${body}?` : body
   }
   if (Array.isArray(resolved.oneOf) || Array.isArray(resolved.anyOf)) {
     const branches = (resolved.oneOf ?? resolved.anyOf) as unknown[]
-    const names = branches
-      .map((branch) => refName(asObject(branch)?.$ref) ?? renderType(asObject(branch), schemas, depth + 1))
-      .filter((item) => item && item !== '—')
-    return names.length > 0 ? names.join(' | ') : 'union'
+    let nullable = isNullable(resolved)
+    const names = branches.flatMap((branch) => {
+      const item = asObject(branch)
+      if (!item) return []
+      const branchTypes = nonNullTypes(item)
+      if (branchTypes.length === 0 && isNullable(item)) {
+        nullable = true
+        return []
+      }
+      const rendered = refName(item.$ref) ?? renderType(item, schemas, depth + 1)
+      return rendered && rendered !== '—' ? [rendered] : []
+    })
+    if (names.length === 0) return 'union'
+    const body = names.join(' | ')
+    return nullable ? `${body}?` : body
   }
-  const base = name ?? type ?? 'any'
-  return resolved.nullable === true ? `${base}?` : base
+  const base = name ?? (types.length > 0 ? types.join(' | ') : 'any')
+  return isNullable(resolved) ? `${base}?` : base
 }
 
 function enumNote(schema: JsonObject): string | undefined {
@@ -159,7 +188,7 @@ function collect(
       deprecated: childResolved.deprecated === true,
     })
 
-    const isArray = childResolved.type === 'array' || !!childResolved.items
+    const isArray = nonNullTypes(childResolved).includes('array') || !!childResolved.items
     const nested = isArray ? asObject(childResolved.items) : childResolved
     const nestedResolved = nested ? (resolve(nested, schemas) ?? nested) : null
     if (depth + 1 <= maxDepth && nestedResolved && isObjectLike(nestedResolved)) {
@@ -188,12 +217,12 @@ export function flattenSchema(
   if (Array.isArray(resolved.enum)) {
     return { name, rows: [], note: enumNote(resolved) ?? '枚举' }
   }
-  const isArray = resolved.type === 'array' || !!resolved.items
+  const isArray = nonNullTypes(resolved).includes('array') || !!resolved.items
   const target = isArray ? (asObject(resolved.items) ?? null) : resolved
   const targetResolved = target ? (resolve(target, schemas) ?? target) : null
 
   if (!targetResolved || !isObjectLike(targetResolved)) {
-    if (targetResolved?.type === 'object') {
+    if (targetResolved && nonNullTypes(targetResolved).includes('object')) {
       return { name, rows: [], note: '自由结构（未声明字段）' }
     }
     return { name, rows: [], note: `标量：${renderType(target ?? resolved, schemas)}` }

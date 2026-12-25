@@ -213,6 +213,7 @@
 {"m": "PUT", "p": "/uiam/widgets/layout", "a": "authz", "g": "001005014"}
 {"m":"GET","p":"/uiam/api-catalog/overview","a":"authz","g":"014004001"}
 {"m":"GET","p":"/uiam/api-catalog/page","a":"authz","g":"014004001"}
+{"m":"GET","p":"/uiam/api-catalog/stats","a":"authz","g":"014004001"}
 {"m":"GET","p":"/uiam/api-catalog/detail","a":"authz","g":"014004001"}
 {"m":"POST","p":"/uiam/api-catalog/refresh","a":"authz","g":"014004002","o":"modify"}
 {"m":"GET","p":"/uiam/openapi.json","a":"authn"}

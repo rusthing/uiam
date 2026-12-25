@@ -7,16 +7,19 @@
  * 现在这一屏的内容全部来自后台聚合：每个服务的 `/{svc}/openapi.json`
  * （由 `#[router]` + `#[utoipa::path]` 同源生成）与 `adm` 的路由登记表对账。
  *
- * 状态就是排错顺序，五个都摆在图例里：
+ * 状态就是排错顺序，六种都摆在图例里：
  * - 绿 `ok`：代码里有、权限登记表里也有，网关会按 `accessPolicy` 判权；
  * - 红 `uncovered`：代码里有、登记表里没有 —— 网关 `enforce` 会当「未登记」拒绝，
  *   这是发版后最常踩的一个坑；
- * - 灰 `stale`：登记表里有、代码里没有 —— 路由删了没同步声明，权限点成了空挂；
+ * - 黄 `stale`：登记表里有、代码里没有 —— 路由删了没同步声明，权限点成了空挂；
  * - 红标 `drift`：注解写了、路由没注册 —— `#[utoipa::path]` 声明了一个
  *   `#[router]` 里不存在的路径，文档说有、实际 404。这一层只有各服务自己算得出来
- *   （要拿 `ROUTE_SPEC_SLICE` 比），所以由契约文档的 `x-robotech.unregistered` 带出来。
+ *   （要拿 `ROUTE_SPEC_SLICE` 比），所以由契约文档的 `x-robotech.unregistered` 带出来；
+ * - 灰 `unknown`：这次登记表没拉到，无法判定；
+ * - 灰 `retired`：perm-sync 停用后留下的墓碑，保留可查，不计入接口数也不算待办。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import type {
   ApiCatalogDetail,
@@ -24,11 +27,30 @@ import type {
   ApiCatalogPage,
   ApiCatalogRoute,
   ApiCatalogService,
+  ApiCatalogStats,
 } from '../lib/types'
 import { Drawer } from '../components/ui'
-import { Badge, EmptyState, StatCard, StatCardRow } from '../components/ui/primitives'
-import { SpecTable, filterSpecRows, type SpecColumn } from '../components/SpecTable'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ResetFiltersButton,
+  SearchInput,
+  StatCard,
+  StatCardRow,
+} from '../components/ui/primitives'
+import { TabBar } from '../components/ui/tabs'
+import {
+  SpecTable,
+  filterSpecRows,
+  specColumnFilterParams,
+  specFilterableColumns,
+  type SpecColumn,
+  type SpecSort,
+} from '../components/SpecTable'
+import { activeColumnFilters } from '../components/crud/column-filter'
 import type { ColumnFilterValues } from '../components/crud/column-filter'
+import { formatOrderByList, toSnakeCase, type ColumnSort } from '../components/crud/column-sort'
 import { IconCheck, IconCopy, IconRefresh } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { copyText } from '../lib/clipboard'
@@ -36,6 +58,7 @@ import { flattenSchema, jsonContentSchema, refName, renderType } from './apiSche
 import type { FieldRow, JsonObject } from './apiSchema'
 
 const PAGE_SIZE = 50
+const DEFAULT_ORDER_BY = 'svc:asc,shape:asc,method:asc'
 
 /** STATE_META.tone 是 `.tone-*` 的 CSS 词汇；kit Badge 用语义名，这里做一次映射 */
 const KIT_TONE: Record<string, 'success' | 'danger' | 'warn' | 'neutral'> = {
@@ -70,7 +93,33 @@ const SOURCE_LABEL: Record<string, string> = {
   registry: '仅登记',
 }
 
-/** 方法配色复用现有 badge 色调（没有单独的 blue/green，别自造一套） */
+const POLICY_LABEL: Record<string, string> = {
+  inherit: '继承',
+  public: '公开',
+  authn: '仅登录',
+  authz: '鉴权',
+  deny: '拒绝',
+  api: '接口凭证',
+}
+
+const STATE_OPTIONS = Object.entries(STATE_META).map(([value, meta]) => ({ value, label: meta.label }))
+const SOURCE_OPTIONS = Object.keys(SOURCE_LABEL).map((value) => ({ value, label: SOURCE_LABEL[value] }))
+const POLICY_OPTIONS = Object.keys(POLICY_LABEL).map((value) => ({ value, label: POLICY_LABEL[value] }))
+const METHOD_OPTIONS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((value) => ({
+  value,
+  label: value,
+}))
+
+const EMPTY_STATS: ApiCatalogStats = {
+  total: 0,
+  typed: 0,
+  ok: 0,
+  uncovered: 0,
+  stale: 0,
+  unknown: 0,
+  drift: 0,
+  retired: 0,
+}
 
 function age(ms: number): string {
   if (ms < 1000) return '刚刚'
@@ -110,7 +159,9 @@ function FieldTable({ rows }: { rows: FieldRow[] }) {
               {row.required && <span className="catalog-required">必填</span>}
               {row.deprecated && <span className="catalog-required tone-warn">已弃用</span>}
             </td>
-            <td className="mono">{row.type}</td>
+            <td className="mono" style={{ wordBreak: 'break-all' }}>
+              {row.type}
+            </td>
             <td className="catalog-summary">{row.description ?? ''}</td>
           </tr>
         ))}
@@ -174,7 +225,9 @@ function ParamBlock({ parameters, schemas }: { parameters: unknown[]; schemas: R
                   {param.required === true && <span className="catalog-required">必填</span>}
                 </td>
                 <td className="mono">{text(param.in) ?? '—'}</td>
-                <td className="mono">{renderType(schema ?? { type: text(param.in) }, schemas)}</td>
+                <td className="mono" style={{ wordBreak: 'break-all' }}>
+                  {renderType(schema ?? { type: text(param.in) }, schemas)}
+                </td>
                 <td className="catalog-summary">{text(param.description) ?? ''}</td>
               </tr>
             )
@@ -205,7 +258,7 @@ function ResponseBlock({
         return (
           <details key={code} className="catalog-response" open={codes.length <= 2}>
             <summary>
-              <span className={`badge badge-${code.startsWith('2') ? 'ok' : 'warn'}`}>{code}</span>
+              <Badge tone={code.startsWith('2') ? 'success' : 'warn'}>{code}</Badge>
               <span className="catalog-response-desc">{text(response.description) ?? ''}</span>
               {summary && summary.name !== 'inline' && (
                 <span className="catalog-ref-name mono">{summary.name}</span>
@@ -227,104 +280,412 @@ function ResponseBlock({
   )
 }
 
+/** 服务表格排序取值：数字列返回数字，其余返回字符串，与列上的 dataIndex/toSnakeCase 对齐 */
+function serviceSortValue(row: ApiCatalogService, field: string): string | number {
+  switch (field) {
+    case 'key':
+      return row.key
+    case 'registrySvc':
+    case 'registry_svc':
+      return row.registrySvc ?? ''
+    case 'total':
+      return row.total
+    case 'ok':
+      return row.ok
+    case 'uncovered':
+      return row.uncovered
+    case 'stale':
+      return row.stale
+    case 'unknown':
+      return row.unknown
+    case 'drift':
+      return row.drift
+    case 'retired':
+      return row.retired
+    case 'coverage':
+      return row.total > 0 ? row.typed / row.total : 0
+    case 'contract':
+      return `/${row.key}/openapi.json ${row.error ?? ''}`
+    default:
+      return ''
+  }
+}
+
 export function ApiApp() {
   const [overview, setOverview] = useState<ApiCatalogOverview | null>(null)
+  const [statsState, setStatsState] = useState<{ key: string; data: ApiCatalogStats } | null>(null)
   const [page, setPage] = useState<ApiCatalogPage | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [rebuilding, setRebuilding] = useState(false)
   const [showServices, setShowServices] = useState(false)
 
+  /** 服务 tab：空串代表全部服务 */
   const [svc, setSvc] = useState('')
-  const [state, setState] = useState('')
-  const [source, setSource] = useState('')
-  // 输入框与「生效的关键字」分开：每敲一个字就发一次请求会把后端打成筛子，
-  // 而且返回顺序不保证，慢的那条会把新结果盖掉。300ms 是打字停顿的经验值。
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({})
+  const [columnSorts, setColumnSorts] = useState<ColumnSort[]>([])
   const [pageNo, setPageNo] = useState(1)
+  const [pageSize, setPageSize] = useState(PAGE_SIZE)
+  const [reloadToken, setReloadToken] = useState(0)
+
+  const [serviceFilters, setServiceFilters] = useState<ColumnFilterValues>({})
+  const [serviceSorts, setServiceSorts] = useState<ColumnSort[]>([])
 
   const [detail, setDetail] = useState<ApiCatalogDetail | null>(null)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [detailPending, setDetailPending] = useState(false)
-  // 请求序号：只有最后发出的那次允许写状态。筛选、翻页、刷新都会并发触发取数。
-  const requestSeq = useRef(0)
 
-  useEffect(() => {
-    if (keywordInput === keyword) return
-    const timer = window.setTimeout(() => {
-      setKeyword(keywordInput)
-      setPageNo(1)
-    }, 300)
-    return () => window.clearTimeout(timer)
-  }, [keywordInput, keyword])
-
-  const load = useCallback(
-    async (targetPage: number) => {
-      const seq = ++requestSeq.current
-      setLoading(true)
-      try {
-        const [head, list] = await Promise.all([
-          api.apiCatalog.overview(),
-          api.apiCatalog.page({
-            svc: svc || undefined,
-            state: state || undefined,
-            source: source || undefined,
-            keyword: keyword.trim() || undefined,
-            page: targetPage,
-            pageSize: PAGE_SIZE,
-          }),
-        ])
-        if (seq !== requestSeq.current) return
-        setOverview(head)
-        setPage(list)
-        setError(null)
-      } catch (e) {
-        if (seq !== requestSeq.current) return
-        setError(e instanceof ApiError ? e.message : String(e))
-      } finally {
-        if (seq === requestSeq.current) setLoading(false)
-      }
-    },
-    [svc, state, source, keyword],
-  )
-
-  useEffect(() => {
-    void load(pageNo)
-  }, [load, pageNo])
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true)
-    try {
-      const head = await api.apiCatalog.refresh()
-      setOverview(head)
-      await load(1)
-      setPageNo(1)
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : String(e))
-    } finally {
-      setRefreshing(false)
-    }
-  }, [load])
+  // 列表、统计、详情各用独立序号：只有最后一次请求能写状态，互不打断。
+  const pageSeq = useRef(0)
+  const statsSeq = useRef(0)
+  const detailSeq = useRef(0)
+  /** 工具栏刷新是静默刷新：只转圈，不把整张表换成加载占位。 */
+  const silentReloadRef = useRef(false)
 
   const onPick = useCallback(async (row: ApiCatalogRoute) => {
-    const seq = ++requestSeq.current
+    const seq = ++detailSeq.current
     setDetailError(null)
     setDetail(null)
     setDetailPending(true)
     try {
       const next = await api.apiCatalog.detail(row.method, row.shape, row.svc)
-      if (seq !== requestSeq.current) return
+      if (seq !== detailSeq.current) return
       setDetail(next)
     } catch (e) {
-      if (seq !== requestSeq.current) return
+      if (seq !== detailSeq.current) return
       setDetailError(e instanceof ApiError ? e.message : String(e))
     } finally {
-      if (seq === requestSeq.current) setDetailPending(false)
+      if (seq === detailSeq.current) setDetailPending(false)
     }
   }, [])
 
-  const [serviceFilters, setServiceFilters] = useState<ColumnFilterValues>({})
+  useEffect(() => {
+    let cancelled = false
+    void api.apiCatalog
+      .overview()
+      .then((head) => {
+        if (!cancelled) setOverview(head)
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof ApiError ? e.message : String(e))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const applyKeyword = useCallback((value: string) => {
+    setKeyword(value.trim())
+    setPageNo(1)
+  }, [])
+
+  const clearKeyword = useCallback(() => {
+    setKeywordInput('')
+    setKeyword('')
+    setPageNo(1)
+  }, [])
+
+  const catalogColumns: SpecColumn<ApiCatalogRoute>[] = useMemo(
+    () => [
+      {
+        key: 'method',
+        dataIndex: 'method',
+        title: '方法',
+        fitWidth: true,
+        filter: { options: METHOD_OPTIONS, placeholder: '请求方法' },
+        render: (value) => {
+          const method = String(value)
+          const tone =
+            method === 'GET'
+              ? 'success'
+              : method === 'POST'
+                ? 'accent'
+                : method === 'DELETE'
+                  ? 'danger'
+                  : 'warn'
+          return <Badge tone={tone}>{method}</Badge>
+        },
+      },
+      {
+        key: 'state',
+        dataIndex: 'state',
+        title: '状态',
+        fitWidth: true,
+        filter: { options: STATE_OPTIONS, required: true },
+        render: (value) => {
+          const meta = STATE_META[String(value)] ?? STATE_META.unknown
+          return <Badge tone={KIT_TONE[meta.tone] ?? 'neutral'}>{meta.label}</Badge>
+        },
+      },
+      {
+        key: 'template',
+        dataIndex: 'template',
+        title: '路径',
+        minWidth: 340,
+        className: 'mono',
+        filter: { placeholder: '路径包含…' },
+        render: (value, row) => (
+          <>
+            <span style={{ wordBreak: 'break-all' }}>{String(value)}</span>
+            {row.hitFields && row.hitFields.length > 0 && (
+              <div className="catalog-summary">命中字段 {row.hitFields.join(' · ')}</div>
+            )}
+            {row.summary && <div className="catalog-summary">{row.summary}</div>}
+          </>
+        ),
+      },
+      {
+        key: 'module',
+        dataIndex: 'module',
+        title: '模块',
+        width: 126,
+        className: 'mono',
+        filter: { placeholder: '模块包含…' },
+      },
+      {
+        key: 'accessPolicy',
+        dataIndex: 'accessPolicy',
+        title: '策略',
+        width: 112,
+        filter: { options: POLICY_OPTIONS },
+        render: (value) =>
+          value ? (
+            <span title={String(value)}>{POLICY_LABEL[String(value)] ?? String(value)}</span>
+          ) : (
+            <span className="text-muted">—</span>
+          ),
+      },
+      {
+        key: 'source',
+        dataIndex: 'source',
+        title: '来源',
+        width: 108,
+        filter: { options: SOURCE_OPTIONS },
+        render: (value) => (
+          <span className={String(value) === 'typed' ? '' : 'text-muted'}>
+            {SOURCE_LABEL[String(value)] ?? String(value)}
+          </span>
+        ),
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        width: 74,
+        fixed: 'right',
+        render: (_value, row) => (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={(event) => {
+              event.stopPropagation()
+              void onPick(row)
+            }}
+          >
+            详情
+          </Button>
+        ),
+      },
+    ],
+    [onPick],
+  )
+
+  const sortFieldOf = useCallback(
+    (key: string): string | undefined => {
+      const column = catalogColumns.find((item) => String(item.key) === key)
+      if (!column) return undefined
+      const dataIndex = column.dataIndex
+      if (dataIndex == null) return undefined
+      const raw = Array.isArray(dataIndex) ? dataIndex.join('.') : String(dataIndex)
+      return toSnakeCase(raw)
+    },
+    [catalogColumns],
+  )
+
+  const orderBy = useMemo(
+    () => formatOrderByList(columnSorts, sortFieldOf, DEFAULT_ORDER_BY),
+    [columnSorts, sortFieldOf],
+  )
+
+  const pageFilterParams = useMemo(
+    () => specColumnFilterParams(catalogColumns, columnFilters),
+    [catalogColumns, columnFilters],
+  )
+  const statsFilterParams = useMemo(() => {
+    const next = { ...columnFilters }
+    delete next.state
+    return specColumnFilterParams(catalogColumns, next)
+  }, [catalogColumns, columnFilters])
+
+  const pageQuery = useMemo(
+    () => ({
+      svc: svc || undefined,
+      keyword: keyword || undefined,
+      ...pageFilterParams,
+      orderBy,
+      page: pageNo,
+      pageSize,
+    }),
+    [svc, keyword, pageFilterParams, orderBy, pageNo, pageSize],
+  )
+  const statsQuery = useMemo(
+    () => ({
+      svc: svc || undefined,
+      keyword: keyword || undefined,
+      ...statsFilterParams,
+    }),
+    [svc, keyword, statsFilterParams],
+  )
+  const statsKey = useMemo(() => JSON.stringify(statsQuery), [statsQuery])
+  const stats = statsState?.key === statsKey ? statsState.data : null
+
+  useEffect(() => {
+    let cancelled = false
+    const seq = ++pageSeq.current
+    const silent = silentReloadRef.current
+    silentReloadRef.current = false
+    setError(null)
+    if (silent) setRefreshing(true)
+    else setLoading(true)
+    void api.apiCatalog
+      .page(pageQuery)
+      .then((next) => {
+        if (!cancelled && seq === pageSeq.current) setPage(next)
+      })
+      .catch((e) => {
+        if (!cancelled && seq === pageSeq.current) {
+          setError(e instanceof ApiError ? e.message : String(e))
+        }
+      })
+      .finally(() => {
+        if (!cancelled && seq === pageSeq.current) {
+          if (silent) setRefreshing(false)
+          else setLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [pageQuery, reloadToken])
+
+  useEffect(() => {
+    let cancelled = false
+    const seq = ++statsSeq.current
+    void api.apiCatalog
+      .stats(statsQuery)
+      .then((next) => {
+        if (!cancelled && seq === statsSeq.current) setStatsState({ key: statsKey, data: next })
+      })
+      .catch(() => {
+        // 统计卡失败不阻断列表：卡片回落到当前服务范围的无条件概览数字。
+        if (!cancelled && seq === statsSeq.current) setStatsState(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [statsQuery, statsKey, reloadToken])
+
+  const reloadPage = useCallback(() => {
+    silentReloadRef.current = true
+    setReloadToken((value) => value + 1)
+  }, [])
+
+  const refreshSnapshot = useCallback(async () => {
+    setRebuilding(true)
+    try {
+      const head = await api.apiCatalog.refresh()
+      setOverview(head)
+      setPageNo(1)
+      silentReloadRef.current = false
+      setReloadToken((value) => value + 1)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e))
+    } finally {
+      setRebuilding(false)
+    }
+  }, [])
+
+  const closeDetail = useCallback(() => {
+    detailSeq.current += 1
+    setDetail(null)
+    setDetailError(null)
+    setDetailPending(false)
+  }, [])
+
+  const filterableColumns = useMemo(
+    () => specFilterableColumns(catalogColumns).map((item) => item.column),
+    [catalogColumns],
+  )
+  const activeFilterChips = useMemo(
+    () => activeColumnFilters(filterableColumns, columnFilters),
+    [filterableColumns, columnFilters],
+  )
+
+  const activeStateValues = useMemo(
+    () => (columnFilters.state?.kind === 'enum' ? columnFilters.state.values : []),
+    [columnFilters.state],
+  )
+
+  const toggleStateCard = useCallback((state: string | null) => {
+    setColumnFilters((prev) => {
+      const next = { ...prev }
+      const current = prev.state?.kind === 'enum' ? prev.state.values : []
+      if (state === null || (current.length === 1 && current[0] === state)) {
+        delete next.state
+      } else {
+        next.state = { kind: 'enum', values: [state] }
+      }
+      return next
+    })
+    setPageNo(1)
+  }, [])
+
+  const clearColumnFilter = useCallback((key: string) => {
+    setColumnFilters((prev) => {
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+    setPageNo(1)
+  }, [])
+
+  const handleColumnFiltersChange = useCallback((next: ColumnFilterValues) => {
+    setColumnFilters(next)
+    setPageNo(1)
+  }, [])
+
+  const handleSortsChange = useCallback(
+    (next: SpecSort[]) => {
+      const toColumnKey = (field: string) =>
+        catalogColumns.find(
+          (column) => sortFieldOf(String(column.key)) === field || String(column.key) === field,
+        )?.key ?? field
+      setColumnSorts(
+        next.map((item) => ({
+          key: String(toColumnKey(item.field)),
+          direction: item.dir,
+        })),
+      )
+      setPageNo(1)
+    },
+    [catalogColumns, sortFieldOf],
+  )
+
+  const canReset =
+    keywordInput.trim() !== '' ||
+    keyword !== '' ||
+    activeFilterChips.length > 0 ||
+    columnSorts.length > 0
+
+  const resetFilters = useCallback(() => {
+    setKeywordInput('')
+    setKeyword('')
+    setColumnFilters({})
+    setColumnSorts([])
+    setPageNo(1)
+  }, [])
 
   const serviceColumns: SpecColumn<ApiCatalogService>[] = useMemo(
     () => [
@@ -332,7 +693,7 @@ export function ApiApp() {
         key: 'key',
         dataIndex: 'key',
         title: '服务',
-        width: 120,
+        width: 110,
         fixed: 'left',
         className: 'mono',
         filter: { required: true, placeholder: '服务名包含…' },
@@ -341,7 +702,7 @@ export function ApiApp() {
         key: 'registrySvc',
         dataIndex: 'registrySvc',
         title: '登记归属',
-        width: 150,
+        width: 124,
         className: 'mono text-[11.5px] text-ink-soft',
         filter: { required: false, placeholder: '登记服务名' },
         render: (value) => (value ? String(value) : <span className="text-muted">—</span>),
@@ -350,7 +711,7 @@ export function ApiApp() {
         key: 'total',
         dataIndex: 'total',
         title: '接口',
-        width: 96,
+        width: 78,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -358,27 +719,25 @@ export function ApiApp() {
           row.reachable ? String(value) : <span className="text-danger">拉取失败</span>,
       },
       {
-        key: 'coverage',
-        title: 'schema 覆盖',
-        width: 130,
-        filter: { type: 'number', required: true, placeholder: '%' },
-        render: (_v, row) => {
-          const ratio = row.total > 0 ? row.typed / row.total : 0
-          return (
-            <div className="mono">
-              {(ratio * 100).toFixed(1)}%
-              <div className="catalog-bar">
-                <span style={{ width: `${Math.round(ratio * 100)}%` }} />
-              </div>
-            </div>
-          )
-        },
+        key: 'ok',
+        dataIndex: 'ok',
+        title: '已登记',
+        width: 78,
+        align: 'right',
+        className: 'mono',
+        filter: { type: 'number', required: true, placeholder: '条数' },
+        render: (value) =>
+          Number(value) > 0 ? (
+            <span>{String(value)}</span>
+          ) : (
+            <span className="text-muted">0</span>
+          ),
       },
       {
         key: 'uncovered',
         dataIndex: 'uncovered',
         title: '权限欠账',
-        width: 100,
+        width: 88,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -393,7 +752,7 @@ export function ApiApp() {
         key: 'stale',
         dataIndex: 'stale',
         title: '失效声明',
-        width: 100,
+        width: 88,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -405,10 +764,25 @@ export function ApiApp() {
           ),
       },
       {
+        key: 'unknown',
+        dataIndex: 'unknown',
+        title: '未对账',
+        width: 78,
+        align: 'right',
+        className: 'mono',
+        filter: { type: 'number', required: true, placeholder: '条数' },
+        render: (value) =>
+          Number(value) > 0 ? (
+            <span>{String(value)}</span>
+          ) : (
+            <span className="text-muted">0</span>
+          ),
+      },
+      {
         key: 'drift',
         dataIndex: 'drift',
         title: '注解漂移',
-        width: 100,
+        width: 82,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -420,9 +794,28 @@ export function ApiApp() {
           ),
       },
       {
+        key: 'coverage',
+        dataIndex: 'coverage',
+        title: 'schema 覆盖',
+        width: 124,
+        filter: { type: 'number', required: true, placeholder: '%' },
+        render: (_v, row) => {
+          const ratio = row.total > 0 ? row.typed / row.total : 0
+          return (
+            <div className="mono">
+              {(ratio * 100).toFixed(1)}%
+              <div className="catalog-bar">
+                <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+              </div>
+            </div>
+          )
+        },
+      },
+      {
         key: 'contract',
+        dataIndex: 'contract',
         title: '契约',
-        minWidth: 220,
+        minWidth: 180,
         className: 'mono text-[11.5px] text-ink-soft',
         filter: { required: false, placeholder: '契约路径或错误' },
         render: (_v, row) => (
@@ -445,101 +838,158 @@ export function ApiApp() {
       }),
     [overview, serviceColumns, serviceFilters],
   )
-  const serviceRows = serviceFiltered
 
-  /**
-   * 接口目录是**服务端分页**（2922 条声明，一次只取 50 条），筛选条件必须走服务端，
-   * 所以这里不给列筛选：在当页上做本地过滤会给出错的「共 N 条」。
-   * 筛选入口是上面的查询行（服务 / 来源 / 关键字 / 状态统计）。
-   */
-  const catalogColumns: SpecColumn<ApiCatalogRoute>[] = useMemo(
-    () => [
+  const serviceRows = useMemo(() => {
+    const rows = [...serviceFiltered]
+    if (serviceSorts.length === 0) return rows
+    rows.sort((left, right) => {
+      for (const sort of serviceSorts) {
+        const a = serviceSortValue(left, sort.key)
+        const b = serviceSortValue(right, sort.key)
+        const ordering =
+          typeof a === 'number' && typeof b === 'number'
+            ? a - b
+            : String(a).localeCompare(String(b), 'zh-CN')
+        if (ordering !== 0) return sort.direction === 'desc' ? -ordering : ordering
+      }
+      return left.key.localeCompare(right.key)
+    })
+    return rows
+  }, [serviceFiltered, serviceSorts])
+
+  const serviceSortFieldOf = useCallback(
+    (key: string): string | undefined => {
+      const column = serviceColumns.find((item) => String(item.key) === key)
+      if (!column) return undefined
+      const dataIndex = column.dataIndex
+      if (dataIndex == null) return undefined
+      const raw = Array.isArray(dataIndex) ? dataIndex.join('.') : String(dataIndex)
+      return toSnakeCase(raw)
+    },
+    [serviceColumns],
+  )
+
+  const serviceTabItems = useMemo(() => {
+    const items = [
       {
-        key: 'method',
-        dataIndex: 'method',
-        title: '方法',
-        width: 82,
-        filter: false,
-        render: (value) => {
-          const method = String(value)
-          const tone =
-            method === 'GET'
-              ? 'success'
-              : method === 'POST'
-                ? 'accent'
-                : method === 'DELETE'
-                  ? 'danger'
-                  : 'warn'
-          return <Badge tone={tone}>{method}</Badge>
-        },
+        key: '',
+        label: overview ? `全部（${overview.total}）` : '全部',
       },
-      {
-        key: 'state',
-        dataIndex: 'state',
-        title: '状态',
-        width: 96,
-        filter: false,
-        render: (value) => {
-          const meta = STATE_META[String(value)] ?? STATE_META.unknown
-          return <Badge tone={KIT_TONE[meta.tone] ?? 'neutral'}>{meta.label}</Badge>
-        },
-      },
-      {
-        key: 'template',
-        dataIndex: 'template',
-        title: '路径',
-        minWidth: 320,
-        className: 'mono',
-        filter: false,
-        render: (value, row) => (
-          <>
-            <span style={{ wordBreak: 'break-all' }}>{String(value)}</span>
-            {row.hitFields && row.hitFields.length > 0 && (
-              <div className="catalog-summary">命中字段 {row.hitFields.join(' · ')}</div>
-            )}
-            {row.summary && <div className="catalog-summary">{row.summary}</div>}
-          </>
-        ),
-      },
-      {
-        key: 'svc',
-        dataIndex: 'svc',
-        title: '服务 / 模块',
-        width: 120,
-        className: 'mono',
-        filter: false,
-        render: (value, row) => (
-          <>
-            {String(value)}
-            <div className="catalog-summary">{row.module}</div>
-          </>
-        ),
-      },
-      {
-        key: 'accessPolicy',
-        dataIndex: 'accessPolicy',
-        title: '策略',
-        width: 100,
-        className: 'mono',
-        filter: false,
-        render: (value) => (value ? String(value) : <span className="text-muted">—</span>),
-      },
-      {
-        key: 'source',
-        dataIndex: 'source',
-        title: '来源',
-        width: 100,
-        className: 'catalog-summary',
-        filter: false,
-        render: (value) => SOURCE_LABEL[String(value)] ?? String(value),
-      },
-    ],
-    [],
+    ]
+    for (const service of overview?.services ?? []) {
+      items.push({
+        key: service.key,
+        label: `${service.key}（${service.total}）`,
+      })
+    }
+    return items
+  }, [overview])
+
+  /** 当前服务范围（无条件）的概览数字：统计卡分母与 stats 返回前的回落值。 */
+  const scopeFallback = useMemo<ApiCatalogStats>(() => {
+    if (!overview) return EMPTY_STATS
+    if (svc) {
+      const service = overview.services.find((item) => item.key === svc)
+      if (service) {
+        return {
+          total: service.total,
+          typed: service.typed,
+          ok: service.ok,
+          uncovered: service.uncovered,
+          stale: service.stale,
+          unknown: service.unknown,
+          drift: service.drift,
+          retired: service.retired,
+        }
+      }
+      return EMPTY_STATS
+    }
+    return {
+      total: overview.total,
+      typed: overview.typed,
+      ok: overview.ok,
+      uncovered: overview.uncovered,
+      stale: overview.stale,
+      unknown: overview.unknown,
+      drift: overview.drift,
+      retired: overview.retired,
+    }
+  }, [overview, svc])
+
+  const statData = stats ?? scopeFallback
+  const denominator = scopeFallback.total
+  const coveragePct = statData.total > 0 ? (statData.typed / statData.total) * 100 : 0
+  const hasNonStateFilter = keyword !== '' || Object.keys(statsFilterParams).length > 0
+
+  const filterToolbar = (
+    <>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-initial items-center gap-2 overflow-x-auto">
+          <SearchInput
+            value={keywordInput}
+            onChange={setKeywordInput}
+            onEnter={(value) => applyKeyword(value ?? keywordInput)}
+            onEscape={clearKeyword}
+            placeholder="搜路径 / 操作标识 / 摘要 / 标签 / 模块 / 字段名"
+            ariaLabel="按关键字搜索接口目录"
+            className="w-[280px] shrink-0"
+          />
+
+          {/* 列筛选胶囊：列被列设置隐藏后入口没了，这里仍能一步清掉 */}
+          {activeFilterChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => clearColumnFilter(chip.key)}
+              title={`清除筛选：${chip.label}`}
+              aria-label={`清除筛选：${chip.label}`}
+              className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
+            >
+              <span className="truncate">{chip.label}</span>
+              <X size={10} className="shrink-0 opacity-60" />
+            </button>
+          ))}
+
+          {/* 排序胶囊：按点击顺序展示多字段排序，每枚 X 只移除自身 */}
+          {columnSorts.map((sort) => {
+            const label =
+              typeof catalogColumns.find((column) => String(column.key) === sort.key)?.title === 'string'
+                ? (catalogColumns.find((column) => String(column.key) === sort.key)?.title as string)
+                : sort.key
+            return (
+              <button
+                key={`sort-${sort.key}`}
+                type="button"
+                onClick={() => {
+                  setColumnSorts((prev) => prev.filter((item) => item.key !== sort.key))
+                  setPageNo(1)
+                }}
+                title={`清除排序：${label}`}
+                aria-label={`清除排序：${label}`}
+                className="inline-flex max-w-[220px] shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11px] text-accent-strong transition-colors hover:border-accent/50"
+              >
+                {sort.direction === 'asc' ? (
+                  <ArrowUp size={10} className="shrink-0" />
+                ) : (
+                  <ArrowDown size={10} className="shrink-0" />
+                )}
+                <span className="truncate">
+                  {label} {sort.direction === 'asc' ? '升序' : '降序'}
+                </span>
+                <X size={10} className="shrink-0 opacity-60" />
+              </button>
+            )
+          })}
+        </div>
+
+        <ResetFiltersButton disabled={!canReset} onReset={resetFilters} />
+      </div>
+    </>
   )
 
   return (
-    <div className="pane">
-      <div className="pane-head">
+    <div className="pane flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="pane-head shrink-0">
         <div>
           <div className="pane-title">接口速查</div>
           <div className="pane-desc">
@@ -554,263 +1004,278 @@ export function ApiApp() {
           </div>
         </div>
         <div className="pane-actions">
-          <button
-            className="btn btn-sm"
-            onClick={() => setShowServices((value) => !value)}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setShowServices(true)}
             disabled={!overview}
           >
-            {showServices ? '收起服务概况' : '服务概况'}
-          </button>
-          <button className="btn btn-sm" onClick={onRefresh} disabled={refreshing || loading}>
-            <IconRefresh size={14} />
-            {refreshing ? '重建中…' : '重建快照'}
-          </button>
+            服务概况
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<IconRefresh size={14} />}
+            loading={rebuilding}
+            onClick={() => void refreshSnapshot()}
+            disabled={rebuilding || loading}
+          >
+            {rebuilding ? '重建中…' : '重建快照'}
+          </Button>
         </div>
       </div>
 
-      {showServices && overview && (
-        <div className="border-t border-line">
-          <SpecTable<ApiCatalogService>
-            pageKey="uiam.api.services"
-            columns={serviceColumns}
-            dataSource={serviceRows}
-            rowKey="key"
-            fill={false}
-            sortable={false}
-            columnFilters={serviceFilters}
-            onColumnFiltersChange={setServiceFilters}
-            toolbarLeft={
-              <>
-                <Badge tone="neutral">{overview.services.length} 个服务</Badge>
-                {Object.keys(serviceFilters).length > 0 ? (
-                  <span className="text-[11.5px] text-muted">筛出 {serviceFiltered.length} 个</span>
-                ) : null}
-              </>
-            }
-            onRow={(record) => ({
-              onClick: () => {
-                setSvc(record.key)
-                setPageNo(1)
-              },
-              style: { cursor: 'pointer' },
-            })}
-          />
+      {/* 服务范围 tab 置顶：替代原来的「全部服务」下拉 */}
+      <TabBar
+        items={serviceTabItems}
+        value={svc}
+        onChange={(next) => {
+          setSvc(next)
+          setPageNo(1)
+        }}
+        ariaLabel="按服务筛选接口"
+        className="mb-3"
+      />
+
+      {/* 统计卡：恒定 8 张，宽屏排成单行；容器查询保证窗口变窄时才降列，不把卡片挤成两行 */}
+      {overview && (
+        <div className="@container shrink-0">
+          <StatCardRow
+            storageKey="uiam-api-catalog"
+            title="对账概览"
+            cols="grid-cols-2 @[680px]:grid-cols-4 @[1240px]:grid-cols-8"
+          >
+            <StatCard
+              label="接口总数"
+              value={statData.total}
+              denominator={statData.total !== denominator ? denominator : undefined}
+              footer={hasNonStateFilter ? '当前筛选' : '现存接口'}
+              active={activeStateValues.length === 0}
+              onPress={() => toggleStateCard(null)}
+            />
+            <StatCard
+              label={STATE_META.ok.label}
+              value={statData.ok}
+              denominator={denominator}
+              accent="success"
+              footer="代码与登记一致"
+              active={activeStateValues.length === 1 && activeStateValues[0] === 'ok'}
+              onPress={() => toggleStateCard('ok')}
+            />
+            <StatCard
+              label="权限欠账"
+              value={statData.uncovered}
+              denominator={denominator}
+              accent="danger"
+              footer="待补权限登记"
+              active={activeStateValues.length === 1 && activeStateValues[0] === 'uncovered'}
+              onPress={() => toggleStateCard('uncovered')}
+            />
+            <StatCard
+              label="失效声明"
+              value={statData.stale}
+              denominator={denominator}
+              accent="warn"
+              footer="登记有、代码无"
+              active={activeStateValues.length === 1 && activeStateValues[0] === 'stale'}
+              onPress={() => toggleStateCard('stale')}
+            />
+            <StatCard
+              label="注解漂移"
+              value={statData.drift}
+              denominator={denominator}
+              accent="danger"
+              footer="注解有、路由无"
+              active={activeStateValues.length === 1 && activeStateValues[0] === 'drift'}
+              onPress={() => toggleStateCard('drift')}
+            />
+            <StatCard
+              label={STATE_META.unknown.label}
+              value={statData.unknown}
+              denominator={denominator}
+              footer="登记表未拉取"
+              active={activeStateValues.length === 1 && activeStateValues[0] === 'unknown'}
+              onPress={() => toggleStateCard('unknown')}
+            />
+            <StatCard
+              label={STATE_META.retired.label}
+              value={statData.retired}
+              denominator={denominator}
+              footer="历史墓碑可查"
+              active={activeStateValues.length === 1 && activeStateValues[0] === 'retired'}
+              onPress={() => toggleStateCard('retired')}
+            />
+            <StatCard
+              label="schema 覆盖"
+              value={coveragePct.toFixed(1)}
+              suffix="%"
+              footer={`${statData.typed} / ${statData.total} 有 schema`}
+            />
+          </StatCardRow>
         </div>
       )}
 
+      {/* 六种状态只用颜色和 tooltip 讲不清；图例压成一行，详细释义在 title 里 */}
       {overview && (
-        <StatCardRow storageKey="uiam-api-catalog" title="对账概览" cols="sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label="接口总数"
-            value={overview.total}
-            footer="全部接口"
-            active={state === ''}
-            onPress={() => {
-              setState('')
-              setPageNo(1)
-            }}
-          />
-          <StatCard
-            label="已登记"
-            value={overview.ok}
-            accent="success"
-            footer={STATE_META.ok.hint}
-            active={state === 'ok'}
-            onPress={() => {
-              setState(state === 'ok' ? '' : 'ok')
-              setPageNo(1)
-            }}
-          />
-          <StatCard
-            label="权限欠账"
-            value={overview.uncovered}
-            accent="danger"
-            footer={STATE_META.uncovered.hint}
-            active={state === 'uncovered'}
-            onPress={() => {
-              setState(state === 'uncovered' ? '' : 'uncovered')
-              setPageNo(1)
-            }}
-          />
-          <StatCard
-            label="失效声明"
-            value={overview.stale}
-            accent="warn"
-            footer={STATE_META.stale.hint}
-            active={state === 'stale'}
-            onPress={() => {
-              setState(state === 'stale' ? '' : 'stale')
-              setPageNo(1)
-            }}
-          />
-          <StatCard
-            label="注解漂移"
-            value={overview.drift}
-            accent="danger"
-            footer={STATE_META.drift.hint}
-            active={state === 'drift'}
-            onPress={() => {
-              setState(state === 'drift' ? '' : 'drift')
-              setPageNo(1)
-            }}
-          />
-          {overview.retired > 0 && (
-            <StatCard
-              label="已退役"
-              value={overview.retired}
-              footer={STATE_META.retired.hint}
-              active={state === 'retired'}
-              onPress={() => {
-                setState(state === 'retired' ? '' : 'retired')
-                setPageNo(1)
-              }}
-            />
-          )}
-          {overview.unknown > 0 && (
-            <StatCard
-              label="未对账"
-              value={overview.unknown}
-              footer={STATE_META.unknown.hint}
-              active={state === 'unknown'}
-              onPress={() => {
-                setState(state === 'unknown' ? '' : 'unknown')
-                setPageNo(1)
-              }}
-            />
-          )}
-          <StatCard
-            label="schema 覆盖"
-            value={(overview.coverage * 100).toFixed(1)}
-            suffix="%"
-            footer="代码字段已登记 schema 的比例"
-          />
-        </StatCardRow>
-      )}
-
-      {/* 六种状态只用颜色和 tooltip 讲不清，速查页必须一眼能读懂 */}
-      {overview && (
-        <div className="catalog-legend">
+        <div className="catalog-legend" aria-label="状态说明">
           {Object.entries(STATE_META).map(([key, meta]) => (
-            <span key={key} className={`catalog-legend-item tone-${meta.tone}`}>
+            <span key={key} className={`catalog-legend-item tone-${meta.tone}`} title={meta.hint}>
               <i />
               <b>{meta.label}</b>
-              {meta.hint}
             </span>
           ))}
         </div>
       )}
 
       {overview?.registryError && (
-        <div className="catalog-warn">
+        <div className="catalog-warn shrink-0">
           权限登记表本次没拉到：<span className="mono">{overview.registryError}</span> ·
           三态全部显示为「未对账」，修好 <span className="mono">[api.adm]</span> 后点「重建快照」
         </div>
       )}
 
       {overview && overview.services.some((item) => !item.reachable) && (
-        <div className="catalog-warn">
+        <div className="catalog-warn shrink-0">
           以下服务契约拉取失败（窗口里只显示拿到的部分）：
           {overview.services
             .filter((item) => !item.reachable)
             .map((item) => (
-              <div key={item.key} className="mono">
+              <span key={item.key} className="mono ml-1">
                 {item.key}：{item.error}
-              </div>
+              </span>
             ))}
         </div>
       )}
 
-      {error && <div className="catalog-warn tone-danger">{error}</div>}
+      {error && <div className="catalog-warn tone-danger shrink-0">{error}</div>}
 
-      <div className="border-t border-line">
+      <section
+        aria-label="接口目录表格"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line bg-surface shadow-panel"
+      >
         <SpecTable<ApiCatalogRoute>
           pageKey="uiam.api.catalog"
           columns={catalogColumns}
-          toolbarLeft={
-            <>
-              <select
-                className="input"
-                value={svc}
-                onChange={(e) => {
-                  setSvc(e.target.value)
-                  setPageNo(1)
-                }}
-              >
-                <option value="">全部服务</option>
-                {overview?.services.map((item) => (
-                  <option key={item.key} value={item.key}>
-                    {item.registrySvc && item.registrySvc !== item.key
-                      ? `${item.key}（${item.total}）· 登记为 ${item.registrySvc}`
-                      : `${item.key}（${item.total}）`}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="input"
-                value={source}
-                onChange={(e) => {
-                  setSource(e.target.value)
-                  setPageNo(1)
-                }}
-              >
-                <option value="">全部来源</option>
-                <option value="typed">有 schema</option>
-                <option value="route">仅路由</option>
-                <option value="registry">仅登记</option>
-              </select>
-              <input
-                className="input"
-                placeholder="搜路径 / 操作标识 / 摘要 / 标签 / 模块 / 字段名"
-                value={keywordInput}
-                onChange={(e) => setKeywordInput(e.target.value)}
-              />
-            </>
-          }
-
+          toolbarLeft={filterToolbar}
+          toolbarRow="panel"
+          fill
+          minWidth={1040}
           dataSource={page?.rows ?? []}
           rowKey={(row) => `${row.svc}:${row.operationId}`}
-          fill={false}
-          sortable={false}
           loading={loading}
-          minWidth={1080}
+          refreshing={refreshing || loading}
+          onReload={reloadPage}
+          sortable
+          sorts={columnSorts
+            .map((sort) => ({ field: sortFieldOf(sort.key) ?? '', dir: sort.direction }))
+            .filter((item) => item.field !== '')}
+          onSortsChange={handleSortsChange}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={handleColumnFiltersChange}
+          showActiveFilterChips={false}
+          autoSelect={false}
+          autoExport={false}
+          pagination={{
+            current: pageNo,
+            pageSize,
+            total: page?.total ?? 0,
+            showSizeChanger: true,
+            onChange: (nextPage, nextSize) => {
+              if (nextSize !== pageSize) {
+                setPageSize(nextSize)
+                setPageNo(1)
+                return
+              }
+              setPageNo(nextPage)
+            },
+          }}
           onRow={(record) => ({
             onClick: () => void onPick(record),
             style: { cursor: 'pointer' },
           })}
-          pagination={{
-            current: pageNo,
-            pageSize: PAGE_SIZE,
-            total: page?.total ?? 0,
-            onChange: (next) => setPageNo(next),
-          }}
           locale={{
             emptyText: (
               <EmptyState
                 title="没有匹配的接口"
-                description="换个服务、来源或关键字再试。"
+                description="换个关键字或放宽筛选条件再试。"
               />
             ),
           }}
         />
-      </div>
+      </section>
+
+      {/* 详情抽屉：展示单条契约的参数、请求体、响应与 OpenAPI 原文 */}
       <Drawer
         open={detail !== null || detailError !== null || detailPending}
-        onClose={() => {
-          setDetail(null)
-          setDetailError(null)
-          setDetailPending(false)
-        }}
+        onClose={closeDetail}
         title={detail ? detail.operationId : '接口详情'}
         subtitle={
           detail
             ? `${detail.svc} · ${detail.template} · ${STATE_META[detail.state]?.label ?? detail.state}`
             : undefined
         }
-        width={760}
+        width={800}
       >
         {detailPending && <div className="catalog-loading">正在拉这份契约…</div>}
         {detailError && <div className="catalog-warn tone-danger">{detailError}</div>}
         {detail && <DetailBody detail={detail} />}
+      </Drawer>
+
+      {/* 服务概况：独立抽屉，给辅助表足够高度，不再和主表抢版面 */}
+      <Drawer
+        open={showServices}
+        onClose={() => setShowServices(false)}
+        title="服务概况"
+        subtitle={
+          overview
+            ? `${overview.services.length} 个服务 · 点一行切到该服务查看接口`
+            : undefined
+        }
+        width={1240}
+      >
+        {overview && (
+          <div className="flex h-full min-h-0 flex-col p-3">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-line bg-surface shadow-panel">
+              <SpecTable<ApiCatalogService>
+                pageKey="uiam.api.services"
+                columns={serviceColumns}
+                dataSource={serviceRows}
+                rowKey="key"
+                fill
+                toolbarRow="panel"
+                minWidth={980}
+                columnFilters={serviceFilters}
+                onColumnFiltersChange={setServiceFilters}
+                sorts={serviceSorts.map((sort) => ({
+                  field: serviceSortFieldOf(sort.key) ?? sort.key,
+                  dir: sort.direction,
+                }))}
+                onSortsChange={(next) => {
+                  const toColumnKey = (field: string) =>
+                    String(
+                      serviceColumns.find(
+                        (column) => serviceSortFieldOf(String(column.key)) === field,
+                      )?.key ?? field,
+                    )
+                  setServiceSorts(
+                    next.map((item) => ({
+                      key: toColumnKey(item.field),
+                      direction: item.dir,
+                    })),
+                  )
+                }}
+                onRow={(record) => ({
+                  onClick: () => {
+                    setSvc(record.key)
+                    setPageNo(1)
+                    setShowServices(false)
+                  },
+                  style: { cursor: 'pointer' },
+                })}
+              />
+            </section>
+          </div>
+        )}
       </Drawer>
     </div>
   )
@@ -880,9 +1345,14 @@ function CopyChip({ label, text }: { label: string; text: string }) {
     }
   }
   return (
-    <button type="button" className="btn btn-sm !h-7" onClick={copy} title={text}>
-      {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+    <Button
+      size="xs"
+      variant="secondary"
+      onClick={copy}
+      title={text}
+      icon={copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+    >
       {copied ? '已复制' : label}
-    </button>
+    </Button>
   )
 }

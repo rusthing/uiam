@@ -31,6 +31,9 @@ pub struct UiamApiCatalogQuery {
     /// 每页条数；缺省 50，最大 200
     #[serde(default)]
     pub page_size: Option<u32>,
+    /// 多字段排序：`字段:asc,字段:desc`，字段为 snake_case 或 camelCase
+    #[serde(default, rename = "_orderBy", alias = "_order_by")]
+    pub order_by: Option<String>,
 }
 
 /// # 单个操作的详情查询

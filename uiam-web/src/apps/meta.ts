@@ -129,8 +129,9 @@ export const BUILTIN_APPS: AppMeta[] = [
     id: 'api',    name: '接口速查',
     desc: '系统对外提供的全部接口',
     tone: APP_TONE['api'],
-    w: 860,
-    h: 600,
+    // 接口速查是「统计卡 + 服务 tab + 满高数据表」的工作台布局，沿用其它管理应用的大窗几何
+    w: 1680,
+    h: 920,
     mode: 'internal',
   },
   {

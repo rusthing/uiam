@@ -506,9 +506,25 @@ export interface ApiCatalogService {
   placeholder: number
   stale: number
   uncovered: number
+  /** 已登记 */
+  ok: number
+  /** 登记表没拉到、无法判定 */
+  unknown: number
   /** 注解漂移：`#[utoipa::path]` 有、`#[router]` 没注册 */
   drift: number
   /** 已退役墓碑：历史存在、已停用，不计入 total */
+  retired: number
+}
+
+/** 目录统计（叠加当前筛选，忽略状态条件） */
+export interface ApiCatalogStats {
+  total: number
+  typed: number
+  ok: number
+  uncovered: number
+  stale: number
+  unknown: number
+  drift: number
   retired: number
 }
 
@@ -554,7 +570,12 @@ export interface ApiCatalogDetail {
   schemas: Record<string, Record<string, unknown>>
 }
 
-/** 目录查询条件 */
+/**
+ * 目录查询条件。
+ *
+ * 固定字段之外还允许 `buildColumnFilterParams` 生成的 `字段-op` / `字段-0` 等列筛选参数，
+ * 拼请求时原样带上；`orderBy` 会转成框架约定的 `_orderBy`。
+ */
 export interface ApiCatalogQuery {
   svc?: string
   module?: string
@@ -564,4 +585,6 @@ export interface ApiCatalogQuery {
   source?: string
   page?: number
   pageSize?: number
+  orderBy?: string
+  [key: string]: string | number | boolean | undefined | null
 }

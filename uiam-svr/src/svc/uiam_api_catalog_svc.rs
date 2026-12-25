@@ -37,6 +37,7 @@
 //! （= 路由里的路径前缀）。要纳管一个新服务，加一段配置即可，不动代码。uiam
 //! 自己永远在清单里，用进程内的 `contract_doc()`，不发 HTTP。
 
+use std::cmp::Ordering as CmpOrdering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -44,6 +45,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arc_swap::{ArcSwap, ArcSwapOption};
 use robotech::api_client::ApiClientConfig;
+use robotech::dao::{FieldCond, FieldOp, SearchParams};
 use robotech::micro_svc::FeignApiClient;
 use robotech::svc::SvcError;
 use robotech::web::{contract_doc, route_shape};
@@ -51,8 +53,8 @@ use serde::Deserialize;
 use tracing::{info, warn};
 use uiam_api::dto::{UiamApiCatalogQuery, UiamApiDetailQuery};
 use uiam_api::vo::{
-    UiamApiCatalogOverviewVo, UiamApiCatalogPageVo, UiamApiDetailVo, UiamApiRouteVo,
-    UiamApiServiceVo,
+    UiamApiCatalogOverviewVo, UiamApiCatalogPageVo, UiamApiCatalogStatsVo, UiamApiDetailVo,
+    UiamApiRouteVo, UiamApiServiceVo,
 };
 
 /// 快照有效期（毫秒）
@@ -209,9 +211,32 @@ pub async fn overview() -> Result<UiamApiCatalogOverviewVo, SvcError> {
     Ok(overview_of(&snapshot))
 }
 
-/// # 分页查询接口
-pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, SvcError> {
+/// # 分页查询接口（原始查询串）
+///
+/// 列筛选与多字段排序沿用框架的 `字段-op` / `字段-0` 与 `_orderBy` 口径：
+/// `Query<Dto>` 只能有一个提取器，业务字段用 [`dto_from_raw`] 还原，未知字段
+/// （列运算符、无关键）在内存过滤里静默忽略，与 Bean Searcher 行为一致。
+pub async fn page_raw(raw: &HashMap<String, String>) -> Result<UiamApiCatalogPageVo, SvcError> {
+    let query = dto_from_raw(raw);
+    let params = SearchParams::from_query(&column_filter_params(raw));
+    let order_by = normalize(&query.order_by);
     let snapshot = snapshot().await;
+    page_of(&snapshot, &query, params.conds(), order_by.as_deref())
+}
+
+/// # 分页查询接口（DTO 入口，供既有调用方与测试使用）
+pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, SvcError> {
+    let order_by = normalize(&query.order_by);
+    let snapshot = snapshot().await;
+    page_of(&snapshot, &query, &[], order_by.as_deref())
+}
+
+fn page_of(
+    snapshot: &CatalogSnapshot,
+    query: &UiamApiCatalogQuery,
+    conds: &[FieldCond],
+    order_by: Option<&str>,
+) -> Result<UiamApiCatalogPageVo, SvcError> {
     let svc = normalize(&query.svc);
     let module = normalize(&query.module);
     let method = normalize(&query.method).map(|value| value.to_ascii_uppercase());
@@ -219,19 +244,28 @@ pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, Sv
     let state = normalize(&query.state);
     let source = normalize(&query.source);
 
-    let matched: Vec<&RouteRow> = snapshot
+    // `retired` 是已停用的墓碑：默认列表不展示，要审计就显式给 state 条件
+    // （DTO 的 state 或表头列筛选的 state=... / state-op=... 任意一种）。
+    let has_state_filter =
+        state.is_some() || conds.iter().any(|cond| canonical_field(&cond.field) == "state");
+    let filter = RowFilter {
+        svc: svc.as_deref(),
+        module: module.as_deref(),
+        method: method.as_deref(),
+        state: state.as_deref(),
+        source: source.as_deref(),
+        keyword: keyword.as_deref(),
+        conds,
+        apply_state: true,
+    };
+
+    let mut matched: Vec<&RouteRow> = snapshot
         .rows
         .iter()
-        .filter(|row| svc.as_deref().is_none_or(|value| row.svc == value))
-        .filter(|row| module.as_deref().is_none_or(|value| row.module == value))
-        .filter(|row| method.as_deref().is_none_or(|value| row.method == value))
-        .filter(|row| state.as_deref().is_none_or(|value| row.state == value))
-        .filter(|row| source.as_deref().is_none_or(|value| row.source == value))
-        // `retired` 是已停用的墓碑（登记表里 `state=stale`、代码里早就没有）：默认列表
-        // 不展示它，否则「这个服务有多少接口」会被历史行污染；要审计就显式 `state=retired`。
-        .filter(|row| state.is_some() || row.state != "retired")
-        .filter(|row| keyword.as_deref().is_none_or(|needle| matches_keyword(row, needle)))
+        .filter(|row| filter.matches(row))
+        .filter(|row| has_state_filter || row.state != "retired")
         .collect();
+    sort_rows(&mut matched, order_by);
 
     let page = query.page.unwrap_or(1).max(1);
     let page_size = query
@@ -264,6 +298,357 @@ pub async fn page(query: UiamApiCatalogQuery) -> Result<UiamApiCatalogPageVo, Sv
         page_size,
         rows,
     })
+}
+
+/// # 目录统计（叠加当前筛选，忽略 state 条件）
+///
+/// 统计卡需要看到每个状态桶各自的数量，因此这里不套用列表默认隐藏 `retired` 的
+/// 规则，也不应用 state 的 DTO/列条件；其余关键字、服务、模块、来源与列筛选照常生效。
+pub async fn stats(raw: &HashMap<String, String>) -> Result<UiamApiCatalogStatsVo, SvcError> {
+    let query = dto_from_raw(raw);
+    let params = SearchParams::from_query(&column_filter_params(raw));
+    let snapshot = snapshot().await;
+    Ok(stats_of(&snapshot, &query, params.conds()))
+}
+
+fn stats_of(
+    snapshot: &CatalogSnapshot,
+    query: &UiamApiCatalogQuery,
+    conds: &[FieldCond],
+) -> UiamApiCatalogStatsVo {
+    let svc = normalize(&query.svc);
+    let module = normalize(&query.module);
+    let method = normalize(&query.method).map(|value| value.to_ascii_uppercase());
+    let keyword = normalize(&query.keyword).map(|value| value.to_lowercase());
+    let source = normalize(&query.source);
+    let filter = RowFilter {
+        svc: svc.as_deref(),
+        module: module.as_deref(),
+        method: method.as_deref(),
+        state: None,
+        source: source.as_deref(),
+        keyword: keyword.as_deref(),
+        conds,
+        apply_state: false,
+    };
+
+    let mut total = 0u64;
+    let mut typed = 0u64;
+    let mut ok = 0u64;
+    let mut uncovered = 0u64;
+    let mut stale = 0u64;
+    let mut unknown = 0u64;
+    let mut drift = 0u64;
+    let mut retired = 0u64;
+
+    for row in snapshot.rows.iter().filter(|row| filter.matches(row)) {
+        // 与概况同口径：漂移与退役不计入 total/typed，只进各自桶。
+        if row.state == "drift" {
+            drift += 1;
+            continue;
+        }
+        if row.state == "retired" {
+            retired += 1;
+            continue;
+        }
+        total += 1;
+        if row.source == "typed" {
+            typed += 1;
+        }
+        match row.state.as_str() {
+            "ok" => ok += 1,
+            "uncovered" => uncovered += 1,
+            "stale" => stale += 1,
+            _ => unknown += 1,
+        }
+    }
+
+    UiamApiCatalogStatsVo {
+        total,
+        typed,
+        ok,
+        uncovered,
+        stale,
+        unknown,
+        drift,
+        retired,
+    }
+}
+
+/// 从原始查询串里摘出只属于列筛选的参数。
+///
+/// `SearchParams::from_query` 会把所有非 `_` 开头、带 `字段-op` / `字段-0` 的值都解析成
+/// 列条件；DTO 自己的顶层参数（`svc`、`method`、`page` 等）已经由 [`dto_from_raw`] 处理，
+/// 留在里面会被当成同名字段列条件再筛一次——大小写写法不一致时（如 `method=post` 与
+/// 行上的 `POST`）会把结果全筛空，所以必须先剔除。
+fn column_filter_params(raw: &HashMap<String, String>) -> HashMap<String, String> {
+    const DTO_KEYS: [&str; 14] = [
+        "svc",
+        "module",
+        "method",
+        "keyword",
+        "state",
+        "source",
+        "page",
+        "pageSize",
+        "page_size",
+        "_page",
+        "_size",
+        "_keyword",
+        "_orderBy",
+        "_order_by",
+    ];
+    let mut filtered = raw.clone();
+    for key in DTO_KEYS {
+        filtered.remove(key);
+    }
+    filtered
+}
+
+/// 把扁平查询参数里 DTO 声明过的字段还原成 DTO。
+///
+/// `Query<HashMap<String, String>>` 是唯一提取器，因此按与 `Query<Dto>` 相同的
+/// camelCase 参数名手工映射；列筛选的 `字段-op` / `字段-0` 与 `_orderBy` 不在这里，
+/// 由 `SearchParams` 与 [`page_of`] 单独处理。
+fn dto_from_raw(raw: &HashMap<String, String>) -> UiamApiCatalogQuery {
+    let get = |key: &str| {
+        raw.get(key)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    UiamApiCatalogQuery {
+        svc: get("svc"),
+        module: get("module"),
+        method: get("method"),
+        keyword: get("keyword"),
+        state: get("state"),
+        source: get("source"),
+        page: get("page").and_then(|value| value.parse().ok()),
+        page_size: get("pageSize")
+            .or_else(|| get("page_size"))
+            .and_then(|value| value.parse().ok()),
+        order_by: get("_orderBy").or_else(|| get("_order_by")),
+    }
+}
+
+/// 一次内存筛选的全部条件（列表与统计共用）
+struct RowFilter<'a> {
+    svc: Option<&'a str>,
+    module: Option<&'a str>,
+    method: Option<&'a str>,
+    state: Option<&'a str>,
+    source: Option<&'a str>,
+    keyword: Option<&'a str>,
+    conds: &'a [FieldCond],
+    /// 为 false 时忽略 state 的 DTO 与列条件（统计接口要看到全部状态桶）
+    apply_state: bool,
+}
+
+impl RowFilter<'_> {
+    fn matches(&self, row: &RouteRow) -> bool {
+        if self.svc.is_some_and(|value| row.svc != value) {
+            return false;
+        }
+        if self.module.is_some_and(|value| row.module != value) {
+            return false;
+        }
+        if self.method.is_some_and(|value| row.method != value) {
+            return false;
+        }
+        if self.apply_state && self.state.is_some_and(|value| row.state != value) {
+            return false;
+        }
+        if self.source.is_some_and(|value| row.source != value) {
+            return false;
+        }
+        if let Some(needle) = self.keyword
+            && !matches_keyword(row, needle)
+        {
+            return false;
+        }
+        for cond in self.conds {
+            if canonical_field(&cond.field) == "state" && !self.apply_state {
+                continue;
+            }
+            if !matches_cond(row, cond) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// 列筛选用到的字段名统一：camelCase / snake_case 都接受，统一成 snake_case 比较。
+fn canonical_field(field: &str) -> String {
+    let mut out = String::with_capacity(field.len() + 4);
+    for (index, ch) in field.trim().chars().enumerate() {
+        if ch.is_ascii_uppercase() {
+            if index > 0 && !out.ends_with('_') {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// 取目录行上可筛选的字符串字段。
+///
+/// 外层 `None` 表示字段不在目录模型里（未知字段按框架约定静默忽略）；内层 `None`
+/// 表示字段存在但可为空（如 `access_policy` / `registry_svc` / `summary`）。
+fn field_slot<'a>(row: &'a RouteRow, field: &str) -> Option<Option<&'a str>> {
+    Some(match field {
+        "svc" => Some(row.svc.as_str()),
+        "module" => Some(row.module.as_str()),
+        "method" => Some(row.method.as_str()),
+        "shape" => Some(row.shape.as_str()),
+        "template" => Some(row.template.as_str()),
+        "operation_id" => Some(row.operation_id.as_str()),
+        "summary" => row.summary.as_deref(),
+        "source" => Some(row.source.as_str()),
+        "state" => Some(row.state.as_str()),
+        "access_policy" => row.access_policy.as_deref(),
+        "registry_svc" => row.registry_svc.as_deref(),
+        _ => return None,
+    })
+}
+
+/// 内存版 `FieldCond` 匹配：覆盖列筛选实际会发出的 eq/ne/ct/sw/ew/nk/ol/il/ni/空值/范围。
+fn matches_cond(row: &RouteRow, cond: &FieldCond) -> bool {
+    let field = canonical_field(&cond.field);
+    let Some(slot) = field_slot(row, &field) else {
+        return true;
+    };
+    if matches!(cond.op, FieldOp::At) {
+        return true;
+    }
+    if matches!(cond.op, FieldOp::Af) {
+        return false;
+    }
+    let empty = slot.is_none_or(|value| value.is_empty());
+    match cond.op {
+        FieldOp::Nl => return slot.is_none(),
+        FieldOp::Nn => return slot.is_some(),
+        FieldOp::Ey => return empty,
+        FieldOp::Ny => return !empty,
+        _ => {}
+    }
+    let values: Vec<&str> = cond
+        .values
+        .iter()
+        .map(String::as_str)
+        .filter(|value| !value.is_empty())
+        .collect();
+    if values.is_empty() {
+        return true;
+    }
+    let Some(actual) = slot else {
+        return false;
+    };
+    let norm = |text: &str| {
+        if cond.ignore_case {
+            text.to_lowercase()
+        } else {
+            text.to_string()
+        }
+    };
+    let actual = norm(actual);
+    let values: Vec<String> = values.iter().map(|value| norm(value)).collect();
+    let first = values[0].as_str();
+    match cond.op {
+        FieldOp::Eq => actual == first,
+        FieldOp::Ne => actual != first,
+        FieldOp::Ct => actual.contains(first),
+        FieldOp::Sw => actual.starts_with(first),
+        FieldOp::Ew => actual.ends_with(first),
+        FieldOp::Nk => !actual.contains(first),
+        FieldOp::Ol => values.iter().any(|value| actual.contains(value)),
+        FieldOp::Il => values.iter().any(|value| actual == *value),
+        FieldOp::Ni => !values.iter().any(|value| actual == *value),
+        FieldOp::Gt => actual.as_str() > first,
+        FieldOp::Ge => actual.as_str() >= first,
+        FieldOp::Lt => actual.as_str() < first,
+        FieldOp::Le => actual.as_str() <= first,
+        FieldOp::Bt => {
+            if values.len() >= 2 {
+                actual.as_str() >= first && actual.as_str() <= values[1].as_str()
+            } else {
+                actual.as_str() >= first
+            }
+        }
+        FieldOp::Nb => {
+            if values.len() >= 2 {
+                !(actual.as_str() >= first && actual.as_str() <= values[1].as_str())
+            } else {
+                actual.as_str() < first
+            }
+        }
+        _ => true,
+    }
+}
+
+/// 多字段排序：`字段:asc,字段:desc`，未写方向按升序；未知字段忽略。
+fn parse_order_by(expr: Option<&str>) -> Vec<(String, bool)> {
+    let Some(expr) = expr else {
+        return Vec::new();
+    };
+    let mut sorts = Vec::new();
+    for part in expr.split(',') {
+        let mut pieces = part.split(':');
+        let field = pieces.next().unwrap_or("").trim();
+        if field.is_empty() {
+            continue;
+        }
+        let desc = matches!(
+            pieces.next().map(|value| value.trim().to_ascii_lowercase()).as_deref(),
+            Some("desc")
+        );
+        let field = canonical_field(field);
+        if !sorts.iter().any(|(existing, _): &(String, bool)| existing == &field) {
+            sorts.push((field, desc));
+        }
+        if sorts.len() >= 6 {
+            break;
+        }
+    }
+    sorts
+}
+
+fn sort_rows(rows: &mut [&RouteRow], order_by: Option<&str>) {
+    let sorts = parse_order_by(order_by);
+    if sorts.is_empty() {
+        return;
+    }
+    rows.sort_by(|left, right| {
+        for (field, desc) in &sorts {
+            let Some(left_slot) = field_slot(left, field) else {
+                continue;
+            };
+            let Some(right_slot) = field_slot(right, field) else {
+                continue;
+            };
+            let ordering = match (left_slot, right_slot) {
+                (None, None) => CmpOrdering::Equal,
+                (None, Some(_)) => CmpOrdering::Less,
+                (Some(_), None) => CmpOrdering::Greater,
+                (Some(a), Some(b)) => a
+                    .to_lowercase()
+                    .cmp(&b.to_lowercase())
+                    .then_with(|| a.cmp(b)),
+            };
+            let ordering = if *desc { ordering.reverse() } else { ordering };
+            if ordering != CmpOrdering::Equal {
+                return ordering;
+            }
+        }
+        // 稳定兜底：用户排序未覆盖的维度按目录原始顺序（服务、形状、方法）分页稳定。
+        left.svc
+            .cmp(&right.svc)
+            .then_with(|| left.shape.cmp(&right.shape))
+            .then_with(|| left.method.cmp(&right.method))
+    });
 }
 
 /// 关键字命中：路径、操作标识、摘要、标签、模块名、字段名
@@ -532,6 +917,8 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
                 placeholder: 0,
                 stale: 0,
                 uncovered: 0,
+                ok: 0,
+                unknown: 0,
                 drift: service.drift_rows.len() as u64,
                 retired: 0,
             };
@@ -553,8 +940,10 @@ fn overview_of(snapshot: &CatalogSnapshot) -> UiamApiCatalogOverviewVo {
                     _ => {}
                 }
                 match row.state.as_str() {
+                    "ok" => view.ok += 1,
                     "stale" => view.stale += 1,
                     "uncovered" => view.uncovered += 1,
+                    "unknown" => view.unknown += 1,
                     _ => {}
                 }
                 if let Some(label) = row.registry_svc.as_deref() {

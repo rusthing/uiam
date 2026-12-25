@@ -27,6 +27,7 @@
 import type {
   ApiCatalogDetail,
   ApiCatalogOverview,
+  ApiCatalogStats,
   ApiCatalogPage,
   ApiCatalogQuery,
   Balancer,
@@ -542,25 +543,29 @@ export const api = {
     /**
      * 分页查接口。
      *
-     * 服务、模块、方法、三态、来源都是并列的筛选项，关键词只匹配
-     * 路径 / `operationId` / 摘要 / 标签——不搜 schema 字段名，
-     * 那会把一次查询变成一次全文索引重建。
+     * 服务、模块、方法、三态、来源是固定条件；列筛选的 `字段-op` / `字段-0` 与
+     * 多字段排序 `_orderBy` 透传，由后端在同一份内存快照上过滤与排序，保证
+     * 分页后的 total 与行集口径一致。
      */
-    page: (query: ApiCatalogQuery) =>
-      request<ApiCatalogPage>(
+    page: (query: ApiCatalogQuery) => {
+      const { orderBy, ...rest } = query
+      return request<ApiCatalogPage>(
         'GET',
         '/uiam/api-catalog/page' +
-          qs({
-            svc: query.svc,
-            module: query.module,
-            method: query.method,
-            keyword: query.keyword,
-            state: query.state,
-            source: query.source,
-            page: query.page,
-            pageSize: query.pageSize,
-          }),
-      ),
+          qs({ ...rest, _orderBy: orderBy }),
+      )
+    },
+    /** 统计卡计数：同一套筛选条件，但后端忽略 state 条件，一次给出全部状态桶 */
+    stats: (query: ApiCatalogQuery) => {
+      const { orderBy: _orderBy, page: _page, pageSize: _pageSize, ...rest } = query
+      // state 条件不参与统计：卡片要同时展示所有状态桶，分子随其它筛选联动。
+      const params: Record<string, string | number | boolean | undefined | null> = {}
+      for (const [key, value] of Object.entries(rest)) {
+        if (key === 'state' || key.startsWith('state-')) continue
+        params[key] = value
+      }
+      return request<ApiCatalogStats>('GET', '/uiam/api-catalog/stats' + qs(params))
+    },
     /** 单条详情：`operation` 是 OpenAPI 原文，前端按标准结构渲染 */
     detail: (method: string, shape: string, svc?: string) =>
       request<ApiCatalogDetail>(

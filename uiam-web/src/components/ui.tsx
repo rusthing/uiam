@@ -540,7 +540,8 @@ export function Modal({
   return createPortal(
     <div className="fixed inset-0 z-[9800] flex items-start justify-center overflow-y-auto p-4 sm:items-center sm:p-6">
       {/* 遮罩不加 backdrop-filter：它罩着整个窗口，任何一帧重绘都要重算一次模糊 */}
-      <div className="fixed inset-0 bg-[rgba(10,14,22,0.52)]" onClick={requestClose} />
+      {/* 架构规范 §6.1：弹出窗体点外不关闭，遮罩不绑定关闭回调 */}
+      <div className="fixed inset-0 bg-[rgba(10,14,22,0.52)]" aria-hidden="true" />
       <div
         ref={dialogRef}
         className="panel panel-dialog pop-in df-dialog relative z-10 my-auto flex w-full flex-col"
@@ -680,7 +681,8 @@ export function Drawer({
 
   return createPortal(
     <div className="fixed inset-0 z-[9800] flex justify-end">
-      <div className="absolute inset-0 bg-[rgba(10,14,22,0.38)]" onClick={onClose} />
+      {/* 架构规范 §6.1：弹出窗体点外不关闭，遮罩不绑定关闭回调 */}
+      <div className="absolute inset-0 bg-[rgba(10,14,22,0.38)]" aria-hidden="true" />
       <aside
         className="slide-in-right relative flex h-full w-full flex-col border-l border-line bg-surface-strong shadow-2xl"
         style={{ maxWidth: width }}

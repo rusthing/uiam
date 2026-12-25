@@ -8094,259 +8094,243 @@ html[data-fx='lite'] .widgets.editing .widget {
 .login-user-avatar.img { padding: 0; overflow: hidden; background: none; }
 .login-user-avatar.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-/* 五个状态给一行可读图例：颜色 + 一句话，别让人去 hover 猜 */
+/* 接口速查：全部用 uiam 语义 token，不再写死浅色值或只给 dark 打补丁 */
 .catalog-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  padding: 8px 16px 0;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 0 2px 8px;
   font-size: 11px;
-  color: var(--t3);
+  color: var(--ink-mute);
+  flex-shrink: 0;
 }
 .catalog-legend-item {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
 }
 .catalog-legend-item i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--t3);
+  background: var(--ink-mute);
+  flex-shrink: 0;
 }
 .catalog-legend-item b {
-  font-weight: 600;
-  color: var(--t2);
+  font-weight: 500;
+  color: var(--ink-soft);
 }
-.catalog-legend-item.tone-ok i {
-  background: #1a7f37;
+.catalog-legend-item.tone-ok i,
+.catalog-legend-item.tone-success i {
+  background: var(--ok);
 }
 .catalog-legend-item.tone-danger i {
-  background: #c1271c;
+  background: var(--danger);
 }
 .catalog-legend-item.tone-warn i {
-  background: #9a5b00;
-}
-[data-theme='dark'] .catalog-legend-item.tone-ok i {
-  background: #6ee7a0;
-}
-[data-theme='dark'] .catalog-legend-item.tone-danger i {
-  background: #ff8a80;
-}
-[data-theme='dark'] .catalog-legend-item.tone-warn i {
-  background: #ffcc66;
+  background: var(--warn);
 }
 
 .catalog-loading {
   padding: 24px 20px;
-  color: var(--t3);
-  font-size: 12px;
+  font-size: 12.5px;
+  color: var(--ink-mute);
 }
 
 .catalog-detail-actions {
-  display: inline-flex;
-  gap: 6px;
   margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .catalog-warn {
-  margin: 10px 16px 0;
-  padding: 8px 12px;
-  border-radius: 8px;
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border: 0.5px solid color-mix(in srgb, var(--warn) 32%, transparent);
+  border-radius: 9px;
+  background: var(--warn-soft);
+  color: var(--ink-soft);
   font-size: 12px;
-  line-height: 1.6;
-  background: rgba(255, 159, 10, 0.12);
-  color: var(--t1);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  max-height: 112px;
+  overflow-y: auto;
 }
 .catalog-warn.tone-danger {
-  background: rgba(255, 59, 48, 0.1);
+  border-color: color-mix(in srgb, var(--danger) 32%, transparent);
+  background: var(--danger-soft);
 }
 
-.catalog-filter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-}
-.catalog-filter .input {
-  height: 26px;
-}
-.catalog-filter .input:nth-of-type(3) {
-  flex: 1;
-  min-width: 180px;
-}
-.catalog-count {
-  font-size: 11.5px;
-  color: var(--t3);
-  white-space: nowrap;
-}
-
-.catalog-table {
-  margin: 0 16px;
-}
-.catalog-table table.tbl {
-  min-width: 900px;
-}
-.catalog-table table.tbl thead th {
-  /* 与列宽拖拽、吸顶规范一致：表头压在滚动容器顶边 */
-  position: sticky;
-  top: 0;
-}
 .catalog-summary {
-  margin-top: 2px;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--t3);
-  font-family: var(--font-body);
-}
-.catalog-empty {
-  padding: 26px 12px;
-  text-align: center;
-  color: var(--t3);
-  font-size: 12px;
-}
-
-.catalog-pager {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px 16px;
-  font-size: 12px;
-  color: var(--t3);
+  font-size: 11.5px;
+  color: var(--ink-mute);
+  line-height: 1.55;
 }
 
 .catalog-detail-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  align-items: center;
+  gap: 6px 12px;
   font-size: 12px;
-  color: var(--t2);
+  color: var(--ink-soft);
 }
-.catalog-detail-title {
-  margin: 16px 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--t2);
+.catalog-detail-meta > .mono {
+  color: var(--ink);
 }
+.catalog-detail-summary {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+}
+
 .catalog-json {
-  margin: 0;
+  margin: 8px 0 0;
   padding: 10px 12px;
-  border-radius: 8px;
-  border: 0.5px solid var(--line);
-  background: var(--surface-strong);
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 9px;
+  border: 0.5px solid var(--line-strong);
+  background: var(--surface-sunken);
+  color: var(--ink-soft);
   font-family: var(--mono);
   font-size: 11.5px;
   line-height: 1.55;
-  color: var(--t1);
-  max-height: 320px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
+  white-space: pre;
+  tab-size: 2;
 }
 
-/* 详情抽屉：契约结构表 */
-.catalog-detail-summary {
-  margin: 10px 0 0;
-  font-size: 12px;
-  color: var(--t2);
+.catalog-block {
+  margin-top: 16px;
 }
 .catalog-block + .catalog-block {
-  margin-top: 4px;
+  margin-top: 18px;
 }
 .catalog-block-hint {
-  margin-left: 8px;
+  margin-left: 6px;
   font-weight: 400;
-  color: var(--t3);
+  font-size: 11px;
+  color: var(--ink-mute);
 }
+
 .catalog-ref-name {
-  margin-left: 8px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 0.5px solid var(--line);
-  font-size: 10.5px;
+  margin-left: 6px;
   font-weight: 400;
-  color: var(--t2);
+  font-size: 11px;
+  color: var(--ink-mute);
 }
+
 .catalog-block-empty {
-  margin-top: 2px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 0.5px dashed var(--line);
+  padding: 8px 0 2px;
 }
-.catalog-schema table.tbl,
-table.tbl.catalog-schema {
-  min-width: 0;
-  font-size: 11.5px;
+
+/* 详情里的字段表紧跟在标题下面，去掉外框圆角，靠自身分隔线读 */
+.catalog-detail-title {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.catalog-schema {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
 }
 .catalog-schema th {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 0.5px solid var(--line-strong);
+  color: var(--ink-mute);
   font-weight: 500;
-  color: var(--t3);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .catalog-schema td {
+  padding: 6px 10px;
+  border-bottom: 0.5px solid var(--line);
   vertical-align: top;
+  color: var(--ink-soft);
 }
+.catalog-schema tr:last-child td {
+  border-bottom: none;
+}
+
 .catalog-required {
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--danger, #e5484d) 12%, transparent);
-  color: var(--t2);
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--danger-soft);
+  color: var(--ink-soft);
   font-size: 10px;
-  font-family: var(--font-body);
+  line-height: 1.6;
+  vertical-align: 1px;
 }
 .catalog-required.tone-warn {
-  background: color-mix(in srgb, var(--warn, #f5a524) 16%, transparent);
+  background: var(--warn-soft);
 }
+
 .catalog-response {
-  margin-top: 6px;
-  border: 0.5px solid var(--line);
-  border-radius: 8px;
+  margin-top: 10px;
+  border: 0.5px solid var(--line-strong);
+  border-radius: 10px;
   overflow: hidden;
+  background: var(--surface-strong);
 }
 .catalog-response > summary {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 8px 12px;
   cursor: pointer;
+  background: var(--surface-sunken);
   font-size: 12px;
-  background: var(--surface-strong);
+  color: var(--ink-soft);
+  user-select: none;
+}
+.catalog-response > summary::-webkit-details-marker {
+  color: var(--ink-mute);
 }
 .catalog-response-desc {
-  color: var(--t2);
+  color: var(--ink-soft);
+  line-height: 1.45;
 }
 .catalog-response .catalog-schema {
   border-top: 0.5px solid var(--line);
 }
+.catalog-response .catalog-block-empty {
+  padding: 10px 12px;
+}
+
 .catalog-raw {
-  margin-top: 18px;
+  margin-top: 20px;
+  border-top: 0.5px solid var(--line);
+  padding-top: 12px;
 }
 .catalog-raw > summary {
   cursor: pointer;
   font-size: 12px;
-  color: var(--t3);
+  color: var(--ink-soft);
+  user-select: none;
 }
 .catalog-raw .catalog-json {
-  margin-top: 6px;
+  margin-top: 10px;
 }
 
-/* 服务概况：一行一个服务的契约健康度 */
-.catalog-services {
-  margin: 0 16px 10px;
-}
-.catalog-services table.tbl thead th {
-  position: sticky;
-  top: 0;
-}
 .catalog-bar {
   margin-top: 3px;
   height: 3px;
   border-radius: 2px;
-  background: var(--line);
+  background: var(--line-strong);
   overflow: hidden;
 }
 .catalog-bar > span {
   display: block;
   height: 100%;
-  background: var(--brand, #4f7df3);
+  background: var(--brand);
 }
