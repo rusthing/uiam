@@ -291,13 +291,13 @@ function serviceSortValue(row: ApiCatalogService, field: string): string | numbe
     case 'total':
       return row.total
     case 'ok':
-      return row.ok
+      return row.ok ?? 0
     case 'uncovered':
       return row.uncovered
     case 'stale':
       return row.stale
     case 'unknown':
-      return row.unknown
+      return row.unknown ?? 0
     case 'drift':
       return row.drift
     case 'retired':
@@ -693,7 +693,7 @@ export function ApiApp() {
         key: 'key',
         dataIndex: 'key',
         title: '服务',
-        width: 110,
+        width: 108,
         fixed: 'left',
         className: 'mono',
         filter: { required: true, placeholder: '服务名包含…' },
@@ -702,7 +702,7 @@ export function ApiApp() {
         key: 'registrySvc',
         dataIndex: 'registrySvc',
         title: '登记归属',
-        width: 124,
+        width: 118,
         className: 'mono text-[11.5px] text-ink-soft',
         filter: { required: false, placeholder: '登记服务名' },
         render: (value) => (value ? String(value) : <span className="text-muted">—</span>),
@@ -711,7 +711,7 @@ export function ApiApp() {
         key: 'total',
         dataIndex: 'total',
         title: '接口',
-        width: 78,
+        width: 88,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -722,12 +722,12 @@ export function ApiApp() {
         key: 'ok',
         dataIndex: 'ok',
         title: '已登记',
-        width: 78,
+        width: 96,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
         render: (value) =>
-          Number(value) > 0 ? (
+          Number(value ?? 0) > 0 ? (
             <span>{String(value)}</span>
           ) : (
             <span className="text-muted">0</span>
@@ -737,7 +737,7 @@ export function ApiApp() {
         key: 'uncovered',
         dataIndex: 'uncovered',
         title: '权限欠账',
-        width: 88,
+        width: 116,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -752,7 +752,7 @@ export function ApiApp() {
         key: 'stale',
         dataIndex: 'stale',
         title: '失效声明',
-        width: 88,
+        width: 116,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -767,12 +767,12 @@ export function ApiApp() {
         key: 'unknown',
         dataIndex: 'unknown',
         title: '未对账',
-        width: 78,
+        width: 96,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
         render: (value) =>
-          Number(value) > 0 ? (
+          Number(value ?? 0) > 0 ? (
             <span>{String(value)}</span>
           ) : (
             <span className="text-muted">0</span>
@@ -782,7 +782,7 @@ export function ApiApp() {
         key: 'drift',
         dataIndex: 'drift',
         title: '注解漂移',
-        width: 82,
+        width: 116,
         align: 'right',
         className: 'mono',
         filter: { type: 'number', required: true, placeholder: '条数' },
@@ -797,7 +797,7 @@ export function ApiApp() {
         key: 'coverage',
         dataIndex: 'coverage',
         title: 'schema 覆盖',
-        width: 124,
+        width: 128,
         filter: { type: 'number', required: true, placeholder: '%' },
         render: (_v, row) => {
           const ratio = row.total > 0 ? row.typed / row.total : 0
@@ -815,7 +815,7 @@ export function ApiApp() {
         key: 'contract',
         dataIndex: 'contract',
         title: '契约',
-        minWidth: 180,
+        minWidth: 150,
         className: 'mono text-[11.5px] text-ink-soft',
         filter: { required: false, placeholder: '契约路径或错误' },
         render: (_v, row) => (
@@ -894,10 +894,10 @@ export function ApiApp() {
         return {
           total: service.total,
           typed: service.typed,
-          ok: service.ok,
+          ok: service.ok ?? 0,
           uncovered: service.uncovered,
           stale: service.stale,
-          unknown: service.unknown,
+          unknown: service.unknown ?? 0,
           drift: service.drift,
           retired: service.retired,
         }
@@ -907,10 +907,10 @@ export function ApiApp() {
     return {
       total: overview.total,
       typed: overview.typed,
-      ok: overview.ok,
+      ok: overview.ok ?? 0,
       uncovered: overview.uncovered,
       stale: overview.stale,
-      unknown: overview.unknown,
+      unknown: overview.unknown ?? 0,
       drift: overview.drift,
       retired: overview.retired,
     }
@@ -930,9 +930,9 @@ export function ApiApp() {
             onChange={setKeywordInput}
             onEnter={(value) => applyKeyword(value ?? keywordInput)}
             onEscape={clearKeyword}
-            placeholder="搜路径 / 操作标识 / 摘要 / 标签 / 模块 / 字段名"
+            placeholder="搜路径 / 标识 / 摘要 / 标签 / 字段名"
             ariaLabel="按关键字搜索接口目录"
-            className="w-[280px] shrink-0"
+            className="w-[300px] shrink-0"
           />
 
           {/* 列筛选胶囊：列被列设置隐藏后入口没了，这里仍能一步清掉 */}

@@ -1883,6 +1883,150 @@ mod tests {
     // 不连数据库、不起真服务：假服务同时扮演「被纳管服务」与「adm」，
     // 这样 CLIENTS 与 ADM_CLIENT 两条真实链路都被走了一遍。
 
+    fn catalog_row(
+        method: &str,
+        template: &str,
+        state: &str,
+        source: &str,
+        access_policy: Option<&str>,
+    ) -> RouteRow {
+        let shape = route_shape(template);
+        RouteRow {
+            svc: "adm".to_string(),
+            module: module_of(template).to_string(),
+            method: method.to_string(),
+            shape: shape.clone(),
+            template: template.to_string(),
+            operation_id: format!("{method}:{shape}"),
+            summary: None,
+            tags: Vec::new(),
+            source: source.to_string(),
+            state: state.to_string(),
+            access_policy: access_policy.map(str::to_string),
+            registry_svc: None,
+            fields: Vec::new(),
+        }
+    }
+
+    fn sample_snapshot() -> CatalogSnapshot {
+        CatalogSnapshot {
+            generated_at: 0,
+            registry_error: None,
+            services: Vec::new(),
+            rows: vec![
+                catalog_row("GET", "/adm/user/{id}", "ok", "typed", Some("authz")),
+                catalog_row("POST", "/adm/legacy", "uncovered", "route", None),
+                catalog_row("GET", "/adm/gone", "stale", "registry", Some("authn")),
+                catalog_row("GET", "/adm/ghost", "drift", "typed", None),
+                catalog_row("GET", "/adm/old", "retired", "typed", None),
+            ],
+        }
+    }
+
+    #[test]
+    fn 列筛选按框架运算符匹配且忽略未知字段() {
+        let snapshot = sample_snapshot();
+        let conds = vec![
+            FieldCond::new("method", FieldOp::Il, vec!["POST".to_string()], false),
+            // 未知字段静默忽略，不影响其余条件
+            FieldCond::new("not_a_column", FieldOp::Ct, vec!["x".to_string()], true),
+        ];
+        let result = page_of(
+            &snapshot,
+            &UiamApiCatalogQuery::default(),
+            &conds,
+            None,
+        )
+        .expect("按方法列筛选");
+        assert_eq!(result.total, 1);
+        assert_eq!(result.rows[0].template, "/adm/legacy");
+
+        // 文本包含按忽略大小写匹配；state 列条件决定是否放开 retired 墓碑
+        let conds = vec![
+            FieldCond::new("template", FieldOp::Ct, vec!["GONE".to_string()], true),
+            FieldCond::new("state", FieldOp::Il, vec!["stale".to_string()], false),
+        ];
+        let result = page_of(&snapshot, &UiamApiCatalogQuery::default(), &conds, None)
+            .expect("按路径与状态列筛选");
+        assert_eq!(result.total, 1);
+        assert_eq!(result.rows[0].template, "/adm/gone");
+
+        // 默认隐藏 retired；显式按 state 列选中 retired 才出现
+        let result = page_of(&snapshot, &UiamApiCatalogQuery::default(), &[], None)
+            .expect("默认列表");
+        assert_eq!(result.total, 4, "ok + uncovered + stale + drift；retired 默认不出现");
+        let conds = vec![FieldCond::new("state", FieldOp::Il, vec!["retired".to_string()], false)];
+        let result = page_of(&snapshot, &UiamApiCatalogQuery::default(), &conds, None)
+            .expect("筛选退役墓碑");
+        assert_eq!(result.total, 1);
+        assert_eq!(result.rows[0].template, "/adm/old");
+    }
+
+    #[test]
+    fn 多字段排序按模板倒序且分页稳定() {
+        let snapshot = sample_snapshot();
+        let result = page_of(
+            &snapshot,
+            &UiamApiCatalogQuery::default(),
+            &[],
+            Some("template:desc,method:asc"),
+        )
+        .expect("按路径倒序");
+        let templates: Vec<&str> = result.rows.iter().map(|row| row.template.as_str()).collect();
+        assert_eq!(
+            templates,
+            vec!["/adm/user/{id}", "/adm/legacy", "/adm/gone", "/adm/ghost"]
+        );
+    }
+
+    #[test]
+    fn 统计桶忽略状态列且与概况同口径() {
+        let snapshot = sample_snapshot();
+        let query = UiamApiCatalogQuery::default();
+        // 叠加了 state 条件也不影响统计：卡片需要同时看到全部状态桶
+        let conds = vec![FieldCond::new(
+            "state",
+            FieldOp::Il,
+            vec!["ok".to_string()],
+            false,
+        )];
+        let stats = stats_of(&snapshot, &query, &conds);
+        assert_eq!(stats.total, 3, "ok + uncovered + stale；drift/retired 不计入");
+        assert_eq!(stats.typed, 1);
+        assert_eq!(stats.ok, 1);
+        assert_eq!(stats.uncovered, 1);
+        assert_eq!(stats.stale, 1);
+        assert_eq!(stats.drift, 1);
+        assert_eq!(stats.retired, 1);
+        assert_eq!(stats.unknown, 0);
+
+        // 其它列筛选照常叠加
+        let conds = vec![FieldCond::new(
+            "access_policy",
+            FieldOp::Il,
+            vec!["authz".to_string()],
+            false,
+        )];
+        let stats = stats_of(&snapshot, &query, &conds);
+        assert_eq!(stats.total, 1);
+        assert_eq!(stats.ok, 1);
+        assert_eq!(stats.typed, 1);
+    }
+
+    #[test]
+    fn dto顶层参数不参与列条件解析() {
+        let mut raw = HashMap::new();
+        raw.insert("method".to_string(), "post".to_string());
+        raw.insert("method-op".to_string(), "il".to_string());
+        raw.insert("method-0".to_string(), "POST".to_string());
+        let params = SearchParams::from_query(&column_filter_params(&raw));
+        assert_eq!(params.conds().len(), 1, "只保留 method 列筛选条件");
+        assert_eq!(params.conds()[0].field, "method");
+        assert_eq!(params.conds()[0].op, FieldOp::Il);
+        let dto = dto_from_raw(&raw);
+        assert_eq!(dto.method.as_deref(), Some("post"));
+    }
+
     use axum::{Json, Router, routing::get};
 
     /// 两个端到端用例共写全局快照，必须串行
@@ -1981,9 +2125,10 @@ mod tests {
             .find(|item| item.key == "adm")
             .expect("应纳管 adm");
         assert!(adm.reachable, "假服务应可访问: {:?}", adm.error);
-        assert_eq!(adm.total, 3, "adm 两条契约 + 一条只在登记表");
+        assert_eq!(adm.total, 2, "adm 两条现存契约；登记表里的 stale 行按退役墓碑单列");
         assert_eq!(adm.uncovered, 1, "POST /adm/legacy 未登记");
-        assert_eq!(adm.stale, 1, "GET /adm/ghost 只在登记表");
+        assert_eq!(adm.stale, 0, "登记表 state=stale 不再算失效声明");
+        assert_eq!(adm.retired, 1, "登记表 state=stale 的行是退役墓碑");
         assert_eq!(
             adm.registry_svc.as_deref(),
             Some("adm-svr"),
