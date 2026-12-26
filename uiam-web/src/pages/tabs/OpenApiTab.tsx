@@ -10,7 +10,7 @@
  * - 联调：后端代签代发，私钥不出后端
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, ApiError, searchList } from '../../lib/api'
+import { api, ApiError, searchList, searchValues } from '../../lib/api'
 import { useServerPage } from '../../lib/use-server-page'
 import type {
   Listener,
@@ -361,7 +361,12 @@ function RoutesPanel({
         title: '监听器',
         width: 120,
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: true, field: 'listener_id', placeholder: '监听器' },
+        filter: {
+          required: true,
+          field: 'listener_id',
+          dbValues: true,
+          options: listeners.map((listener) => ({ value: listener.id, label: listenerLabel(listener.id) })),
+        },
         render: (value) => listenerLabel(String(value)),
       },
       {
@@ -458,6 +463,19 @@ function RoutesPanel({
     () => specColumnFilterParams(columns, columnFilters),
     [columns, columnFilters],
   )
+  /** 监听器列的数据库值筛选：固定当前网关范围，与列表同口径 */
+  const loadRouteColumnValues = useMemo(
+    () =>
+      (query: { field: string; keyword?: string; limit?: number; withCount?: boolean }) =>
+        searchValues('/uiam/open-api-route', {
+          gateway_id: gatewayId,
+          _field: query.field,
+          _value: query.keyword || undefined,
+          _limit: query.limit,
+          _withCount: query.withCount ? '1' : undefined,
+        }),
+    [gatewayId],
+  )
   const { rows: pageRows, total, loading: pageLoading } = useServerPage<OpenApiRoute>(
     '/uiam/open-api-route',
     {
@@ -494,6 +512,7 @@ function RoutesPanel({
             setColumnFilters(next)
             setPage(1)
           }}
+          loadColumnValues={loadRouteColumnValues}
           toolbarLeft={pageLoading ? <span className="text-[11.5px] text-muted">筛选中…</span> : null}
           pagination={{
             current: page,

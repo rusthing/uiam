@@ -9,6 +9,7 @@ pub struct UiamOpenApiRouteDto {
     /// 所属网关实例ID
     pub gateway_id: u64,
     /// 所属监听器ID
+    /// @values
     pub listener_id: u64,
     /// 同监听器内的顺序；新增取 max+1，修改忽略客户端值
     /// @range 0..=9999

@@ -371,6 +371,32 @@ export function searchPage<T>(path: string, params: PageQuery): Promise<{ list: 
   }))
 }
 
+/** 列筛选「数据库值筛选」返回的单个值（`count` 仅在开启 `_withCount` 时返回）。 */
+export interface ColumnValueItem {
+  value: string
+  count?: number
+}
+
+/** `{path}/search/values` 响应：某列在当前数据范围下的去重值清单。 */
+export interface ColumnValuesResult {
+  field: string
+  values: ColumnValueItem[]
+  hasEmpty: boolean
+  truncated: boolean
+}
+
+/**
+ * 列筛选「数据库值筛选」：`GET {path}/search/values`。
+ *
+ * 参数与 `searchPage` 同口径，额外带 `_field`（须在 DTO `@values` 白名单）、
+ * 可选 `_value` 值关键字、`_limit`、`_withCount=1`。
+ */
+export function searchValues(path: string, params: PageQuery): Promise<ColumnValuesResult> {
+  return request<ColumnValuesResult | null>('GET', `${path}/search/values` + qs(params)).then(
+    (rx) => rx ?? { field: '', values: [], hasEmpty: false, truncated: false },
+  )
+}
+
 /** 检索但不分页：用于下拉、版本号清单这类「只要一小撮元数据」的场合 */
 export function searchList<T>(path: string, params: PageQuery): Promise<T[]> {
   return request<T[] | null>('GET', `${path}/search/list` + qs(params)).then((rows) => rows ?? [])
