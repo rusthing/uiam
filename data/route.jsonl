@@ -16,6 +16,7 @@
 {"m": "GET", "p": "/uiam/gateway/search/list", "a": "authz", "g": "011001001"}
 {"m": "GET", "p": "/uiam/gateway/search/list-ex", "a": "authz", "g": "011001001"}
 {"m": "GET", "p": "/uiam/gateway/search/page", "a": "authz", "g": "011001001"}
+{"m": "GET", "p": "/uiam/gateway/search/values", "a": "authz", "g": "011001001"}
 {"m": "GET", "p": "/uiam/gateway/search/page-ex", "a": "authz", "g": "011001001"}
 {"m": "GET", "p": "/uiam/gateway/search/{id}", "a": "authz", "g": "011001001"}
 {"m": "GET", "p": "/uiam/gateway/{id}", "a": "authz", "g": "011001001"}
@@ -45,6 +46,7 @@
 {"m": "GET", "p": "/uiam/gateway-listener/search/list", "a": "authz", "g": "011002001"}
 {"m": "GET", "p": "/uiam/gateway-listener/search/list-ex", "a": "authz", "g": "011002001"}
 {"m": "GET", "p": "/uiam/gateway-listener/search/page", "a": "authz", "g": "011002001"}
+{"m": "GET", "p": "/uiam/gateway-listener/search/values", "a": "authz", "g": "011002001"}
 {"m": "GET", "p": "/uiam/gateway-listener/search/page-ex", "a": "authz", "g": "011002001"}
 {"m": "GET", "p": "/uiam/gateway-listener/search/{id}", "a": "authz", "g": "011002001"}
 {"m": "GET", "p": "/uiam/gateway-listener/{id}", "a": "authz", "g": "011002001"}
@@ -69,6 +71,7 @@
 {"m": "GET", "p": "/uiam/gateway-balancer/search/list", "a": "authz", "g": "011002002"}
 {"m": "GET", "p": "/uiam/gateway-balancer/search/list-ex", "a": "authz", "g": "011002002"}
 {"m": "GET", "p": "/uiam/gateway-balancer/search/page", "a": "authz", "g": "011002002"}
+{"m": "GET", "p": "/uiam/gateway-balancer/search/values", "a": "authz", "g": "011002002"}
 {"m": "GET", "p": "/uiam/gateway-balancer/search/page-ex", "a": "authz", "g": "011002002"}
 {"m": "GET", "p": "/uiam/gateway-balancer/search/{id}", "a": "authz", "g": "011002002"}
 {"m": "GET", "p": "/uiam/gateway-balancer/{id}", "a": "authz", "g": "011002002"}
@@ -93,6 +96,7 @@
 {"m": "GET", "p": "/uiam/gateway-route/search/list", "a": "authz", "g": "011002003"}
 {"m": "GET", "p": "/uiam/gateway-route/search/list-ex", "a": "authz", "g": "011002003"}
 {"m": "GET", "p": "/uiam/gateway-route/search/page", "a": "authz", "g": "011002003"}
+{"m": "GET", "p": "/uiam/gateway-route/search/values", "a": "authz", "g": "011002003"}
 {"m": "GET", "p": "/uiam/gateway-route/search/page-ex", "a": "authz", "g": "011002003"}
 {"m": "GET", "p": "/uiam/gateway-route/search/{id}", "a": "authz", "g": "011002003"}
 {"m": "GET", "p": "/uiam/gateway-route/{id}", "a": "authz", "g": "011002003"}
@@ -118,6 +122,7 @@
 {"m": "GET", "p": "/uiam/gateway-release/search/list", "a": "authz", "g": "011003001"}
 {"m": "GET", "p": "/uiam/gateway-release/search/list-ex", "a": "authz", "g": "011003001"}
 {"m": "GET", "p": "/uiam/gateway-release/search/page", "a": "authz", "g": "011003001"}
+{"m": "GET", "p": "/uiam/gateway-release/search/values", "a": "authz", "g": "011003001"}
 {"m": "GET", "p": "/uiam/gateway-release/search/page-ex", "a": "authz", "g": "011003001"}
 {"m": "GET", "p": "/uiam/gateway-release/search/{id}", "a": "authz", "g": "011003001"}
 {"m": "GET", "p": "/uiam/gateway-release/{id}", "a": "authz", "g": "011003001"}
@@ -142,6 +147,7 @@
 {"m": "GET", "p": "/uiam/open-api-credential/search/list", "a": "authz", "g": "014001001"}
 {"m": "GET", "p": "/uiam/open-api-credential/search/list-ex", "a": "authz", "g": "014001001"}
 {"m": "GET", "p": "/uiam/open-api-credential/search/page", "a": "authz", "g": "014001001"}
+{"m": "GET", "p": "/uiam/open-api-credential/search/values", "a": "authz", "g": "014001001"}
 {"m": "GET", "p": "/uiam/open-api-credential/search/page-ex", "a": "authz", "g": "014001001"}
 {"m": "GET", "p": "/uiam/open-api-credential/search/{id}", "a": "authz", "g": "014001001"}
 {"m": "GET", "p": "/uiam/open-api-credential/{id}", "a": "authz", "g": "014001001"}
@@ -166,6 +172,7 @@
 {"m": "GET", "p": "/uiam/open-api-route/search/list", "a": "authz", "g": "014002001"}
 {"m": "GET", "p": "/uiam/open-api-route/search/list-ex", "a": "authz", "g": "014002001"}
 {"m": "GET", "p": "/uiam/open-api-route/search/page", "a": "authz", "g": "014002001"}
+{"m": "GET", "p": "/uiam/open-api-route/search/values", "a": "authz", "g": "014002001"}
 {"m": "GET", "p": "/uiam/open-api-route/search/page-ex", "a": "authz", "g": "014002001"}
 {"m": "GET", "p": "/uiam/open-api-route/search/{id}", "a": "authz", "g": "014002001"}
 {"m": "GET", "p": "/uiam/open-api-route/{id}", "a": "authz", "g": "014002001"}
@@ -191,6 +198,7 @@
 {"m": "GET", "p": "/uiam/open-api-rule/search/list", "a": "authz", "g": "014002002"}
 {"m": "GET", "p": "/uiam/open-api-rule/search/list-ex", "a": "authz", "g": "014002002"}
 {"m": "GET", "p": "/uiam/open-api-rule/search/page", "a": "authz", "g": "014002002"}
+{"m": "GET", "p": "/uiam/open-api-rule/search/values", "a": "authz", "g": "014002002"}
 {"m": "GET", "p": "/uiam/open-api-rule/search/page-ex", "a": "authz", "g": "014002002"}
 {"m": "GET", "p": "/uiam/open-api-rule/search/{id}", "a": "authz", "g": "014002002"}
 {"m": "GET", "p": "/uiam/open-api-rule/{id}", "a": "authz", "g": "014002002"}
