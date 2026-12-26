@@ -39,7 +39,7 @@ import {
 import { useToast } from '../../components/Toast'
 import { cx, Field, Modal } from '../../components/ui'
 import { Badge, EmptyState, Spinner, Switch } from '../../components/ui/primitives'
-import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../components/SpecTable'
+import { SpecTable, specColumnFilterParams, type SpecColumn, type SpecSort } from '../../components/SpecTable'
 import { ResizeHandle, usePaneSize } from '@/components/ui/split-pane'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 
@@ -1066,10 +1066,23 @@ function RulesPanel({
       },
       {
         key: 'target',
-        title: '方法/路径',
+        dataIndex: 'method',
+        title: '方法 / 路径',
         minWidth: 220,
         className: 'mono text-[11.5px] text-ink-soft',
-        filter: { required: false, field: 'path', placeholder: '路径包含…' },
+        filter: {
+          fields: [
+            {
+              label: '方法',
+              field: 'method',
+              type: 'text',
+              required: false,
+              options: METHODS.map((method) => ({ value: method, label: method })),
+              placeholder: '方法',
+            },
+            { label: '路径', field: 'path', type: 'text', required: false, placeholder: '路径包含…' },
+          ],
+        },
         render: (_v, row) => `${row.method || '—'} ${row.path ?? ''}`.trim(),
       },
       {
@@ -1121,6 +1134,28 @@ function RulesPanel({
     [],
   )
 
+  const [sorts, setSorts] = useState<SpecSort[]>([])
+  const orderBy = useMemo(() => {
+    // 本端 kit 只承载共享元件，没有通用 table-sort；按组合列 SortState.fields 整组展开。
+    if (sorts.length === 0) return 'id:asc'
+    const parts: string[] = []
+    const seen = new Set<string>()
+    for (const item of sorts) {
+      const fields = item.fields?.length ? item.fields : [item.field]
+      for (const field of fields) {
+        if (seen.has(field)) continue
+        seen.add(field)
+        parts.push(`${field}:${item.dir}`)
+      }
+    }
+    for (const segment of ['id:asc']) {
+      const field = segment.split(':')[0]
+      if (seen.has(field)) continue
+      seen.add(field)
+      parts.push(segment)
+    }
+    return parts.join(',')
+  }, [sorts])
   const filterParams = useMemo(
     () => specColumnFilterParams(columns, columnFilters),
     [columns, columnFilters],
@@ -1131,7 +1166,7 @@ function RulesPanel({
       gateway_id: gatewayId,
       _page: page,
       _size: pageSize,
-      _orderBy: 'id:asc',
+      _orderBy: orderBy,
       ...filterParams,
     },
     tick,
@@ -1155,7 +1190,11 @@ function RulesPanel({
           rowKey="id"
           onReload={() => setTick((value) => value + 1)}
           fill={false}
-          sortable={false}
+          sorts={sorts}
+          onSortsChange={(next) => {
+            setSorts(next)
+            setPage(1)
+          }}
           columnFilters={columnFilters}
           onColumnFiltersChange={(next) => {
             setColumnFilters(next)
