@@ -1,5 +1,5 @@
 {
-  "version": "1.1.54",
+  "version": "1.1.55",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
@@ -37,7 +37,7 @@
     "src/components/ui/form.test.tsx": "76277a7d95894ae59438f46dc86723e1251de6308577256b82eb2ab4c5f41da9",
     "src/components/ui/form.tsx": "ed577804a04fc6859e10b1631adc9016e0e6ec36285bf5847c9929fd2c0f1cbd",
     "src/components/ui/overlay.tsx": "2f56e377c3577a67292d99140ab09a068cde812791ae2794faf59bdfdb2fee13",
-    "src/components/ui/primitives.tsx": "ec72cb4fb8b3cd05a8945c06c47cdc9fb4a04504da1b7e2f99eead8479483385",
+    "src/components/ui/primitives.tsx": "ef8e121e20a17eab8603cbfcc5ee27ee9df06a7f5576112f82de2036dd9f5dcd",
     "src/components/ui/row-actions-menu.tsx": "87b1392cbd766595e5614758ad1b0eda627a323384d666b8869bcc5c458cd641",
     "src/components/ui/tabs.tsx": "288585f0deafb00c9e88573399c00df374f25d8d17924e6ef2c41ea40fa91132",
     "src/components/ui/timeline.tsx": "baf2f341fbde1003d78a29f06b1ff529e6d570cc87e833da76961d379ea0e8aa",
