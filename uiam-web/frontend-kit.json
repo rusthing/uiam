@@ -1,5 +1,5 @@
 {
-  "version": "1.1.63",
+  "version": "1.1.64",
   "master": "adm-rs/adm-web",
   "scopeClassSuffix": "-federated",
   "packageManager": "pnpm@12.14.0",
@@ -88,8 +88,10 @@
     "src/lib/utils.ts",
     "src/styles/spec-table.css",
     "src/components/crud/export-menu.tsx",
+    "src/components/crud/import-menu.tsx",
     "src/lib/list-meta.ts",
     "src/lib/list-export.ts",
+    "src/lib/list-import.ts",
     "src/lib/keyword.ts",
     "src/lib/keyword.test.ts"
   ],
@@ -214,8 +216,10 @@
     "src/lib/utils.ts",
     "src/styles/spec-table.css",
     "src/components/crud/export-menu.tsx",
+    "src/components/crud/import-menu.tsx",
     "src/lib/list-meta.ts",
     "src/lib/list-export.ts",
+    "src/lib/list-import.ts",
     "src/lib/keyword.ts",
     "src/lib/keyword.test.ts"
   ],
