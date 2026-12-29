@@ -43,6 +43,59 @@ import { SpecTable, specColumnFilterParams, type SpecColumn, type SpecSort } fro
 import { ResizeHandle, usePaneSize } from '@/components/ui/split-pane'
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 
+import { listImportConfig } from '@/lib/list-import'
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /uiam/open-api-route`。 */
+const openApiRouteImportConfig = listImportConfig({
+  prefix: "/uiam/open-api-route",
+  title: "开放API路由",
+  columns: [
+    { label: "网关ID", field: "gatewayId", required: true },
+    { label: "监听器ID", field: "listenerId", required: true },
+    { label: "名称", field: "name", required: true },
+    { label: "源方法", field: "srcMethod", required: true },
+    { label: "源路径", field: "srcUri", required: true },
+    { label: "目标地址", field: "destAddr", required: true },
+    { label: "目标方法", field: "destMethod", required: true },
+    { label: "目标路径", field: "destUri", required: true },
+    { label: "是否透传请求体", field: "isBody", kind: 3, required: true },
+    { label: "备注", field: "remark" },
+  ],
+});
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /uiam/open-api-credential`。 */
+const openApiCredentialImportConfig = listImportConfig({
+  prefix: "/uiam/open-api-credential",
+  title: "开放API凭证",
+  columns: [
+    { label: "网关ID", field: "gatewayId", required: true },
+    { label: "组织ID", field: "orgId" },
+    { label: "凭证编码", field: "code", required: true },
+    { label: "签名用户ID", field: "signUserId", required: true },
+    { label: "公钥", field: "publicKey", required: true },
+    { label: "私钥", field: "privateKey" },
+    { label: "排序号", field: "sortOrder", kind: 1, required: true },
+    { label: "备注", field: "remark" },
+  ],
+});
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /uiam/open-api-rule`。 */
+const openApiRuleImportConfig = listImportConfig({
+  prefix: "/uiam/open-api-rule",
+  title: "开放API规则",
+  columns: [
+    { label: "网关ID", field: "gatewayId", required: true },
+    { label: "凭证ID", field: "credentialId" },
+    { label: "资源编码", field: "resourceCode", required: true },
+    { label: "作用域", field: "scope", required: true },
+    { label: "方法", field: "method" },
+    { label: "路径", field: "path" },
+    { label: "配额", field: "quantity", kind: 1, required: true },
+    { label: "时间周期（秒）", field: "timeCycle", kind: 1, required: true },
+    { label: "备注", field: "remark" },
+  ],
+});
+
 type SubTab = 'routes' | 'credentials' | 'rules' | 'logs' | 'debug'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
@@ -500,6 +553,7 @@ function RoutesPanel({
       </div>
       <div className="border-t border-line">
         <SpecTable<OpenApiRoute>
+          importConfig={openApiRouteImportConfig}
           pageKey="uiam.gateway.openapi-routes"
           columns={columns}
           dataSource={pageRows}
@@ -857,6 +911,7 @@ function CredentialsPanel({
       </div>
       <div className="border-t border-line">
         <SpecTable<OpenApiCredential>
+          importConfig={openApiCredentialImportConfig}
           pageKey="uiam.gateway.openapi-credentials"
           columns={columns}
           dataSource={pageRows}
@@ -1203,6 +1258,7 @@ function RulesPanel({
       </div>
       <div className="border-t border-line">
         <SpecTable<OpenApiRule>
+          importConfig={openApiRuleImportConfig}
           pageKey="uiam.gateway.openapi-rules"
           columns={columns}
           dataSource={pageRows}

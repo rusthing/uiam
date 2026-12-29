@@ -30,6 +30,27 @@ import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../compon
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { Section } from '../../components/ui'
 
+import { listImportConfig } from '@/lib/list-import'
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /uiam/gateway-route`。 */
+const importConfig = listImportConfig({
+  prefix: "/uiam/gateway-route",
+  title: "网关路由",
+  columns: [
+    { label: "监听器ID", field: "listenerId", required: true },
+    { label: "名称", field: "name", required: true },
+    { label: "匹配配置JSON", field: "matcherJson", required: true },
+    { label: "转发目标JSON", field: "toJson", required: true },
+    { label: "日志配置JSON", field: "logJson" },
+    { label: "过滤器JSON", field: "filtersJson" },
+    { label: "超时JSON", field: "timeoutJson" },
+    { label: "限流JSON", field: "limitJson" },
+    { label: "接口文档JSON", field: "apiJson" },
+    { label: "应用编码", field: "appCode" },
+    { label: "身份模式", field: "identityMode" },
+  ],
+});
+
 export function RoutesTab({
   listeners,
   routes,
@@ -331,6 +352,7 @@ function RouteGroupTable({
     >
       <div className="border-t border-line">
         <SpecTable<Route>
+          importConfig={importConfig}
           pageKey="uiam.gateway.routes"
           columns={columns}
           dataSource={rows}

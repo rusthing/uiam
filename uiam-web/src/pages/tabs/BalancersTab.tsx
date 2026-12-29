@@ -26,6 +26,20 @@ import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../compon
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { Section } from '../../components/ui'
 
+import { listImportConfig } from '@/lib/list-import'
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /uiam/gateway-balancer`。 */
+const importConfig = listImportConfig({
+  prefix: "/uiam/gateway-balancer",
+  title: "负载均衡器",
+  columns: [
+    { label: "网关ID", field: "gatewayId", required: true },
+    { label: "名称", field: "name", required: true },
+    { label: "配置JSON", field: "configJson", required: true },
+    { label: "备注", field: "remark" },
+  ],
+});
+
 export function BalancersTab({
   gatewayId,
   routes,
@@ -221,6 +235,7 @@ export function BalancersTab({
       >
         <div className="border-t border-line">
           <SpecTable<Balancer>
+            importConfig={importConfig}
             pageKey="uiam.gateway.balancers"
             columns={columns}
             dataSource={rows}

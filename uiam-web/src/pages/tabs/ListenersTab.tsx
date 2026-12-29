@@ -26,6 +26,21 @@ import { SpecTable, specColumnFilterParams, type SpecColumn } from '../../compon
 import type { ColumnFilterValues } from '../../components/crud/column-filter'
 import { Section } from '../../components/ui'
 
+import { listImportConfig } from '@/lib/list-import'
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /uiam/gateway-listener`。 */
+const importConfig = listImportConfig({
+  prefix: "/uiam/gateway-listener",
+  title: "网关监听器",
+  columns: [
+    { label: "网关ID", field: "gatewayId", required: true },
+    { label: "类型", field: "kind", kind: 1, required: true },
+    { label: "排序值", field: "sortNo", kind: 1, required: true },
+    { label: "地址配置JSON", field: "addrsJson", required: true },
+    { label: "备注", field: "remark" },
+  ],
+});
+
 export function ListenersTab({
   gatewayId,
   listeners,
@@ -235,6 +250,7 @@ export function ListenersTab({
       >
         <div className="border-t border-line">
           <SpecTable<Listener>
+            importConfig={importConfig}
             pageKey="uiam.gateway.listeners"
             columns={columns}
             dataSource={rows}
