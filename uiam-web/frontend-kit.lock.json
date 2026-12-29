@@ -1,5 +1,5 @@
 {
-  "version": "1.1.61",
+  "version": "1.1.62",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
@@ -60,7 +60,7 @@
     "src/lib/login-return.ts": "942bfeea5e16105404b14c00814bf7e3b3edbd1964f09d653c0dd2a49092fab2",
     "src/lib/utils.ts": "37a5fa4d12fc792b743ffad2b18ef4c315037efc1dd106bb2cf58f3a49f8ad02",
     "src/styles/spec-table.css": "087cd4374fa0f1e3bb28285e57402693b629bbd3d7c36879565c29d96e39f3ad",
-    "src/components/crud/export-menu.tsx": "9a97af26240789166700f7f2cd89be3557af7f4516dc9c65f8c720025ce167da",
+    "src/components/crud/export-menu.tsx": "b132fd03214bdbe62f95ecf4bc99a7318254cd9b194ae4396d274e45c39df2c2",
     "src/lib/list-meta.ts": "7b5b7ea53cd35f1ca92c6e95c91c318e0709a80c521119ddd9e187d38fd6cd2d",
     "src/lib/list-export.ts": "cadb8b7005f082a4b4b043a7644aaccf2a65a66c6a0d35d391580e3c7ccec708",
     "src/lib/keyword.ts": "d7edfb88e7e49c6c4c321c38e6e9bd3401143000db78cc20013af267f1307a41",
