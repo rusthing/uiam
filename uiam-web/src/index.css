@@ -234,6 +234,29 @@
   --font-mono: var(--mono);
 }
 
+/* ------------------------------------------------------------------
+   kit 表格吸顶表头 / 固定列 / 行 hover 的实色底
+   ------------------------------------------------------------------
+   `src/styles/spec-table.css`（前端表格母版）里表头与固定列表头用
+   `var(--color-sunken)`、行 hover 用 `var(--color-row-hover)`。这两枚在母版里
+   是**实色**（如 #fafbfc / #1c1f23）；宿主在 @theme inline 里把它们别名为
+   `--surface-sunken`（7.5% / 6% 叠加色）和 `--surface-hover`（5% / 14%），
+   结果表头一吸顶、固定列一横滚就透出下面的行文字，整条标题行像变透明了。
+
+   只在 `.spec-table-root` 上重新赋值（不写进 :root，也不动 Tailwind 的
+   `bg-sunken` / `hover:bg-row-hover` —— 它们在编译期已内联成
+   `var(--surface-sunken)` / `var(--surface-hover)`，凹槽、幽灵按钮、菜单
+   hover 等叠加态不受影响）；值 = 原来的半透明色叠在宿主底色上的合成值
+   （浅色 #fbfbfd、深色 #1a1a1e）。 */
+.spec-table-root {
+  --color-sunken: #f1f1f4;
+  --color-row-hover: #eff5fd;
+}
+[data-theme='dark'] .spec-table-root {
+  --color-sunken: #28282c;
+  --color-row-hover: #18293e;
+}
+
 /* ============================================================
    基础
    ============================================================ */
