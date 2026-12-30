@@ -30,6 +30,7 @@ import { useWindowView, type WindowView } from './window-store'
 import { emitWindowNav, resetNav, useNavSnapshot } from './navigation'
 import { useOccluded } from './occlusion'
 import { emitWindowRefresh } from './refresh'
+import { WindowOverlayContext } from './windowOverlay'
 import { cx } from '../components/ui'
 
 const MIN_W = 460
@@ -192,6 +193,11 @@ export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
    * 被 0.24s 的缓动追着走，窗口会像拖着一根橡皮筋——拖拽必须是 1:1 跟手。
    */
   const [live, setLive] = useState(false)
+  /**
+   * 窗口内弹层宿主：内置应用的 Modal / Drawer 挂到这里，fixed 的包含块就是
+   * 窗口内容区，弹层只盖这扇窗、不溢出到桌面（见 windowOverlay.ts）。
+   */
+  const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null)
   /** 拖拽期间的位移，只用于 transform 预览；松手后清零并一次性提交坐标 */
   const [dragOffset, setDragOffset] = useState<{ dx: number; dy: number } | null>(null)
   const drag = useRef<{
@@ -506,10 +512,15 @@ export const WindowFrame = memo(function WindowFrame({ id }: WindowFrameProps) {
          * effect（保留组件状态），露出时再重建——多开几扇窗时，只有真正看得见
          * 的那扇在跑后台。
          */}
-        <Activity mode={win.min || occluded ? 'hidden' : 'visible'} name={win.id}>
-          <AppBody key={rev} id={win.id} />
-        </Activity>
+        <WindowOverlayContext.Provider value={overlayHost}>
+          <Activity mode={win.min || occluded ? 'hidden' : 'visible'} name={win.id}>
+            <AppBody key={rev} id={win.id} />
+          </Activity>
+        </WindowOverlayContext.Provider>
       </div>
+
+      {/* 窗口内弹层宿主：与 .federation-app 同手法建 fixed 包含块，弹层不溢出窗体 */}
+      <div className="win-overlay-host" ref={setOverlayHost} />
 
       {/* 八个把手贴着窗口边缘，最外 6px 是热区；最大化时不给，和 macOS 一致 */}
       {!win.max &&

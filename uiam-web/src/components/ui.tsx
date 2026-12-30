@@ -24,6 +24,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { parseJson, prettyJson } from '@/lib/json'
+import { useWindowOverlayHost } from '../shell/windowOverlay'
 import { IconAlert, IconClose, IconInfo, IconUndo } from './icons'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
@@ -433,6 +434,11 @@ export function Modal({
   const [guarding, setGuarding] = useState(false)
   const titleId = useId()
   const descId = useId()
+  /**
+   * 窗口内打开的弹窗挂进本窗口的弹层宿主（fixed 的包含块 = 窗口内容区），
+   * 不在窗口里（桌面应用菜单、单测）退回 document.body。
+   */
+  const overlayHost = useWindowOverlayHost()
 
   const requestClose = useCallback(() => {
     if (busy) return
@@ -541,7 +547,7 @@ export function Modal({
     <div className="fixed inset-0 z-[9800] flex items-start justify-center overflow-y-auto p-4 sm:items-center sm:p-6">
       {/* 遮罩不加 backdrop-filter：它罩着整个窗口，任何一帧重绘都要重算一次模糊 */}
       {/* 架构规范 §6.1：弹出窗体点外不关闭，遮罩不绑定关闭回调 */}
-      <div className="fixed inset-0 bg-[rgba(10,14,22,0.52)]" aria-hidden="true" />
+      <div className="fixed inset-0 bg-[var(--scrim-strong)]" aria-hidden="true" />
       <div
         ref={dialogRef}
         className="panel panel-dialog pop-in df-dialog relative z-10 my-auto flex w-full flex-col"
@@ -646,7 +652,7 @@ export function Modal({
         )}
       </div>
     </div>,
-    document.body,
+    overlayHost ?? document.body,
   )
 }
 
@@ -668,6 +674,7 @@ export function Drawer({
   footer?: ReactNode
   width?: number
 }) {
+  const overlayHost = useWindowOverlayHost()
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -682,9 +689,9 @@ export function Drawer({
   return createPortal(
     <div className="fixed inset-0 z-[9800] flex justify-end">
       {/* 架构规范 §6.1：弹出窗体点外不关闭，遮罩不绑定关闭回调 */}
-      <div className="absolute inset-0 bg-[rgba(10,14,22,0.38)]" aria-hidden="true" />
+      <div className="absolute inset-0 bg-[var(--scrim)]" aria-hidden="true" />
       <aside
-        className="slide-in-right relative flex h-full w-full flex-col border-l border-line bg-surface-strong shadow-2xl"
+        className="slide-in-right relative flex h-full w-full flex-col border-l border-line bg-surface-strong shadow-[var(--shadow-lg)]"
         style={{ maxWidth: width }}
         role="dialog"
         aria-modal="true"
@@ -706,6 +713,6 @@ export function Drawer({
         )}
       </aside>
     </div>,
-    document.body,
+    overlayHost ?? document.body,
   )
 }

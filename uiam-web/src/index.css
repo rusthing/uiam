@@ -128,6 +128,11 @@
   --shadow-lg:
     0 1px 3px rgba(16, 18, 32, 0.06), 0 28px 68px -26px rgba(16, 18, 32, 0.34),
     0 6px 18px -10px rgba(16, 18, 32, 0.16);
+
+  /* 弹层遮罩：两套主题各一档。写死深色会在浅色主题里把窗口压成黑板，
+     深色主题下又几乎看不出遮罩——所以按主题取值，不在组件里写死 */
+  --scrim: rgba(10, 14, 22, 0.32);
+  --scrim-strong: rgba(10, 14, 22, 0.5);
 }
 
 [data-theme='dark'] {
@@ -170,6 +175,9 @@
   --shadow-lg:
     0 1px 3px rgba(0, 0, 0, 0.5), 0 28px 68px -26px rgba(0, 0, 0, 0.78),
     0 6px 18px -10px rgba(0, 0, 0, 0.42);
+  /* 深色背景上同样透明度几乎消失：压暗一档才看得出弹层与底下的分界 */
+  --scrim: rgba(0, 0, 0, 0.46);
+  --scrim-strong: rgba(0, 0, 0, 0.62);
 }
 
 /* 让 Tailwind 的语义色工具类（bg-surface / text-ink / border-line …）跟着变量走 */
@@ -851,6 +859,31 @@ code,
      去掉这一条之后，窗口里的渲染开销基本回到「新页面打开」的水平——圆角由
      `.window` 负责，视觉不变。 */
   transition: background 0.28s;
+}
+
+/* 窗口内弹层宿主：内置应用的 Modal / Drawer（portal）挂到这块容器里。
+ *
+ * 和 `.federation-app` 同一手法——`transform` 建 fixed 包含块，`overflow: clip`
+ * 只裁溢出、不新增滚动容器。宿主从标题栏下沿起、铺到窗口底边：弹层的
+ * `fixed inset-0` 因此正好等于窗口内容区，抽屉不再盖住标题栏/菜单栏，也不会
+ * 越过窗口底边盖到桌面和 Dock 上。
+ *
+ * `pointer-events: none` 让这块常驻的空宿主不挡内容点击，弹层根节点自己接收事件
+ * （见下方 `> *`）。`z-index` 必须压过窗口内容里那几层局部层级（表头 sticky 40、
+ * 工具栏浮层 58、全屏 55、选择器 90……），否则打开的抽屉会被主表的固定列盖住。 */
+.win-overlay-host {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--bar-h);
+  bottom: 0;
+  z-index: 100;
+  pointer-events: none;
+  transform: translateZ(0);
+  overflow: clip;
+}
+.win-overlay-host > * {
+  pointer-events: auto;
 }
 
 /* 外部控制台：让它自己滚动，窗口外壳只负责 chrome 和生命周期。
