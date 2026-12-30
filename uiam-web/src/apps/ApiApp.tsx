@@ -1037,82 +1037,78 @@ export function ApiApp() {
         className="mb-3"
       />
 
-      {/* 统计卡：恒定 8 张，宽屏排成单行；容器查询保证窗口变窄时才降列，不把卡片挤成两行 */}
+      {/* 统计卡：恒定 8 张，列数交给 StatCardRow 按容器实测宽度算（单卡下限 112），
+          宽屏到 ~980px 都排成单行，再窄才均衡折成 4+4；不要再传 cols 写死 1240 断点，
+          否则 1240 以下的窗口（1280 屏 / 缩放后 / 缩窄窗口）会直接折成两行 */}
       {overview && (
-        <div className="@container shrink-0">
-          <StatCardRow
-            storageKey="uiam-api-catalog"
-            title="对账概览"
-            cols="grid-cols-2 @[680px]:grid-cols-4 @[1240px]:grid-cols-8"
-          >
-            <StatCard
-              label="接口总数"
-              value={statData.total}
-              denominator={statData.total !== denominator ? denominator : undefined}
-              footer={hasNonStateFilter ? '当前筛选' : '现存接口'}
-              active={activeStateValues.length === 0}
-              onPress={() => toggleStateCard(null)}
-            />
-            <StatCard
-              label={STATE_META.ok.label}
-              value={statData.ok}
-              denominator={denominator}
-              accent="success"
-              footer="代码与登记一致"
-              active={activeStateValues.length === 1 && activeStateValues[0] === 'ok'}
-              onPress={() => toggleStateCard('ok')}
-            />
-            <StatCard
-              label="权限欠账"
-              value={statData.uncovered}
-              denominator={denominator}
-              accent="danger"
-              footer="待补权限登记"
-              active={activeStateValues.length === 1 && activeStateValues[0] === 'uncovered'}
-              onPress={() => toggleStateCard('uncovered')}
-            />
-            <StatCard
-              label="失效声明"
-              value={statData.stale}
-              denominator={denominator}
-              accent="warn"
-              footer="登记有、代码无"
-              active={activeStateValues.length === 1 && activeStateValues[0] === 'stale'}
-              onPress={() => toggleStateCard('stale')}
-            />
-            <StatCard
-              label="注解漂移"
-              value={statData.drift}
-              denominator={denominator}
-              accent="danger"
-              footer="注解有、路由无"
-              active={activeStateValues.length === 1 && activeStateValues[0] === 'drift'}
-              onPress={() => toggleStateCard('drift')}
-            />
-            <StatCard
-              label={STATE_META.unknown.label}
-              value={statData.unknown}
-              denominator={denominator}
-              footer="登记表未拉取"
-              active={activeStateValues.length === 1 && activeStateValues[0] === 'unknown'}
-              onPress={() => toggleStateCard('unknown')}
-            />
-            <StatCard
-              label={STATE_META.retired.label}
-              value={statData.retired}
-              denominator={denominator}
-              footer="历史墓碑可查"
-              active={activeStateValues.length === 1 && activeStateValues[0] === 'retired'}
-              onPress={() => toggleStateCard('retired')}
-            />
-            <StatCard
-              label="schema 覆盖"
-              value={coveragePct.toFixed(1)}
-              suffix="%"
-              footer={`${statData.typed} / ${statData.total} 有 schema`}
-            />
-          </StatCardRow>
-        </div>
+        <StatCardRow storageKey="uiam-api-catalog" title="对账概览">
+          <StatCard
+            label="接口总数"
+            value={statData.total}
+            denominator={statData.total !== denominator ? denominator : undefined}
+            footer={hasNonStateFilter ? '当前筛选' : '现存接口'}
+            active={activeStateValues.length === 0}
+            onPress={() => toggleStateCard(null)}
+          />
+          <StatCard
+            label={STATE_META.ok.label}
+            value={statData.ok}
+            denominator={denominator}
+            accent="success"
+            footer="代码与登记一致"
+            active={activeStateValues.length === 1 && activeStateValues[0] === 'ok'}
+            onPress={() => toggleStateCard('ok')}
+          />
+          <StatCard
+            label="权限欠账"
+            value={statData.uncovered}
+            denominator={denominator}
+            accent="danger"
+            footer="待补权限登记"
+            active={activeStateValues.length === 1 && activeStateValues[0] === 'uncovered'}
+            onPress={() => toggleStateCard('uncovered')}
+          />
+          <StatCard
+            label="失效声明"
+            value={statData.stale}
+            denominator={denominator}
+            accent="warn"
+            footer="登记有、代码无"
+            active={activeStateValues.length === 1 && activeStateValues[0] === 'stale'}
+            onPress={() => toggleStateCard('stale')}
+          />
+          <StatCard
+            label="注解漂移"
+            value={statData.drift}
+            denominator={denominator}
+            accent="danger"
+            footer="注解有、路由无"
+            active={activeStateValues.length === 1 && activeStateValues[0] === 'drift'}
+            onPress={() => toggleStateCard('drift')}
+          />
+          <StatCard
+            label={STATE_META.unknown.label}
+            value={statData.unknown}
+            denominator={denominator}
+            footer="登记表未拉取"
+            active={activeStateValues.length === 1 && activeStateValues[0] === 'unknown'}
+            onPress={() => toggleStateCard('unknown')}
+          />
+          <StatCard
+            label={STATE_META.retired.label}
+            value={statData.retired}
+            denominator={denominator}
+            footer="历史墓碑可查"
+            active={activeStateValues.length === 1 && activeStateValues[0] === 'retired'}
+            onPress={() => toggleStateCard('retired')}
+          />
+          <StatCard
+            label="schema 覆盖"
+            value={coveragePct.toFixed(1)}
+            suffix="%"
+            footer={`${statData.typed} / ${statData.total} 有 schema`}
+          />
+        </StatCardRow>
       )}
 
       {/* 六种状态只用颜色和 tooltip 讲不清；图例压成一行，详细释义在 title 里 */}
