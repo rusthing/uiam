@@ -4504,7 +4504,7 @@ dependencies = [
 
 [[package]]
 name = "robotech-macros"
-version = "1.17.1"
+version = "1.19.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4514,7 +4514,7 @@ dependencies = [
 
 [[package]]
 name = "robotech-template"
-version = "1.17.1"
+version = "1.19.0"
 dependencies = [
  "chrono",
  "minijinja",
