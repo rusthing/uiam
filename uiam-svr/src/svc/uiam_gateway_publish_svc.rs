@@ -1033,6 +1033,9 @@ where
                 private_key: item.private_key,
                 sort_order: item.sort_order,
                 enabled: item.enabled,
+                // uiam 侧暂未建模重放防护，发布恒为关闭，与 gatex 旧行为一致。
+                replay_protect: false,
+                replay_window_ms: 0,
             })
             .collect(),
         flow_rules: flow_rules

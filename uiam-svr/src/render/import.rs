@@ -308,6 +308,9 @@ impl ImportPlan {
                         private_key: item.private_key.clone(),
                         sort_order: item.sort_order,
                         enabled: item.enabled,
+                        // uiam 侧暂未建模重放防护，导入恒为关闭，与 gatex 旧行为一致。
+                        replay_protect: false,
+                        replay_window_ms: 0,
                     })
                     .collect(),
                 flow_rules: self
