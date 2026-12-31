@@ -1,10 +1,10 @@
 {
-  "version": "1.1.67",
+  "version": "1.1.68",
   "profile": "components",
   "files": {
     "scripts/frontend-kit.mjs": "d938b9ed7d0e61fa2c3d5b61c2d1fbe5b4b4cd289c96f291a788ea425e5e73a6",
     "scripts/spec-lint.mjs": "89f0d980c313022d067250d3e14ad09e99223c770348c5d2745d8ee30901b0c7",
-    "src/components/SpecTable.tsx": "19937fc73e622811ee6f09c1d2e4435453ce064649f22eae0b7242ec52d28b27",
+    "src/components/SpecTable.tsx": "7d33a9c5cd9a684577cb740ab90b41a3a3deb42a174a04e749927a983b34653d",
     "src/components/crud/cells.test.ts": "d80dc8b2b7568da1a24b1f1deee4cef8527d4687f5b684e643c94161d1c0154c",
     "src/components/crud/cells.tsx": "63d9f0560d1d8af301fe401746b9e24e1a49ea62b89d3f8e3e490d538be03789",
     "src/components/crud/column-filter-panel.tsx": "25a06ec704c7f71a34fb1e56c651df1d879b242a7bc1a4e17432af325d55c78e",
@@ -61,7 +61,7 @@
     "src/lib/login-return.ts": "942bfeea5e16105404b14c00814bf7e3b3edbd1964f09d653c0dd2a49092fab2",
     "src/lib/utils.ts": "0308418285c5bff079917768aba48e59fd9da4b5bc2a020ae408fb1a1ef2aed5",
     "src/styles/spec-table.css": "8aa2bd049d5d816713c54cb2651b622c9153c22ab1d360202eded0f0d2ead3a0",
-    "src/components/crud/export-menu.tsx": "b132fd03214bdbe62f95ecf4bc99a7318254cd9b194ae4396d274e45c39df2c2",
+    "src/components/crud/export-menu.tsx": "234b90a8f86cc4c82f8fd6fbd4b48a5d77cc78138e9f365c2326083bb188743f",
     "src/components/crud/import-menu.tsx": "c872933d25b6aa907269f4fb1550351be19700da1c8c6b9284a0e11f8557e1ea",
     "src/lib/list-meta.ts": "7b5b7ea53cd35f1ca92c6e95c91c318e0709a80c521119ddd9e187d38fd6cd2d",
     "src/lib/list-export.ts": "cadb8b7005f082a4b4b043a7644aaccf2a65a66c6a0d35d391580e3c7ccec708",
