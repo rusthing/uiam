@@ -14,6 +14,10 @@ pub struct UiamOpenApiCredentialVo {
     pub public_key: String,
     pub sort_order: i32,
     pub enabled: bool,
+    /// 重放防护开关
+    pub replay_protect: bool,
+    /// 允许的请求时间偏差（毫秒）；0 表示不校验
+    pub replay_window_ms: i32,
     pub remark: Option<String>,
     pub creater_id: u64,
     pub create_ms: u64,

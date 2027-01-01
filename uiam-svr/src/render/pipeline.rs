@@ -777,5 +777,65 @@ mod tests {
         assert_eq!(rendered.app_config.tcp_listeners.len(), 1);
         assert_eq!(rendered.app_config.tcp_listeners[0].routes.len(), 1);
     }
+
+    /// 造一份只带一条开放 API 授权的输入；密钥用导入测试里那对可解析的样本
+    fn input_with_credential(replay_protect: bool, replay_window_ms: i64) -> RenderInput {
+        use gatex_svr::config::{OpenApiConfig, OpenApiCredentialConfig};
+
+        let mut input = sample_input();
+        input.open_api = Some(OpenApiConfig {
+            credentials: vec![OpenApiCredentialConfig {
+                code: "ORG_A".to_string(),
+                user_id: "LlHhLlJiTtYiSsFfRrZzPpTt20231226".to_string(),
+                public_key: "MDNiNzU5YTYwYjJjYzAzNmM3ZWM2Y2Q2M2JjMWVjZjZmODExMGEwYTFjMWM1MDUwZDAyOGUzOTQ1ODZlNDQ4NjU2"
+                    .to_string(),
+                private_key: None,
+                sort_order: 1,
+                enabled: true,
+                replay_protect,
+                replay_window_ms,
+            }],
+            ..Default::default()
+        });
+        input
+    }
+
+    #[test]
+    fn 重放防护默认不开启() {
+        // 老数据（false / 0）必须渲染成「不校验」，与改动前完全一致
+        let rendered = render(&input_with_credential(false, 0), None).expect("应当渲染成功");
+        assert!(
+            rendered.toml.contains("replay-protect = false"),
+            "{}",
+            rendered.toml
+        );
+        assert!(
+            rendered.toml.contains("replay-window-ms = 0"),
+            "{}",
+            rendered.toml
+        );
+        let credential = &rendered.app_config.open_api.credentials[0];
+        assert!(!credential.replay_protect);
+        assert_eq!(credential.replay_window_ms, 0);
+    }
+
+    #[test]
+    fn 重放防护随字段渲染() {
+        // 库里打开开关并给出窗口后，渲染结果必须原样下发，而不是还写死 false / 0
+        let rendered = render(&input_with_credential(true, 300_000), None).expect("应当渲染成功");
+        assert!(
+            rendered.toml.contains("replay-protect = true"),
+            "{}",
+            rendered.toml
+        );
+        assert!(
+            rendered.toml.contains("replay-window-ms = 300000"),
+            "{}",
+            rendered.toml
+        );
+        let credential = &rendered.app_config.open_api.credentials[0];
+        assert!(credential.replay_protect);
+        assert_eq!(credential.replay_window_ms, 300_000);
+    }
 }
 

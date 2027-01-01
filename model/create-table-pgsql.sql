@@ -449,6 +449,8 @@ create table uiam_open_api_credential (
    private_key          VARCHAR(500),
    sort_order           INT4                 not null default 0,
    enabled              BOOL                 not null default true,
+   replay_protect       BOOL                 not null default false,
+   replay_window_ms     INT4                 not null default 0,
    remark               VARCHAR(200),
    creater_id           INT8                 not null,
    create_ms            INT8                 not null,
@@ -475,6 +477,8 @@ comment on column uiam_open_api_credential.private_key is '仅本网关作为响
 @len 0..=500';
 comment on column uiam_open_api_credential.sort_order is '响应签名身份取排序号最小的启用授权';
 comment on column uiam_open_api_credential.enabled is '启用';
+comment on column uiam_open_api_credential.replay_protect is '开启后校验请求时间戳与重放窗口；默认关闭，与旧行为一致';
+comment on column uiam_open_api_credential.replay_window_ms is '允许的请求时间偏差（毫秒）；0 表示不校验';
 comment on column uiam_open_api_credential.remark is '备注
 @len 0..=200';
 comment on column uiam_open_api_credential.creater_id is '创建者ID';

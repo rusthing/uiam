@@ -100,6 +100,9 @@ type SubTab = 'routes' | 'credentials' | 'rules' | 'logs' | 'debug'
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 
+/** 打开重放防护时的默认窗口：5 分钟，够覆盖时钟漂移又不至于放行太久 */
+const DEFAULT_REPLAY_WINDOW_MS = 300_000
+
 function scopeLabel(scope: string): string {
   if (scope === 'credential') return '授权级'
   if (scope === 'route_credential') return '路由 + 授权'
@@ -145,6 +148,8 @@ function asCredentialPayload(row: OpenApiCredential): OpenApiCredentialPayload {
     // VO 不回显私钥；PUT 全量时留空，后端保留原值。
     privateKey: '',
     sortOrder: row.sortOrder,
+    replayProtect: row.replayProtect,
+    replayWindowMs: row.replayWindowMs,
     remark: row.remark ?? null,
   }
 }
@@ -991,6 +996,8 @@ function CredentialForm({
   const [publicKey, setPublicKey] = useState('')
   const [privateKey, setPrivateKey] = useState('')
   const [sortOrder, setSortOrder] = useState(0)
+  const [replayProtect, setReplayProtect] = useState(false)
+  const [replayWindowMs, setReplayWindowMs] = useState(0)
   const [remark, setRemark] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -1001,12 +1008,18 @@ function CredentialForm({
     setPublicKey(row?.publicKey ?? '')
     setPrivateKey('')
     setSortOrder(row?.sortOrder ?? 0)
+    setReplayProtect(row?.replayProtect ?? false)
+    setReplayWindowMs(row?.replayWindowMs ?? 0)
     setRemark(row?.remark ?? '')
   }, [open, row])
 
   const submit = async () => {
     if (!code.trim() || !userId.trim() || !publicKey.trim()) {
       toast.error('authCode、签名用户 ID、公钥不能为空')
+      return
+    }
+    if (replayWindowMs < 0) {
+      toast.error('重放窗口不能为负数（0 表示不校验）')
       return
     }
     const payload: OpenApiCredentialPayload = {
@@ -1016,6 +1029,8 @@ function CredentialForm({
       publicKey: publicKey.trim(),
       privateKey: privateKey.trim(),
       sortOrder,
+      replayProtect,
+      replayWindowMs,
       remark: remark.trim() || null,
     }
     setSaving(true)
@@ -1047,6 +1062,36 @@ function CredentialForm({
       <Field label="响应签名私钥" hint={row ? '留空保留原私钥；只有显式清除才需要提交 null（当前表单不清除）' : '仅本网关作为响应方时需要；接口联调会用它代签'}>
         <input className="input mono" type="password" autoComplete="new-password" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} placeholder={row ? '留空不修改' : '可稍后配置'} />
       </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="重放防护" hint="开启后校验请求时间戳；只对当前 authCode 生效">
+          <div className="flex items-center gap-2">
+            <Switch
+              checked={replayProtect}
+              onChange={(next) => {
+                setReplayProtect(next)
+                // 打开开关却留着 0 等于没校验，补一个默认窗口
+                if (next && replayWindowMs <= 0) setReplayWindowMs(DEFAULT_REPLAY_WINDOW_MS)
+              }}
+              ariaLabel="开启重放防护"
+              onText="开启"
+              offText="关闭"
+            />
+            <span className="text-[12.5px] text-ink-soft">
+              {replayProtect ? `窗口 ${replayWindowMs} ms` : '不校验请求时间'}
+            </span>
+          </div>
+        </Field>
+        <Field label="重放窗口（毫秒）" hint="0 表示不校验；窗口越大越宽松">
+          <input
+            className="input"
+            type="number"
+            min={0}
+            step={1000}
+            value={replayWindowMs}
+            onChange={(e) => setReplayWindowMs(Number(e.target.value))}
+          />
+        </Field>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="排序号" hint="越小越优先选为响应签名身份"><input className="input" type="number" min={0} value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} /></Field>
         <Field label="备注"><input className="input" value={remark} onChange={(e) => setRemark(e.target.value)} /></Field>

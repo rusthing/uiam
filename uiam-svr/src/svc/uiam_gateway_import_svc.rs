@@ -501,6 +501,8 @@ where
                 private_key: Set(credential.private_key.clone()),
                 sort_order: Set(credential.sort_order),
                 enabled: Set(credential.enabled),
+                replay_protect: Set(credential.replay_protect),
+                replay_window_ms: Set(credential.replay_window_ms),
                 remark: Set(Some("从 gatex TOML 导入".to_string())),
                 creater_id: Set(operator_id_i64),
                 ..Default::default()

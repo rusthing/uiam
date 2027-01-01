@@ -19,6 +19,10 @@ pub struct Model {
     pub private_key: Option<String>,
     pub sort_order: i32,
     pub enabled: bool,
+    /// 重放防护开关；默认关闭，与旧行为一致。
+    pub replay_protect: bool,
+    /// 允许的 `requestTime` 偏差窗口（毫秒）；0 表示不校验。
+    pub replay_window_ms: i32,
     pub remark: Option<String>,
     pub creater_id: i64,
     pub create_ms: i64,

@@ -60,6 +60,9 @@ where
     if sort_order < 0 {
         return Err(validation_error("排序号不能为负数"));
     }
+    if dto.replay_window_ms.is_some_and(|value| value < 0) {
+        return Err(validation_error("重放窗口不能为负数（0 表示不校验）"));
+    }
     let private_key = dto.private_key.clone().flatten();
     validate_key_pair(&user_id, &public_key, private_key.as_deref())?;
     dto.code = Some(code);
@@ -131,6 +134,9 @@ where
     }
     if dto.sort_order.is_some_and(|value| value < 0) {
         return Err(validation_error("排序号不能为负数"));
+    }
+    if dto.replay_window_ms.is_some_and(|value| value < 0) {
+        return Err(validation_error("重放窗口不能为负数（0 表示不校验）"));
     }
 
     // None = 未提交；Some(Some("")) = 表单留空。两者都保留原私钥。

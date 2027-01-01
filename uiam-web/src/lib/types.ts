@@ -285,6 +285,10 @@ export interface OpenApiCredential extends Audit {
   publicKey: string
   sortOrder: number
   enabled: boolean
+  /** 重放防护开关；默认关闭，与旧行为一致 */
+  replayProtect: boolean
+  /** 允许的请求时间偏差（毫秒）；0 表示不校验 */
+  replayWindowMs: number
   remark?: string | null
 }
 
@@ -300,6 +304,10 @@ export interface OpenApiCredentialPayload {
   sortOrder: number
   /** 仅列表行内启停时提交；新增由数据库默认值兜底，编辑表单不提交 */
   enabled?: boolean
+  /** 重放防护开关；不传则沿用库里的值 */
+  replayProtect?: boolean
+  /** 允许的请求时间偏差（毫秒）；0 表示不校验 */
+  replayWindowMs?: number
   remark?: string | null
 }
 

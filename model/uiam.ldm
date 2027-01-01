@@ -3229,6 +3229,34 @@ Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 
 <a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
 <a:GlobalObjectID/>
 </o:EntityAttribute>
+<o:EntityAttribute Id="o306">
+<a:ObjectID>5B0F7C24-9D41-4F16-8E53-1C7A2B9D4E60</a:ObjectID>
+<a:Name>重放防护</a:Name>
+<a:Code>replay_protect</a:Code>
+<a:CreationDate>1798773350</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1798773350</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>开启后校验请求时间戳与重放窗口；默认关闭，与旧行为一致</a:Comment>
+<a:DataType>BT</a:DataType>
+
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
+<o:EntityAttribute Id="o307">
+<a:ObjectID>C3E8A175-2B64-4D09-A7F1-6E45B8C2D913</a:ObjectID>
+<a:Name>重放窗口</a:Name>
+<a:Code>replay_window_ms</a:Code>
+<a:CreationDate>1798773350</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1798773350</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>允许的请求时间偏差（毫秒）；0 表示不校验</a:Comment>
+<a:DataType>I</a:DataType>
+<a:Length>4</a:Length>
+<a:LogicalAttribute.Mandatory>1</a:LogicalAttribute.Mandatory>
+<a:GlobalObjectID/>
+</o:EntityAttribute>
 <o:EntityAttribute Id="o256">
 <a:ObjectID>824B6246-F554-4C98-BF09-F7AB9AD6B57D</a:ObjectID>
 <a:Name>备注</a:Name>

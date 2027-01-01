@@ -6801,6 +6801,34 @@ Duration 型 code（如 locator_notify_interval）用 humantime 字符串，如 
 <a:Column.Mandatory>1</a:Column.Mandatory>
 <a:GlobalObjectID/>
 </o:Column>
+<o:Column Id="o347">
+<a:ObjectID>7D2A9E48-3C15-4B76-9F08-52E9C4A1B736</a:ObjectID>
+<a:Name>重放防护</a:Name>
+<a:Code>replay_protect</a:Code>
+<a:CreationDate>1798773350</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1798773350</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>开启后校验请求时间戳与重放窗口；默认关闭，与旧行为一致</a:Comment>
+<a:DataType>BOOL</a:DataType>
+
+<a:Column.Mandatory>1</a:Column.Mandatory>
+<a:GlobalObjectID/>
+</o:Column>
+<o:Column Id="o348">
+<a:ObjectID>E6B1C703-8A52-4F3D-B1C9-7A24860DF5E1</a:ObjectID>
+<a:Name>重放窗口</a:Name>
+<a:Code>replay_window_ms</a:Code>
+<a:CreationDate>1798773350</a:CreationDate>
+<a:Creator>张柏子</a:Creator>
+<a:ModificationDate>1798773350</a:ModificationDate>
+<a:Modifier>张柏子</a:Modifier>
+<a:Comment>允许的请求时间偏差（毫秒）；0 表示不校验</a:Comment>
+<a:DataType>INT4(4)</a:DataType>
+<a:Length>4</a:Length>
+<a:Column.Mandatory>1</a:Column.Mandatory>
+<a:GlobalObjectID/>
+</o:Column>
 <o:Column Id="o309">
 <a:ObjectID>DF6D1A51-8507-4F49-9A50-0DBD4E0CAD5D</a:ObjectID>
 <a:Name>备注</a:Name>

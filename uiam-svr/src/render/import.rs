@@ -150,6 +150,10 @@ pub struct PlannedOpenApiCredential {
     pub private_key: Option<String>,
     pub sort_order: i32,
     pub enabled: bool,
+    /// 重放防护开关；TOML 没写时为 false，与旧行为一致
+    pub replay_protect: bool,
+    /// 允许的请求时间偏差（毫秒）；TOML 没写时为 0，表示不校验
+    pub replay_window_ms: i32,
 }
 
 /// 计划中的开放 API 限流规则。`id` 是 gatex/Redis 计数键的一部分。
@@ -308,9 +312,8 @@ impl ImportPlan {
                         private_key: item.private_key.clone(),
                         sort_order: item.sort_order,
                         enabled: item.enabled,
-                        // uiam 侧暂未建模重放防护，导入恒为关闭，与 gatex 旧行为一致。
-                        replay_protect: false,
-                        replay_window_ms: 0,
+                        replay_protect: item.replay_protect,
+                        replay_window_ms: item.replay_window_ms as i64,
                     })
                     .collect(),
                 flow_rules: self
@@ -499,6 +502,9 @@ pub fn plan_from_source(app: &AppConfig, raw: &toml::Table) -> Result<ImportPlan
             private_key: item.private_key.clone(),
             sort_order: item.sort_order,
             enabled: item.enabled,
+            replay_protect: item.replay_protect,
+            // 数据库列是 int4；超范围按上限落库，负值交给发布校验拦下。
+            replay_window_ms: i32::try_from(item.replay_window_ms).unwrap_or(i32::MAX),
         })
         .collect();
     let open_api_rules: Vec<PlannedOpenApiRule> = app
@@ -1253,6 +1259,43 @@ enabled = true
             .expect("模拟渲染应当成功");
         let diffs = verify(&original, &original_raw, &rendered).expect("比对");
         assert!(diffs.is_empty(), "开放 API 往返必须无损：{diffs:#?}");
+    }
+
+    #[test]
+    fn 重放防护导入后可无损往返() {
+        // 线上开了重放防护的授权，导入后必须保留开关与窗口，不能被还原成关闭
+        let text = format!(
+            r#"{SAMPLE}
+
+[open-api]
+redis-url = "redis://127.0.0.1:6379/9"
+
+[[open-api.credentials]]
+code = "ORG_A"
+user-id = "LlHhLlJiTtYiSsFfRrZzPpTt20231226"
+public-key = "MDNiNzU5YTYwYjJjYzAzNmM3ZWM2Y2Q2M2JjMWVjZjZmODExMGEwYTFjMWM1MDUwZDAyOGUzOTQ1ODZlNDQ4NjU2"
+sort-order = 1
+enabled = true
+replay-protect = true
+replay-window-ms = 300000
+"#
+        );
+        let plan = plan_from_toml(&text).expect("应当解析成功");
+        assert_eq!(plan.open_api_credentials.len(), 1);
+        assert!(plan.open_api_credentials[0].replay_protect);
+        assert_eq!(plan.open_api_credentials[0].replay_window_ms, 300_000);
+
+        let original: AppConfig = toml::from_str(&text).unwrap();
+        let original_raw: toml::Table = toml::from_str(&text).unwrap();
+        let rendered = render(&plan.to_render_input(plan_to_gateway(&plan)), None)
+            .expect("模拟渲染应当成功");
+        assert!(
+            rendered.toml.contains("replay-protect = true"),
+            "{}",
+            rendered.toml
+        );
+        let diffs = verify(&original, &original_raw, &rendered).expect("比对");
+        assert!(diffs.is_empty(), "重放防护往返必须无损：{diffs:#?}");
     }
 
     #[test]

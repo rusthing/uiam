@@ -1033,9 +1033,9 @@ where
                 private_key: item.private_key,
                 sort_order: item.sort_order,
                 enabled: item.enabled,
-                // uiam 侧暂未建模重放防护，发布恒为关闭，与 gatex 旧行为一致。
-                replay_protect: false,
-                replay_window_ms: 0,
+                // 重放防护按授权粒度下发；老数据是 false / 0，等价于旧行为。
+                replay_protect: item.replay_protect,
+                replay_window_ms: item.replay_window_ms as i64,
             })
             .collect(),
         flow_rules: flow_rules

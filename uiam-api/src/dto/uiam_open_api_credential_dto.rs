@@ -28,6 +28,12 @@ pub struct UiamOpenApiCredentialDto {
     /// 启用（仅列表行内操作；新建使用数据库默认）
     #[db_default]
     pub enabled: bool,
+    /// 重放防护开关（默认关闭，与旧行为一致）
+    #[db_default]
+    pub replay_protect: bool,
+    /// 允许的请求时间偏差（毫秒）；0 表示不校验，新建使用数据库默认
+    #[db_default]
+    pub replay_window_ms: i32,
     /// 备注
     /// @len 0..=200
     pub remark: Option<String>,
